@@ -1,0 +1,4 @@
+* text=auto
+# 윈도우에서 더블클릭해 실행하는 파일
+*.cmd text eol=crlf
+*.png binary

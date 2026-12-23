@@ -1,0 +1,22 @@
+# 공개하지 않는 것: 기획 문서는 비공개 저장소에서 따로 관리한다
+/docs/
+/CLAUDE.md
+/.claude/
+
+# 만들 때 딸려 온 영어 설명서. 소개는 맨 위 README.md 에 있다
+/app/README.md
+
+# 비밀 값
+.env*
+*.local
+*.pem
+*.key
+.vercel
+
+# 다시 만들 수 있는 것
+node_modules
+dist
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
