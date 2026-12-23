@@ -1,0 +1,142 @@
+// Task 6: 미션·기준 점수 규칙과 추천 미션 목록
+import { describe, expect, it } from 'vitest'
+import { MISSION_CATALOG } from '../data/missions'
+import { createInitialState } from '../storage/store'
+import { isAppState } from '../storage/validate'
+import { MAX_BASE_SCORE, MISSION_DRAWS, MISSION_LEVELS, findSetupProblems, orderMissions, teamScore } from './setup'
+import type { EventSetup, Mission } from './types'
+
+const SHEET_SETUP = createInitialState().setup
+const mission = (id: string, name: string, kind: Mission['kind'] = 'personal'): Mission => ({
+  id,
+  name,
+  meaning: '',
+  level: '중급',
+  draws: 1,
+  kind,
+})
+const withSetup = (part: Partial<EventSetup>): EventSetup => ({ ...SHEET_SETUP, ...part })
+
+describe('처음 값', () => {
+  it('처음 값(2게임 합계 1인당 350점, 기본 뽑기권 2장)과 정해 둔 미션 최대 3개로 채워 둔다', () => {
+    expect(SHEET_SETUP).toEqual({
+      name: '캡슐 이벤트',
+      scoreGuide: '2게임 합계',
+      basePerPerson: 350,
+      baseDraws: 2,
+      maxPicks: 3,
+      missions: [],
+    })
+    expect(findSetupProblems(SHEET_SETUP)).toEqual([])
+  })
+})
+
+describe('넘어갈 수 있는지', () => {
+  it('이벤트 이름과 기준 점수만 있으면 미션이 없어도 된다', () => {
+    expect(findSetupProblems(withSetup({ missions: [] }))).toEqual([])
+  })
+
+  it('이벤트 이름이 비었거나 띄어쓰기뿐이면 안 된다', () => {
+    expect(findSetupProblems(withSetup({ name: '  ' }))).toEqual([{ kind: 'no-name' }])
+  })
+
+  it.each([0, MAX_BASE_SCORE + 1, 350.5, -1])('1인당 기준 점수가 %s 이면 안 된다', (basePerPerson) => {
+    expect(findSetupProblems(withSetup({ basePerPerson }))).toEqual([{ kind: 'bad-score' }])
+  })
+
+  it(`기준 점수는 1부터 ${MAX_BASE_SCORE}까지 된다`, () => {
+    expect(findSetupProblems(withSetup({ basePerPerson: 1 }))).toEqual([])
+    expect(findSetupProblems(withSetup({ basePerPerson: MAX_BASE_SCORE }))).toEqual([])
+  })
+
+  it('이름이 없는 미션과, 앞뒤 띄어쓰기를 빼고 이름이 같은 미션을 하나씩 알린다', () => {
+    const missions = [
+      mission('a', '9/X'),
+      mission('b', ''),
+      mission('c', ' 9/X '),
+      mission('d', '9/X', 'team'),
+      mission('e', '  '),
+    ]
+    // 이름이 없는 미션끼리는 같은 이름으로 보지 않는다
+    expect(findSetupProblems(withSetup({ missions }))).toEqual([
+      { kind: 'mission-same-name', missionId: 'a' },
+      { kind: 'mission-no-name', missionId: 'b' },
+      { kind: 'mission-same-name', missionId: 'c' },
+      { kind: 'mission-same-name', missionId: 'd' },
+      { kind: 'mission-no-name', missionId: 'e' },
+    ])
+  })
+})
+
+describe('팀 기준 점수', () => {
+  it('1인당 기준 점수 × 인원. 1인당 350점이면 2명 700점, 3명 1,050점', () => {
+    expect([1, 2, 3, 6].map((n) => teamScore(350, n))).toEqual([350, 700, 1050, 2100])
+  })
+})
+
+describe('미션 순서', () => {
+  it('추천 목록 순서대로, 직접 추가한 미션은 그 뒤에 추가한 순서대로', () => {
+    const [first, second, third] = MISSION_CATALOG
+    const mine1 = mission('m-1', '내 미션 1')
+    const mine2 = mission('m-2', '내 미션 2', 'team')
+    expect(orderMissions([mine1, third, mine2, first, second], MISSION_CATALOG)).toEqual([
+      first,
+      second,
+      third,
+      mine1,
+      mine2,
+    ])
+  })
+})
+
+describe('추천 미션 목록', () => {
+  const names = MISSION_CATALOG.map((m) => m.name)
+
+  it('시트의 사이드 미션 27개, 히든(개인) 미션 5개, 히든(팀) 미션 3개를 시트 순서대로 담는다', () => {
+    expect(MISSION_CATALOG.filter((m) => m.kind === 'personal')).toHaveLength(27)
+    expect(MISSION_CATALOG.filter((m) => m.kind === 'solo').map((m) => m.name)).toEqual([
+      '퍼펙트',
+      '칠 텐',
+      '도전 279',
+      '8연속 스트라이크',
+      '7·8·9 스페어 연속',
+    ])
+    expect(MISSION_CATALOG.filter((m) => m.kind === 'team').map((m) => m.name)).toEqual([
+      '2인 480점 이상',
+      '3인 720점 이상',
+      '3인 한 줄 빙고 6개 이상',
+    ])
+    expect(names.slice(0, 3)).toEqual(['9/X', 'XXX', 'XXXXX'])
+  })
+
+  it('id 와 이름이 겹치지 않고, 뜻이 있으며, 뽑기권은 1~2장이다', () => {
+    expect(new Set(MISSION_CATALOG.map((m) => m.id)).size).toBe(MISSION_CATALOG.length)
+    expect(new Set(names).size).toBe(MISSION_CATALOG.length)
+    for (const m of MISSION_CATALOG) {
+      expect(m.meaning.trim()).not.toBe('')
+      expect(MISSION_DRAWS).toContain(m.draws)
+      expect(MISSION_LEVELS).toContain(m.level)
+    }
+    expect(MISSION_CATALOG.filter((m) => m.draws === 2).map((m) => m.name)).toEqual(['1 1', '퍼펙트'])
+  })
+
+  it('넣지 않기로 한 미션과 뜻·규칙이 정해지지 않은 미션은 없다', () => {
+    const left = [
+      '150점 미만',
+      '인스타 업로드',
+      '1프레임 S',
+      '1 프레임 S',
+      '팀 퍼펙트',
+      '3인 끝자리 맞추기',
+      '3인 줄 맞추기',
+    ]
+    expect(names.filter((n) => left.includes(n))).toEqual([])
+    expect(names.some((n) => /커터|인스타|150점|xxxxxxxx/i.test(n))).toBe(false)
+  })
+
+  it('모두 켜도 저장할 수 있다', () => {
+    const setup = withSetup({ missions: [...MISSION_CATALOG] })
+    expect(findSetupProblems(setup)).toEqual([])
+    expect(isAppState(JSON.parse(JSON.stringify({ ...createInitialState(), setup })))).toBe(true)
+  })
+})

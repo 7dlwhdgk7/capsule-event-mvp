@@ -1,0 +1,104 @@
+// Task 11: 상품 지급 규칙 (B-09)
+import { describe, expect, it } from 'vitest'
+import { PRIZES_10 } from '../../tests/fixtures/capsule'
+import { NOW, openEvent } from '../../tests/fixtures/entry'
+import { giveRows, givePrizes, notGivenCount, takeBack } from './payout'
+import type { AppState, DrawRecord, Grade } from './types'
+
+const T1 = '2026-12-21T06:10:00.000Z'
+const T2 = '2026-12-21T06:12:00.000Z'
+const T3 = '2026-12-21T06:15:00.000Z'
+
+const draw = (entryNo: number, order: number, prizeName: string, grade: Grade, more: Partial<DrawRecord> = {}): DrawRecord => ({
+  id: `${entryNo}-${order}`,
+  entryNo,
+  prizeId: prizeName,
+  prizeName,
+  grade,
+  round: 1,
+  drawnAt: NOW,
+  givenAt: null,
+  ...more,
+})
+/** 1번: 스낵 3개와 볼 1개. 2번: 스낵 1개 */
+const STATE: AppState = {
+  ...openEvent(PRIZES_10),
+  draws: [
+    draw(1, 1, '스낵', 4),
+    draw(1, 2, '볼', 1),
+    draw(2, 1, '스낵', 4),
+    draw(1, 3, '스낵', 4),
+    draw(1, 4, '스낵', 4),
+  ],
+}
+const SNACK = '4:스낵'
+const BALL = '1:볼'
+const times = (state: AppState) => state.draws.map((d) => d.givenAt)
+
+describe('상품을 개수로 묶기', () => {
+  it('같은 상품은 한 줄로 묶고, 높은 등급부터 보여 준다. 다른 번호의 상품은 섞지 않는다', () => {
+    expect(giveRows(STATE, 1)).toEqual([
+      { key: BALL, grade: 1, name: '볼', total: 1, left: 1, given: [] },
+      { key: SNACK, grade: 4, name: '스낵', total: 3, left: 3, given: [] },
+    ])
+    expect(notGivenCount(STATE, 1)).toBe(4)
+    expect(notGivenCount(STATE, 2)).toBe(1)
+    expect(notGivenCount(STATE, 3)).toBe(0)
+    expect(giveRows(STATE, 3)).toEqual([])
+  })
+
+  it('줄 것이 남은 상품이 위에 온다. 등급이 높아도 모두 주었으면 아래로 간다', () => {
+    const state = givePrizes(STATE, 1, T1, { key: BALL, count: 1 })!
+    expect(giveRows(state, 1).map((r) => [r.name, r.left])).toEqual([['스낵', 3], ['볼', 0]])
+  })
+
+  it('이름이 같아도 등급이 다르면 나누고, 회차가 달라도 같은 상품이면 묶는다', () => {
+    const state = { ...STATE, draws: [...STATE.draws, draw(1, 5, '스낵', 3), draw(1, 6, '스낵', 4, { round: 2 })] }
+    expect(giveRows(state, 1).map((r) => [r.key, r.total])).toEqual([[BALL, 1], ['3:스낵', 1], [SNACK, 4]])
+  })
+})
+
+describe('지급', () => {
+  it('4개 중 1개를 주면 3개가 남고, 그 상품을 다시 주려 해도 시각이 바뀌지 않는다 (Task 11 완료 확인)', () => {
+    const once = givePrizes(STATE, 1, T1, { key: BALL, count: 1 })!
+    expect(notGivenCount(once, 1)).toBe(3)
+    expect(givePrizes(once, 1, T2, { key: BALL, count: 1 })).toBeNull()
+    expect(giveRows(once, 1).at(-1)).toMatchObject({ name: '볼', left: 0, given: [{ at: T1, count: 1 }] })
+  })
+
+  it('같은 상품은 정한 개수만큼만, 먼저 뽑은 것부터 준다', () => {
+    const state = givePrizes(STATE, 1, T1, { key: SNACK, count: 2 })!
+    expect(times(state)).toEqual([T1, null, null, T1, null])
+    expect(giveRows(state, 1)[1]).toMatchObject({ total: 3, left: 1, given: [{ at: T1, count: 2 }] })
+  })
+
+  it('남은 상품을 모두 줄 때 이미 준 것의 시각과 다른 번호의 상품은 그대로 둔다', () => {
+    const state = givePrizes(givePrizes(STATE, 1, T1, { key: SNACK, count: 1 })!, 1, T2)!
+    expect(times(state)).toEqual([T1, T2, null, T2, T2])
+    expect(giveRows(state, 1)[1].given).toEqual([{ at: T1, count: 1 }, { at: T2, count: 2 }])
+    expect(givePrizes(state, 1, T3)).toBeNull()
+  })
+
+  it('준 순서는 기록 순서가 아니라 시각으로 정한다', () => {
+    const draws = [draw(1, 1, '스낵', 4, { givenAt: T2 }), draw(1, 2, '스낵', 4, { givenAt: T1 })]
+    expect(giveRows({ ...STATE, draws }, 1)[0].given.map((g) => g.at)).toEqual([T1, T2])
+  })
+})
+
+describe('지급 취소', () => {
+  it('그때 한 번에 준 그 상품만 되돌린다', () => {
+    const state = givePrizes(givePrizes(STATE, 1, T1, { key: SNACK, count: 1 })!, 1, T2)!
+    expect(times(takeBack(state, 1, SNACK, T2)!)).toEqual([T1, T2, null, null, null])
+    expect(times(takeBack(state, 1, SNACK, T1)!)).toEqual([null, T2, null, T2, T2])
+    expect(times(takeBack(state, 1, BALL, T2)!)).toEqual([T1, null, null, T2, T2])
+  })
+
+  it('다른 번호에 같은 시각에 준 상품은 그대로 두고, 되돌릴 것이 없으면 null', () => {
+    const both = givePrizes(givePrizes(STATE, 1, T1)!, 2, T1)!
+    const back = takeBack(both, 1, SNACK, T1)!
+    expect(notGivenCount(back, 1)).toBe(3)
+    expect(notGivenCount(back, 2)).toBe(0)
+    expect(takeBack(back, 1, SNACK, T1)).toBeNull()
+    expect(takeBack(STATE, 1, SNACK, T1)).toBeNull()
+  })
+})

@@ -1,0 +1,143 @@
+// 실제 앱을 띄우고, 사람이 보는 글자로만 찾아 누르는 도우미 (Task 18).
+// 기록이나 계산 규칙을 들여다보지 않는다. 테스트는 화면에 보이는 값만 읽어 손으로 센 값과 견준다.
+import { act, fireEvent, render } from '@testing-library/react'
+import { HashRouter } from 'react-router-dom'
+import { vi } from 'vitest'
+import { AppRoutes } from '../src/App'
+import { HOLD_MS } from '../src/components/HoldButton'
+
+/** 앱을 연다. 새로고침이나 껐다 켜기는 unmount 한 뒤 다시 부른다. 시간은 vi.useFakeTimers 로 멈춰 둔다 */
+export const openApp = () =>
+  render(
+    <HashRouter>
+      <AppRoutes />
+    </HashRouter>,
+  )
+/**
+ * 시간을 보낸다. 캡슐이 떨어지고 열리는 단계는 화면이 다시 그려져야 다음 시계가 시작되므로,
+ * 한 번에 건너뛰지 않고 잘게 나눠 보낸다
+ */
+export function wait(ms: number) {
+  for (let left = ms; left > 0; left -= STEP) act(() => vi.advanceTimersByTime(Math.min(STEP, left)))
+}
+const STEP = 100
+
+/** 확인 창이 떠 있으면 그 안에서만 찾는다 */
+const scope = () => document.querySelector('dialog[open]') ?? document.body
+const nameOf = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
+/** 접혀 있어 보이지 않는 것은 뺀다 */
+const controls = (inside = '') =>
+  [...scope().querySelectorAll('button, a[href], label.choice')].filter(
+    (el) => !el.closest('[hidden]') && (!inside || el.closest(inside)),
+  )
+const matches = (name: string | RegExp) => (el: Element) => (typeof name === 'string' ? nameOf(el) === name : name.test(nameOf(el)))
+
+/** 이 이름의 버튼이나 링크가 화면에 있는지 */
+export const has = (name: string | RegExp) => controls().some(matches(name))
+/** 같은 이름이 두 곳에 있으면 inside 로 어느 칸의 것인지 정한다 */
+export function find(name: string | RegExp, inside = ''): Element {
+  const found = controls(inside).filter(matches(name))
+  if (found.length === 1) return found[0]
+  throw new Error(`'${String(name)}'이(가) ${found.length}개 있다. 화면: ${title()} / 누를 수 있는 것: ${controls().map(nameOf).join(' | ')}`)
+}
+/** 이름이 꼭 하나로 정해지는 버튼을 누른다. 아직 눌리지 않는 버튼을 누르려 하면 실패한다 */
+export function press(name: string | RegExp, inside = '') {
+  const target = find(name, inside)
+  if (target.getAttribute('aria-disabled') === 'true') throw new Error(`'${String(name)}'은(는) 아직 눌리지 않는다`)
+  fireEvent.click(target)
+}
+
+export const textOf = (selector: string) => (document.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim()
+export const title = () => textOf('h1')
+export const screenText = () => (scope().textContent ?? '').replace(/\s+/g, ' ')
+/** 화면 아래 막대의 글 */
+export const barText = () => textOf('.action-bar .action-total')
+
+/** 볼러 화면의 '직원'을 2초 동안 누른다 */
+export function goStaff() {
+  fireEvent.pointerDown(find(/^직원/), { button: 0 })
+  wait(HOLD_MS)
+  // 손을 떼는 곳은 이미 바뀐 화면 위다
+  fireEvent.pointerUp(document.body)
+  wait(500)
+}
+export const goBowler = () => {
+  press('볼러 화면')
+  wait(500)
+}
+
+/** 첫 화면의 상품 표: 이름 → [남은 수량, 처음 수량, 확률]. 등급 줄은 '1등'처럼 적힌다 */
+export function prizeTable(): Map<string, [left: number, total: number, chance: string]> {
+  const rows = [...document.querySelectorAll('.prize-table tbody tr')]
+  const toNumber = (text: string) => Number(text.replaceAll(',', ''))
+  return new Map(
+    rows.map((row) => {
+      const [name, amount, chance] = [...row.children].map((cell) => cell.textContent!.trim())
+      const [left, total] = amount.split('/').map(toNumber)
+      return [name, [left, total, chance]] as const
+    }),
+  )
+}
+/** "제1회차 남은 캡슐 496/500" 에서 수만 */
+export const capsulesLeft = (): [left: number, total: number] => {
+  const found = /남은 캡슐\s*([\d,]+)\s*\/\s*([\d,]+)/.exec(screenText())
+  if (!found) throw new Error(`남은 캡슐이 보이지 않는다: ${title()}`)
+  return [Number(found[1].replaceAll(',', '')), Number(found[2].replaceAll(',', ''))]
+}
+/** 결과 화면의 뽑은 상품. 뽑은 순서대로 */
+export const wonPrizes = () =>
+  [...document.querySelectorAll('.draw-list > li')]
+    .map((li) => ({
+      grade: li.querySelector('.grade-badge')!.textContent!,
+      name: li.querySelector('.draw-list-name, .draw-prize-name')!.textContent!,
+    }))
+    .reverse()
+
+/** 직원 화면의 묶음: 번호 → 옆에 적힌 글 */
+export function group(name: string): Map<string, string> {
+  const box = [...document.querySelectorAll('.staff-group')].find((s) => s.querySelector('h2')!.textContent!.startsWith(name))
+  if (!box) throw new Error(`'${name}' 묶음이 없다: ${title()}`)
+  return new Map([...box.querySelectorAll('a')].map((a) => [a.querySelector('strong')!.textContent!, nameOf(a).replace(a.querySelector('strong')!.textContent!, '').trim()]))
+}
+/** 묶음에서 번호를 누른다 */
+export function pressIn(name: string, no: string) {
+  const box = [...document.querySelectorAll('.staff-group')].find((s) => s.querySelector('h2')!.textContent!.startsWith(name))!
+  const link = [...box.querySelectorAll('a')].find((a) => a.querySelector('strong')!.textContent === no)
+  if (!link) throw new Error(`'${name}'에 ${no}이 없다. 있는 것: ${[...group(name).keys()].join(', ')}`)
+  fireEvent.click(link)
+  wait(500)
+}
+
+/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름 */
+export function getNumber(picks: readonly (readonly string[])[]): string {
+  press('도전하기')
+  wait(500)
+  press(`${picks.length}명`)
+  wait(500)
+  picks.forEach((names, i) => {
+    for (const name of names) press(name)
+    press(names.length === 0 ? '고르지 않고 넘어가기' : i + 1 < picks.length ? `볼러 ${i + 2} 고르기` : '고른 내용 확인')
+    wait(500)
+  })
+  press('번호 받기')
+  const no = /\d+번/.exec(title())![0]
+  wait(1500)
+  press('처음으로')
+  wait(500)
+  return no
+}
+
+/** 뽑기 화면에서 한 장을 뽑고 열어, 다음 장을 뽑을 수 있을 때까지. 1등이면 “대박!”이 지나가는 시간까지 */
+export function drawOne() {
+  press('한 장 뽑기')
+  wait(2000)
+  press('캡슐 열기')
+  wait(3600)
+}
+/** 남은 장수를 한꺼번에 뽑고 모두 연다. 결과 화면까지 간다 */
+export function drawAll() {
+  press(/한꺼번에 뽑기$/)
+  wait(3000)
+  press('모두 열기')
+  wait(20_000)
+}

@@ -1,0 +1,499 @@
+// Task 9-1 완료 확인: 미션 먼저 고르기 (B-16). 2명이 미션을 1개씩 고르면 번호와 고른 미션 2개가 보이고,
+// 이벤트가 멈춘 동안에는 시작할 수 없다. 한 사람씩 차례로·숫자 버튼·0개도 넘어가기 [확정 2026-12-21]
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '../App'
+import { PRIZES_500 } from '../../tests/fixtures/capsule'
+import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { addEntry } from '../domain/entry'
+import type { AppState, EventSetup } from '../domain/types'
+import { SETTLE_MS } from '../components/useSettled'
+import { STORAGE_KEY, saveState } from '../storage/store'
+import { ASK_MS, LEAVE_MS } from './Join'
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const OPEN = openEvent(PRIZES_500, { ...SETUP, scoreGuide: '2게임 합계' })
+const withSetup = (part: Partial<EventSetup>): AppState => ({ ...OPEN, setup: { ...OPEN.setup, ...part } })
+
+const show = (state: AppState = OPEN, path = '/join') => {
+  expect(saveState(state)).toBe(true)
+  return render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </StrictMode>,
+  )
+}
+const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const press = (name: string | RegExp) => userEvent.click(button(name))
+/** 고르기 화면의 미션 칸 (이름이 미션 이름뿐인 버튼) */
+const pick = (name: string) => press(name)
+const isOn = (name: string) => button(name).getAttribute('aria-pressed') === 'true'
+const status = () => screen.getByRole('status').textContent
+/** 번호를 볼 만큼 손을 멈춘 뒤: '처음으로'가 눌리게 된다 */
+const settled = () => waitFor(() => expect(button('처음으로')).not.toHaveAttribute('aria-disabled'), { timeout: SETTLE_MS + 1000 })
+/** 볼러마다 고른 미션 카드의 글자 */
+const cards = () =>
+  [...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent?.replace('고치기', ''))
+
+describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확인)', () => {
+  it('첫 화면에서 도전하기를 누르고, 2명이 1개씩 고르면 번호와 고른 미션 2개가 보인다', async () => {
+    show(OPEN, '/')
+    await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(screen.getAllByRole('button', { name: /^\d명$/ }).map((b) => b.textContent)).toEqual(['1명', '2명', '3명', '4명', '5명', '6명'])
+
+    await press('2명')
+    expect(title()).toBe('볼러 1 / 2명')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    await pick('더블 스타트')
+    expect(status()).toBe('고른 미션 1개 2개 더 고를 수 있어요')
+    await press('볼러 2 고르기')
+
+    expect(title()).toBe('볼러 2 / 2명')
+    // 앞사람이 고른 미션은 켜져 있지 않고, 같은 미션도 고를 수 있다
+    expect(isOn('더블 스타트')).toBe(false)
+    await pick('터키')
+    await press('고른 내용 확인')
+
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    // 번호를 받으면 바꿀 수 없으므로(낙장불입) 받기 전에 알린다 [확정 2026-12-21]
+    expect(screen.getByText(/번호를 받으면 바꿀 수 없어요/)).toBeInTheDocument()
+    expect(cards()).toEqual(['볼러 1더블 스타트 뽑기권 1장', '볼러 2터키 뽑기권 1장'])
+    expect(saved().entries).toEqual([])
+    await press('번호 받기')
+
+    expect(title()).toBe('우리 팀 번호 1번')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(screen.getByText('직원에게 이 번호를 보여 주세요.')).toBeInTheDocument()
+    expect(screen.getByText('뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요.')).toBeInTheDocument()
+    expect(cards()).toEqual(['볼러 1더블 스타트 뽑기권 1장', '볼러 2터키 뽑기권 1장'])
+    expect(saved().entries).toMatchObject([
+      { no: 1, status: 'waiting', players: [{ picks: ['double'], succeeded: [] }, { picks: ['turkey'], succeeded: [] }] },
+    ])
+    await settled()
+    await press('처음으로')
+    expect(title()).toBe('연습 이벤트')
+  })
+
+  it('앞에 받은 번호가 있으면 다음 번호를 준다', async () => {
+    show(addEntry(addEntry(OPEN, [[]], NOW)!, [[]], NOW)!)
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    await press('번호 받기')
+    expect(title()).toBe('내 번호 3번')
+  })
+
+  it('이름과 연락처를 묻는 칸이 없다', async () => {
+    show()
+    await press('2명')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    await press('고르지 않고 넘어가기')
+    await press('고르지 않고 넘어가기')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('두 번 빨리 눌러도 번호는 하나만 나간다', async () => {
+    show()
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    await userEvent.dblClick(button('번호 받기'))
+    expect(saved().entries).toHaveLength(1)
+    // 두 번째 누름이 새로 나온 '처음으로'에 닿아 번호가 사라지지 않는다
+    fireEvent.click(button('처음으로'), { detail: 2 })
+    expect(title()).toBe('내 번호 1번')
+  })
+
+  it('인원 버튼을 두 번 빨리 눌러도 새로 나온 미션이 골라지지 않는다', async () => {
+    show()
+    await press('2명')
+    fireEvent.click(button('더블 스타트'), { detail: 2 })
+    expect(isOn('더블 스타트')).toBe(false)
+  })
+})
+
+// 태블릿은 두 번 빨리 눌러도 두 번째에 detail 1을 주기도 한다. 그때는 자리와 시간으로 알아본다
+describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
+  const tap = (el: HTMLElement, at: MouseEventInit = {}) => fireEvent.click(el, { detail: 1, clientX: 200, clientY: 760, ...at })
+
+  it("'번호 받기'를 두 번 누르면 번호가 그대로 보인다", async () => {
+    show()
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    tap(button('번호 받기'))
+    tap(button('처음으로'))
+    expect(title()).toBe('내 번호 1번')
+    await settled()
+    tap(button('처음으로'))
+    expect(title()).toBe('연습 이벤트')
+  })
+
+  it('다음 볼러의 차례를 건너뛰지 않는다', async () => {
+    show()
+    await press('3명')
+    await pick('터키')
+    tap(button('볼러 2 고르기'))
+    tap(button('고르지 않고 넘어가기'))
+    expect(title()).toBe('볼러 2 / 3명')
+  })
+
+  it("번호 화면의 '처음으로'를 두 번 눌러도 새로 시작하지 않는다", async () => {
+    show()
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    await press('번호 받기')
+    await settled()
+    tap(button('처음으로'))
+    tap(screen.getByRole('link', { name: '도전하기' }), { detail: 2 })
+    expect(title()).toBe('연습 이벤트')
+  })
+
+  it('키보드로 이어서 누른 것은 버리지 않는다', async () => {
+    show()
+    await press('3명')
+    fireEvent.click(button('고르지 않고 넘어가기'), { detail: 0 })
+    fireEvent.click(button('고르지 않고 넘어가기'), { detail: 0 })
+    expect(title()).toBe('볼러 3 / 3명')
+  })
+})
+
+describe('미션 고르기', () => {
+  it('켠 사이드 미션만 뜻·난이도·뽑기권과 함께 고를 수 있고, 히든 미션은 안내만 보인다', async () => {
+    const [double] = SETUP.missions
+    show(withSetup({ missions: [{ ...double, meaning: '1·2프레임 모두 스트라이크' }, ...SETUP.missions.slice(1)] }))
+    await press('2명')
+    expect(screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed')).map((b) => b.textContent)).toEqual([
+      '더블 스타트',
+      '터키',
+      '끝자리 0',
+      '5프레임 X',
+      '1 1',
+    ])
+    expect(button('더블 스타트')).toHaveAccessibleDescription('1·2프레임 모두 스트라이크 중급 뽑기권 1장')
+    expect(button('1 1')).toHaveAccessibleDescription('중급 뽑기권 2장')
+    const info = screen.getByRole('region', { name: '고르지 않아도 되는 미션' })
+    expect(within(info).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(info).getByRole('group', { name: '히든 미션 · 개인' })).toHaveTextContent('칠 텐')
+    expect(within(info).getByRole('group', { name: '히든 미션 · 팀' })).toHaveTextContent('2인 480점 이상')
+  })
+
+  it('최대 개수를 넘으면 더 고르지 않고 어떻게 바꾸는지 알린다. 하나를 빼면 다시 고를 수 있다', async () => {
+    show()
+    await press('1명')
+    await pick('더블 스타트')
+    await pick('끝자리 0')
+    await pick('터키')
+    expect(status()).toBe('고른 미션 3개 모두 골랐어요')
+    expect(button('1 1')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('터키')).not.toHaveAttribute('aria-disabled')
+
+    await pick('1 1')
+    expect(isOn('1 1')).toBe(false)
+    expect(status()).toBe('고른 미션 3개 모두 골랐어요바꾸려면 고른 미션을 한 번 더 눌러 먼저 빼 주세요.')
+    await pick('터키')
+    expect(status()).toBe('고른 미션 2개 1개 더 고를 수 있어요')
+    await pick('1 1')
+    await press('고른 내용 확인')
+    // 고른 순서가 아니라 화면에 보이던 순서
+    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장끝자리 0 뽑기권 1장1 1 뽑기권 2장'])
+  })
+
+  it('앞사람에게 보인 안내는 다음 볼러 화면에 남지 않는다', async () => {
+    show(withSetup({ maxPicks: 1 }))
+    await press('2명')
+    await pick('터키')
+    await pick('1 1')
+    expect(status()).toContain('바꾸려면')
+    await press('볼러 2 고르기')
+    expect(status()).toBe('고른 미션 0개 1개 더 고를 수 있어요')
+  })
+
+  it('운영자가 정한 최대 개수를 따르고, 켠 미션이 더 적으면 그 수까지다', async () => {
+    const { unmount } = show(withSetup({ maxPicks: 1 }))
+    await press('1명')
+    expect(screen.getByText(/고른 것만 인정해요\.\s*1개까지 골라 주세요/)).toBeInTheDocument()
+    await pick('터키')
+    expect(status()).toContain('모두 골랐어요')
+    unmount()
+
+    localStorage.clear()
+    show(withSetup({ maxPicks: 3, missions: SETUP.missions.slice(0, 2) }))
+    await press('1명')
+    expect(screen.getByText(/고른 것만 인정해요\.\s*2개까지 골라 주세요/)).toBeInTheDocument()
+  })
+
+  it('하나도 안 고르면 버튼이 바뀌고, 확인 화면에 고른 미션 없음이라고 보인다', async () => {
+    show()
+    await press('2명')
+    await pick('터키')
+    await pick('터키')
+    await press('고르지 않고 넘어가기')
+    await pick('1 1')
+    await press('고른 내용 확인')
+    expect(cards()).toEqual(['볼러 1고른 미션 없음', '볼러 21 1 뽑기권 2장'])
+  })
+
+  it('혼자면 볼러 번호 대신 미션 고르기라고 보이고, 팀 미션 안내는 없다', async () => {
+    show()
+    await press('1명')
+    expect(title()).toBe('미션 고르기')
+    expect(screen.getByRole('group', { name: '히든 미션 · 개인' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '히든 미션 · 팀' })).not.toBeInTheDocument()
+  })
+
+  it('팀 미션만 켰으면 혼자 온 볼러에게는 빈 안내 상자를 보이지 않는다', async () => {
+    show(withSetup({ missions: SETUP.missions.filter((m) => m.kind !== 'solo') }))
+    await press('1명')
+    expect(screen.queryByRole('region', { name: '고르지 않아도 되는 미션' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['미션을 하나도 켜지 않았으면', []],
+    ['히든 미션만 켰으면', SETUP.missions.filter((m) => m.kind !== 'personal')],
+  ])('%s 고르기를 건너뛰고 바로 확인한다', async (_, missions) => {
+    show(withSetup({ missions }))
+    await press('3명')
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    expect(screen.getByText('이번 이벤트에는 미리 고를 미션이 없어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: '고른 미션' })).not.toBeInTheDocument()
+    await press('이전')
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    await press('3명')
+    await press('번호 받기')
+    expect(title()).toBe('우리 팀 번호 1번')
+    expect(saved().entries[0].players).toHaveLength(3)
+  })
+})
+
+describe('확인 화면', () => {
+  const rules = () => screen.getByRole('region', { name: '우리 팀 규칙' })
+
+  it('팀이 채울 점수와 기본 뽑기권을 인원에 맞춰 보여 준다', async () => {
+    show()
+    await press('3명')
+    for (let i = 0; i < 3; i++) await press('고르지 않고 넘어가기')
+    expect(rules()).toHaveTextContent('팀 합계 1,050점 이상')
+    expect(rules()).toHaveTextContent('2게임 합계 1인당 350점 × 3명')
+    expect(rules()).toHaveTextContent('기준 점수 이상이면 6장')
+  })
+
+  it('혼자면 팀 합계 없이 1인당 점수만, 기본 뽑기권이 0장이면 그 줄은 없다', async () => {
+    show(withSetup({ baseDraws: 0 }))
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    expect(rules()).toHaveTextContent('2게임 합계 1인당 350점 이상')
+    expect(rules()).not.toHaveTextContent('팀 합계')
+    expect(rules()).not.toHaveTextContent('기본 뽑기권')
+  })
+
+  it('팀 미션만 켰으면 혼자 온 볼러에게는 미션 뽑기권 이야기를 하지 않는다', async () => {
+    show(withSetup({ missions: SETUP.missions.filter((m) => m.kind === 'team') }))
+    await press('1명')
+    expect(rules()).not.toHaveTextContent('성공한 미션')
+    await press('이전')
+    await press('2명')
+    expect(rules()).toHaveTextContent('기준 점수 이상이어야 성공한 미션의 뽑기권도 받아요.')
+  })
+
+  it('고치기를 누르면 그 볼러만 고치고 바로 확인으로 돌아온다', async () => {
+    show()
+    await press('3명')
+    for (const name of ['더블 스타트', '터키', '끝자리 0']) {
+      await pick(name)
+      await press(/고르기$|고른 내용 확인/)
+    }
+    await press('볼러 2 미션 고치기')
+    expect(title()).toBe('볼러 2 / 3명')
+    expect(isOn('터키')).toBe(true)
+    expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
+    await pick('1 1')
+    await press('고른 내용 확인')
+    expect(cards()).toEqual([
+      '볼러 1더블 스타트 뽑기권 1장',
+      '볼러 2터키 뽑기권 1장1 1 뽑기권 2장',
+      '볼러 3끝자리 0 뽑기권 1장',
+    ])
+  })
+
+  it('저장하지 못하면 번호를 보여 주지 않고 알리며, 고른 것은 남아 다시 누를 수 있다', async () => {
+    show()
+    await press('1명')
+    await pick('터키')
+    await press('고른 내용 확인')
+    const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('저장 공간 없음')
+    })
+    await press('번호 받기')
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    expect(screen.getByText(/^번호를 받지 못했어요/)).toHaveAttribute('role', 'alert')
+    expect(saved().entries).toEqual([])
+
+    fail.mockRestore()
+    await press('번호 받기')
+    expect(title()).toBe('내 번호 1번')
+    expect(saved().entries).toHaveLength(1)
+  })
+})
+
+describe('이전과 그만두기', () => {
+  it('이전으로 돌아가도 고른 것이 남고, 인원을 바꾸면 남은 사람 것만 남는다', async () => {
+    show()
+    await press('2명')
+    await pick('더블 스타트')
+    await press('볼러 2 고르기')
+    await pick('터키')
+    await press('이전')
+    expect(title()).toBe('볼러 1 / 2명')
+    expect(isOn('더블 스타트')).toBe(true)
+    await press('이전')
+    expect(isOn('2명')).toBe(true)
+
+    await press('1명')
+    expect(isOn('더블 스타트')).toBe(true)
+    await press('고른 내용 확인')
+    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장'])
+    await press('이전')
+    expect(title()).toBe('미션 고르기')
+    await press('이전')
+    // 한 번 빠졌던 볼러 2는 처음부터 고른다
+    await press('2명')
+    await press('볼러 2 고르기')
+    expect(isOn('터키')).toBe(false)
+  })
+
+  it('중간에 처음으로를 누르면 번호를 받지 않고 첫 화면으로 간다. 다시 오면 처음부터다', async () => {
+    show()
+    await press('2명')
+    await pick('터키')
+    await press('처음으로')
+    expect(title()).toBe('연습 이벤트')
+    expect(saved().entries).toEqual([])
+    await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(isOn('2명')).toBe(false)
+  })
+})
+
+describe('이벤트가 열려 있지 않을 때', () => {
+  it.each<[string, AppState]>([
+    ['잠시 멈춤', { ...OPEN, status: 'paused' }],
+    ['준비 중', { ...OPEN, status: 'preparing', box: null }],
+    [
+      '새 회차 대기',
+      { ...OPEN, status: 'awaiting-round', box: { ...OPEN.box!, remaining: { ...OPEN.box!.remaining, ...Object.fromEntries(PRIZES_500.filter((p) => p.grade === 1).map((p) => [p.id, 0])) } } },
+    ],
+  ])('%s에는 시작할 수 없다고 알리고 첫 화면으로 보낸다', async (_, state) => {
+    show(state)
+    expect(title()).toBe('미션 고르기')
+    expect(screen.getByText(/^지금은 도전할 수 없어요/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /명$/ })).not.toBeInTheDocument()
+    await press('처음으로')
+    expect(title()).not.toBe('미션 고르기')
+  })
+})
+
+describe('오래 그대로 두면 첫 화면으로', () => {
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const click = (name: string | RegExp) => fireEvent.click(button(name))
+  const asking = () => screen.queryByRole('dialog', { name: '계속할까요?' })
+  const start = () => {
+    vi.useFakeTimers()
+    show()
+    click('2명')
+    click('터키')
+  }
+
+  it('고르던 것이 있으면 먼저 묻고, 그래도 누르지 않으면 첫 화면으로 간다', () => {
+    start()
+    wait(ASK_MS - 1)
+    expect(asking()).not.toBeInTheDocument()
+    wait(1)
+    expect(asking()).toHaveTextContent('20초 뒤에 처음 화면으로 돌아가요. 고른 미션은 지워져요.')
+    wait(LEAVE_MS - 1)
+    expect(title()).toBe('볼러 1 / 2명')
+    wait(1)
+    expect(title()).toBe('연습 이벤트')
+    expect(saved().entries).toEqual([])
+  })
+
+  it('누르거나 화면을 움직이면 시간을 처음부터 다시 센다', () => {
+    start()
+    for (const event of ['pointerDown', 'scroll', 'keyDown'] as const) {
+      wait(ASK_MS - 1)
+      expect(asking()).not.toBeInTheDocument()
+      fireEvent[event](document.body)
+    }
+    wait(ASK_MS - 1)
+    expect(asking()).not.toBeInTheDocument()
+    expect(title()).toBe('볼러 1 / 2명')
+  })
+
+  it('고른 미션이 없으면 지워진다고 하지 않는다', () => {
+    vi.useFakeTimers()
+    show(withSetup({ missions: [] }))
+    click('3명')
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    wait(ASK_MS)
+    expect(asking()).toHaveTextContent('20초 뒤에 처음 화면으로 돌아가요.')
+    expect(asking()).not.toHaveTextContent('고른 미션')
+  })
+
+  it('계속하기를 누르면 고른 것과 키보드 위치가 그대로 있고, 다시 오래 두면 또 묻는다', () => {
+    start()
+    button('터키').focus()
+    wait(ASK_MS)
+    expect(button('터키')).not.toHaveFocus()
+    click('계속하기')
+    expect(asking()).not.toBeInTheDocument()
+    expect(button('터키')).toHaveFocus()
+    wait(LEAVE_MS)
+    expect(isOn('터키')).toBe(true)
+    wait(ASK_MS)
+    expect(asking()).toBeInTheDocument()
+  })
+
+  it('창이 닫혔다는 알림이 늦게 와도, 계속하기를 누른 뒤 첫 화면으로 보내지 않는다', () => {
+    start()
+    wait(ASK_MS)
+    vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function (this: HTMLDialogElement) {
+      this.open = false
+    })
+    click('계속하기')
+    wait(LEAVE_MS)
+    expect(isOn('터키')).toBe(true)
+  })
+
+  it('화면 아래의 큰 버튼을 누르려던 손이 고른 것을 지우지 않게, 맨 아래 버튼은 계속하기다', () => {
+    start()
+    wait(ASK_MS)
+    expect(within(asking()!).getAllByRole('button').map((b) => b.textContent)).toEqual(['처음으로', '계속하기'])
+  })
+
+  it('인원을 고르기 전이나 번호를 받은 뒤에는 묻지 않고 돌아간다', () => {
+    vi.useFakeTimers()
+    show()
+    wait(ASK_MS)
+    expect(title()).toBe('연습 이벤트')
+
+    fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    click('1명')
+    click('고르지 않고 넘어가기')
+    click('번호 받기')
+    expect(title()).toBe('내 번호 1번')
+    wait(ASK_MS)
+    expect(asking()).not.toBeInTheDocument()
+    expect(title()).toBe('연습 이벤트')
+    expect(saved().entries).toHaveLength(1)
+  })
+})

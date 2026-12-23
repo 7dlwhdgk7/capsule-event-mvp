@@ -1,0 +1,558 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Fold } from '../components/Fold'
+import { PrizeCard } from '../components/PrizeCard'
+import { ignoreHeldEnter } from '../components/press'
+import { SETTLE_MS, useSettled } from '../components/useSettled'
+import { GRADES, chanceText, countAll, countByGrade, fullRemaining } from '../domain/capsule'
+import { closeResult, drawForEntry, drawRest, drawingEntry, drawsOf, resultEntry, ticketsLeft } from '../domain/entry'
+import type { AppState, CapsuleBox, DrawRecord, Entry, Grade } from '../domain/types'
+import { randomCapsuleColor } from '../effects/capsuleColors'
+import { CapsuleTray, TRAY_POUR_MS } from '../effects/CapsuleTray'
+import { CHEER_MS, JACKPOT_GRADE, JACKPOT_MS } from '../effects/confetti'
+import { CAPSULE_OPEN_MS, CAPSULE_STOP_MS, GachaMachine } from '../effects/GachaMachine'
+import type { GachaPhase, GachaRun } from '../effects/GachaMachine'
+import { Jackpot } from '../effects/Jackpot'
+import { prefersReducedMotion } from '../effects/reducedMotion'
+import { useTray } from '../effects/useTray'
+import { ROUTES } from '../routes'
+import { useAppState } from '../storage/appStateContext'
+
+/** 상품 카드가 나온 뒤에도 잠깐 막아 둔다. 연출 중에 계속 누르던 손이 상품을 보기 전에 한 장을 더 쓰지 않게 */
+const NEXT_WAIT_MS = 500
+/** 마지막 상품을 보여 주는 시간. 그 뒤 결과 화면으로 넘어간다. 1등이면 폭죽이 끝날 때까지 */
+const LAST_CARD_MS = 1500
+/** 남은 장수를 한꺼번에 뽑을 때 기계가 흔들리는 시간. 그 뒤 캡슐들이 쏟아져 나온다 */
+const SHAKE_MS = 900
+/** 기기에서 동작 줄이기를 켰을 때: 움직임 없이 이만큼만 기다린다 (두 번 누른 손이 캡슐까지 열지 않게) */
+const STILL_MS = 500
+/** 동작 줄이기로 여러 장: 캡슐들이 놓이고 이만큼 뒤에 알린다. 알릴 자리가 먼저 있어야 화면 읽기 프로그램이 읽는다 */
+const STILL_POUR_MS = 100
+
+const count = (n: number) => n.toLocaleString('ko-KR')
+/** "제1회차 남은 캡슐 496/500" */
+const capsulesText = ({ round, prizes, remaining }: CapsuleBox) =>
+  `제${round}회차 남은 캡슐 ${count(countAll(prizes, remaining))}/${count(countAll(prizes, fullRemaining(prizes)))}`
+
+/** 방금 누른 뽑기 한 번. 이 화면에만 있고 저장하지 않는다: 화면을 나가거나 새로고침하면 연출만 사라지고 뽑은 기록은 남는다 */
+type Run = GachaRun & {
+  no: number
+  /** 남은 장수를 한꺼번에 뽑았는지 */
+  all: boolean
+  /** 뽑기 전 상태. 캡슐을 열 때까지는 이것을 보여 준다 */
+  before: AppState
+  /** 기계의 모습에 더해, cheering: 1등이라 “대박!”이 떠 있음 / rest: 상품이 앞에 있고 다음 장을 뽑을 수 있음 / tray: 기계 대신 쏟아진 캡슐들을 보여 줌 */
+  phase: Exclude<GachaPhase, 'ready'> | 'cheering' | 'rest' | 'tray'
+}
+
+/** 저절로 넘어갈 다음 모습과 걸리는 시간. null 이면 누군가 누를 때까지 그대로 */
+function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number] | null {
+  switch (run.phase) {
+    case 'running':
+      return run.all
+        ? [{ ...run, phase: 'tray' }, run.still ? STILL_MS : SHAKE_MS]
+        : [{ ...run, phase: 'waiting' }, run.still ? STILL_MS : CAPSULE_STOP_MS]
+    case 'opening':
+      return [{ ...run, phase: jackpot ? 'cheering' : 'shown' }, CAPSULE_OPEN_MS]
+    case 'cheering':
+      return [{ ...run, phase: 'shown' }, CHEER_MS]
+    case 'shown':
+      if (!over) return [{ ...run, phase: 'rest' }, NEXT_WAIT_MS]
+      return [null, jackpot && !run.still ? JACKPOT_MS - CHEER_MS : LAST_CARD_MS]
+    default:
+      return null
+  }
+}
+
+// 캡슐 뽑기 (B-07 — Task 10 뽑기와 결과, Task 14 캡슐 기계와 레버, Task 15 캡슐 열기와 여러 장 뽑기, Task 16 등급별 당첨 이펙트).
+// 사용자가 정한 것 [확정 2026-12-21]: 한 장씩 뽑고 남은 장수는 한꺼번에 뽑을 수도 있음 / 방금 나온 상품은 크게 / 결과 화면은 '처음으로'를 누를 때까지.
+// [확정 2026-12-22]: 가운데에 기계만 크게 두고 남은 캡슐과 뽑은 상품은 접어 두기 / 레버는 누르면 저절로 돌기 /
+// 캡슐이 멈출 때까지 약 2초 / 상품은 기계 앞에 겹쳐서 / 멈춘 캡슐은 눌러서 열기 / 여는 데 약 2초 /
+// 한꺼번에 뽑으면 캡슐이 쏟아지고 하나씩 또는 '모두 열기'로 열기 / 연출을 건너뛰는 '빠르게 열기'는 두지 않기 /
+// 1등은 “대박!”이 먼저 나온 뒤 상품과 폭죽(약 4초) / 2~4등은 등급이 높을수록 화려하게 / '모두 열기'는 1등에서 멈춰 축하하고 이어서.
+// 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
+// 저장하지 못한 결과는 보이지 않는다.
+export default function Draw() {
+  const { state } = useAppState()
+  const [run, setRun] = useState<Run | null>(null)
+
+  // 마지막 장이었는지 (또는 마지막 1등이 나와 멈췄는지)
+  const over = run !== null && drawingEntry(state)?.no !== run.no
+
+  // 이번에 뽑은 기록. 저장된 것에서 읽는다
+  const drawn = run ? drawsOf(state, run.no).slice(drawsOf(run.before, run.no).length) : []
+  const grade = drawn[0]?.grade ?? null
+  const jackpot = grade === JACKPOT_GRADE
+
+  useEffect(() => {
+    const step = run && nextRun(run, over, jackpot)
+    if (!step) return
+    const timer = window.setTimeout(() => setRun(step[0]), step[1])
+    return () => window.clearTimeout(timer)
+  }, [run, over, jackpot])
+
+  // 캡슐을 열 때까지는 뽑기 전 수량과 목록을 보여 준다 (어느 등급이 줄었는지로 상품이 먼저 드러나지 않게)
+  const hidden = run !== null && !['shown', 'rest', 'tray'].includes(run.phase)
+  const view = hidden ? run.before : state
+  const entry = run ? view.entries.find((e) => e.no === run.no) : drawingEntry(view)
+  const result = resultEntry(state)
+
+  if (run?.phase === 'tray' && entry && drawn.length > 0) {
+    return <Tray key={run.id} entry={entry} records={drawn} still={run.still} onRun={setRun} />
+  }
+  if (entry && view.box) {
+    return (
+      <Drawing
+        entry={entry}
+        box={view.box}
+        draws={drawsOf(view, entry.no)}
+        run={run}
+        grade={grade}
+        jackpot={jackpot}
+        over={over}
+        onRun={setRun}
+      />
+    )
+  }
+  if (result) return <Result key={result.no} entry={result} />
+  return (
+    <div className="page-stack">
+      <h1 className="page-title">{ROUTES.draw.title}</h1>
+      <p className="draw-note">직원이 뽑기를 시작하면 이 화면에서 캡슐을 뽑아요.</p>
+      <Link to={ROUTES.home.path} replace className="button button--line">
+        처음으로
+      </Link>
+    </div>
+  )
+}
+
+/** 뽑는 중: 버튼은 화면 맨 아래에 붙어 있어 상품이 쌓여도 움직이지 않는다 */
+function Drawing({
+  entry,
+  box,
+  draws,
+  run,
+  grade,
+  jackpot,
+  over,
+  onRun,
+}: {
+  entry: Entry
+  box: CapsuleBox
+  draws: DrawRecord[]
+  run: Run | null
+  /** 이번에 나온 상품의 등급. 캡슐을 열기 시작해야 보인다 */
+  grade: Grade | null
+  /** 이번에 나온 상품이 1등이다 */
+  jackpot: boolean
+  over: boolean
+  onRun: (run: Run) => void
+}) {
+  const { state, update, saveFailed } = useAppState()
+  const reasonId = useId()
+  const machineRef = useRef<HTMLDivElement>(null)
+  // 화면이 다시 그려지기 전에 두 번 눌려도 한 장만 뽑는다
+  const pressedOn = useRef<AppState | null>(null)
+  // 캡슐이 나오는 때부터 열어서 상품이 보이기 전까지
+  const busy = run !== null && run.phase !== 'shown' && run.phase !== 'rest'
+  const canDraw = (run === null || run.phase === 'rest') && !saveFailed
+  const canOpen = run?.phase === 'waiting'
+  const cheering = run?.phase === 'cheering'
+  // 한 장은 누른 순간 쓴 것이므로 바로 줄인다. 한꺼번에 뽑으면 마지막 1등에서 멈춰 장수가 남을 수도 있으므로 캡슐이 쏟아질 때까지 그대로 둔다
+  const left = busy && !run.all ? ticketsLeft(entry) - 1 : ticketsLeft(entry)
+  // 새 회차에서 이어 뽑을 때, 지난 회차의 상품이 방금 나온 것처럼 보이지 않게
+  const last = draws.at(-1)
+  const latest = !busy && last?.round === box.round ? last : undefined
+  const total = countAll(box.prizes, fullRemaining(box.prizes))
+  const leftInBox = countAll(box.prizes, box.remaining)
+
+  // 펼친 칸을 내려 보던 중에 뽑아도 기계가 보이게 맨 위로 옮긴다. 크게 확대해 버튼에 가려지면 그만큼 더 내린다
+  const runId = run?.id
+  useLayoutEffect(() => {
+    if (runId === undefined) return
+    window.scrollTo(0, 0)
+    machineRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [runId])
+
+  const press = (all: boolean) => {
+    if (!canDraw || pressedOn.current === state) return
+    const now = new Date().toISOString()
+    // 저장된 경우에만 기계가 돈다. 저장하지 못한 결과는 버린다
+    if (!update((s) => (all ? drawRest(s, now) : drawForEntry(s, now)) ?? s)) return
+    pressedOn.current = state
+    onRun({
+      id: `${entry.no}-${draws.length}`,
+      no: entry.no,
+      all,
+      color: all ? null : randomCapsuleColor(),
+      still: prefersReducedMotion(),
+      before: state,
+      phase: 'running',
+    })
+  }
+  const openCapsule = () => {
+    if (!canOpen) return
+    // 기다리는 동안 칸을 펼쳐 내려갔어도 열리는 모습이 보이게
+    machineRef.current?.scrollIntoView({ block: 'nearest' })
+    onRun({ ...run, phase: !run.still ? 'opening' : jackpot ? 'cheering' : 'shown' })
+  }
+  const button = {
+    type: 'button',
+    'aria-describedby': saveFailed ? reasonId : undefined,
+    onKeyDown: ignoreHeldEnter,
+  } as const
+  const hint = () => {
+    if (canOpen) return '캡슐이나 버튼을 눌러 열어 보세요.'
+    if (busy) return run.phase === 'running' ? '캡슐이 나오고 있어요.' : '캡슐을 열고 있어요.'
+    if (over) return '곧 뽑은 상품을 모아서 보여 드려요.'
+    // 뽑을 수 없는 까닭은 버튼 위에 나온다
+    return saveFailed ? '' : `레버를 누르면 캡슐이 나와요.${draws.length === 0 ? ' 모든 캡슐에 상품이 있어요.' : ''}`
+  }
+
+  /** “대박!”이 떠 있는 동안 기계는 막 연 모습 그대로다 */
+  const machinePhase = (): GachaPhase => {
+    if (run === null || run.phase === 'rest') return latest ? 'shown' : 'ready'
+    if (run.phase === 'cheering') return 'opening'
+    return run.phase === 'tray' ? 'ready' : run.phase
+  }
+
+  const mainLabel = () => {
+    if (canOpen) return '캡슐 열기'
+    if (busy) return run.phase === 'running' ? '뽑는 중…' : '여는 중…'
+    return '한 장 뽑기'
+  }
+
+  return (
+    <div className="page-with-bar draw-page" data-cheering={cheering}>
+      {jackpot && (cheering || !busy) && <Jackpot />}
+      <Head no={entry.no} left={left} />
+
+      <div ref={machineRef} className="draw-machine">
+        <GachaMachine
+          left={leftInBox}
+          total={total}
+          run={run}
+          phase={machinePhase()}
+          grade={grade}
+          disabled={!canDraw}
+          onPress={() => press(false)}
+          onOpen={openCapsule}
+        >
+          {/* 처음부터 화면에 두어야 상품이 나올 때 화면 읽기 프로그램이 읽어 준다 */}
+          <div className="gacha-result" role="status">
+            {canOpen && <p className="sr-only">캡슐이 나왔어요. ‘캡슐 열기’를 눌러 주세요.</p>}
+            {cheering && <p className="sr-only">대박!</p>}
+            {latest && (
+              <>
+                <PrizeCard key={latest.id} draw={latest} order={draws.length} />
+                <p className="sr-only">남은 뽑기 {left}장</p>
+              </>
+            )}
+          </div>
+        </GachaMachine>
+        <p className="draw-hint">{hint()}</p>
+      </div>
+
+      <div className="draw-folds">
+        <Fold title={capsulesText(box)} reveal>
+          <GradesLeft box={box} />
+        </Fold>
+        <Fold title={`뽑은 상품 ${draws.length}개`} reveal>
+          {draws.length > 0 ? <DrawnItems draws={draws} /> : <p className="draw-note">아직 뽑은 상품이 없어요.</p>}
+        </Fold>
+      </div>
+
+      <div className="action-bar draw-bar">
+        {saveFailed && (
+          <p id={reasonId} className="draw-reason">
+            지금은 뽑을 수 없어요. 뽑기권은 그대로예요. 화면 위의 ‘다시 저장하기’를 눌러 주세요.
+          </p>
+        )}
+        {left > 1 && (
+          <button {...button} aria-disabled={!canDraw || undefined} className="button button--line" onClick={() => press(true)}>
+            남은 {left}장 한꺼번에 뽑기
+          </button>
+        )}
+        {/* 캡슐을 누르기 어려운 사람도 이 버튼으로 똑같이 연다 */}
+        <button
+          {...button}
+          aria-disabled={!(canDraw || canOpen) || undefined}
+          className="button button--accent"
+          onClick={() => (canOpen ? openCapsule() : press(false))}
+        >
+          {mainLabel()}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Head({ no, left }: { no: number; left: number }) {
+  return (
+    <div className="draw-head">
+      <h1 className="page-title">{no}번 캡슐 뽑기</h1>
+      <p className="draw-left">
+        남은 뽑기 <strong>{left}장</strong>
+      </p>
+    </div>
+  )
+}
+
+/** 한꺼번에 뽑은 뒤: 쏟아져 나온 캡슐들을 하나씩, 또는 '모두 열기'로 연다 [확정 2026-12-22]. 다 열면 결과 화면으로 넘어간다 */
+function Tray({
+  entry,
+  records,
+  still,
+  onRun,
+}: {
+  entry: Entry
+  records: DrawRecord[]
+  still: boolean
+  onRun: (run: null) => void
+}) {
+  const allRef = useRef<HTMLButtonElement>(null)
+  const [pouring, setPouring] = useState(true)
+  // '한꺼번에 뽑기'를 계속 누르던 손이 같은 자리의 '모두 열기'까지 누르지 않게
+  const { settled, waitAgain } = useSettled(TRAY_POUR_MS)
+  const tray = useTray(records.map((r) => r.grade))
+  const done = tray.states.every((s) => s === 'open')
+  const waiting = !tray.openingAll && tray.states.includes('closed')
+  const canOpenAll = settled && waiting
+  const firstOrder = entry.drawn - records.length + 1
+  // 다 연 상품을 볼 시간이 지났는지
+  const [seen, setSeen] = useState(false)
+  const leaving = seen && tray.jackpot === null
+
+  useEffect(() => {
+    // 누르던 버튼이 사라졌으면 키보드 위치를 '모두 열기'로 옮긴다
+    if (document.activeElement === document.body) allRef.current?.focus({ preventScroll: true })
+    const timer = window.setTimeout(() => setPouring(false), still ? STILL_POUR_MS : TRAY_POUR_MS)
+    return () => window.clearTimeout(timer)
+  }, [still])
+
+  useEffect(() => {
+    if (!done) return
+    const timer = window.setTimeout(() => setSeen(true), LAST_CARD_MS)
+    return () => window.clearTimeout(timer)
+  }, [done])
+  // 1등의 폭죽이 남아 있으면 끝난 뒤에 넘어간다
+  useEffect(() => {
+    if (leaving) onRun(null)
+  }, [leaving, onRun])
+
+  const mainLabel = () => {
+    if (pouring) return '뽑는 중…'
+    if (done) return '모두 열었어요'
+    return waiting ? '모두 열기' : '여는 중…'
+  }
+  const hint = () => {
+    // 떨어지는 동안에는 누를 수 없다
+    if (pouring) return ''
+    if (done) return '곧 뽑은 상품을 모아서 보여 드려요.'
+    if (waiting) return '캡슐을 눌러 하나씩 열어 보세요.'
+    return tray.openingAll ? '캡슐을 차례로 열고 있어요.' : '캡슐을 열고 있어요.'
+  }
+  /** 손으로 연 캡슐과 1등의 상품. 번호가 있어야 같은 상품이 이어서 나와도 화면 읽기 프로그램이 다시 읽는다 */
+  const announcement = tray.announced
+    // '모두 열기'로 끝나면 전에 손으로 연 상품을 마지막 상품처럼 다시 읽지 않는다
+    .filter((i) => !(done && tray.openingAll) || records[i].grade === JACKPOT_GRADE)
+    .map((i) => {
+      const name = `${firstOrder + i}번째 캡슐`
+      if (tray.states[i] === 'cheering') return `${name}, 대박! `
+      return tray.states[i] === 'open' ? `${name}, ${records[i].grade}등 ${records[i].prizeName}. ` : ''
+    })
+    .join('')
+
+  return (
+    <div className="page-with-bar draw-page" data-cheering={tray.states.includes('cheering')}>
+      {tray.jackpot !== null && <Jackpot key={tray.jackpot} />}
+      <Head no={entry.no} left={ticketsLeft(entry)} />
+      <div className="draw-machine">
+        <p className="draw-count">캡슐 {records.length}개가 나왔어요</p>
+        {/* 캡슐이 많아도 하나씩 열 수 있다는 것이 보이게 캡슐 위에 둔다 */}
+        <p className="draw-hint">{hint()}</p>
+        <CapsuleTray
+          records={records}
+          firstOrder={firstOrder}
+          states={tray.states}
+          pouring={pouring}
+          follow={tray.openingAll}
+          onOpen={tray.open}
+          afterLast={allRef}
+        />
+        <p className="sr-only" role="status">
+          {!pouring &&
+            tray.announced.length === 0 &&
+            !tray.openingAll &&
+            `캡슐 ${records.length}개가 나왔어요. 하나씩 누르거나 ‘모두 열기’를 눌러 주세요.`}
+          {announcement}
+          {done && '캡슐을 모두 열었어요.'}
+        </p>
+      </div>
+
+      <div className="action-bar draw-bar">
+        <button
+          ref={allRef}
+          type="button"
+          className="button button--accent"
+          aria-disabled={!canOpenAll || undefined}
+          onPointerDown={waitAgain}
+          onClick={() => (canOpenAll ? tray.openAll() : waitAgain())}
+          onKeyDown={ignoreHeldEnter}
+        >
+          {mainLabel()}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** 뽑기를 마친 뒤: 번호와 뽑은 상품을 모두 보여 준다. 누군가 '처음으로'를 누를 때까지 남는다 [확정 2026-12-21] */
+function Result({ entry }: { entry: Entry }) {
+  const { state, update, saveFailed } = useAppState()
+  const navigate = useNavigate()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const keptId = useId()
+  const wonId = useId()
+  const { settled, waitAgain } = useSettled(SETTLE_MS)
+  const [failed, setFailed] = useState(false)
+  const draws = drawsOf(state, entry.no)
+  const latest = draws.at(-1)
+  // 마지막에 한 장만 뽑았으면 방금 나온 그 상품을 크게 보여 준다. 한꺼번에 뽑았으면(시각이 같다) 모두 같은 크기로
+  const alone = draws.filter((d) => d.drawnAt === latest?.drawnAt).length === 1
+  // 1등이 모두 나와 멈췄으면 남은 장수가 번호에 보관돼 있다
+  const kept = ticketsLeft(entry)
+
+  useEffect(() => {
+    // 누르던 버튼이 사라졌으므로 키보드와 화면 읽기 위치를 결과 제목으로 옮긴다.
+    // 직원이 '직원' 버튼을 누르고 있는 중이면 그대로 둔다. 옮기면 2초를 세던 것이 끊긴다
+    if (!(document.activeElement instanceof HTMLButtonElement)) titleRef.current?.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }, [])
+
+  const close = () => {
+    if (!settled) return waitAgain()
+    if (update(closeResult)) void navigate(ROUTES.home.path, { replace: true })
+    else setFailed(true)
+  }
+
+  return (
+    <div className="page-with-bar draw-page">
+      <div className="draw-grid draw-grid--result">
+        <section className="card join-number">
+          {/* 제목으로 옮겨 갈 때 보관 안내와 나온 상품까지 이어서 읽어 준다 */}
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="join-title"
+            aria-describedby={kept > 0 ? `${keptId} ${wonId}` : wonId}
+          >
+            {kept > 0 ? '1등이 모두 나왔어요' : '뽑기를 마쳤어요'}{' '}
+            <strong>
+              <span className="join-no">{entry.no}</span>번
+            </strong>
+          </h1>
+          <p className="join-show">직원에게 이 화면을 보여 주세요.</p>
+          {kept > 0 && (
+            <p id={keptId} className="join-keep">
+              남은 뽑기 {kept}장은 {entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑으니 번호를 꼭 기억해 주세요. 받은 날
+              영업이 끝날 때까지만 쓸 수 있어요.
+            </p>
+          )}
+          {state.box && <p className="join-keep">{capsulesText(state.box)}</p>}
+        </section>
+        <DrawnList title={`뽑은 상품 ${draws.length}개`} draws={draws} bigFirst={alone} wonId={wonId} />
+      </div>
+
+      <div className="action-bar draw-bar">
+        {failed && saveFailed && (
+          <p className="draw-reason" role="alert">
+            저장하지 못해 닫지 않았어요. 화면 위의 ‘다시 저장하기’를 눌러 주세요.
+          </p>
+        )}
+        <button
+          type="button"
+          className="button button--accent"
+          aria-disabled={!settled || undefined}
+          onPointerDown={waitAgain}
+          onClick={close}
+        >
+          처음으로
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** 결과 화면의 뽑은 상품: 제목과 목록 */
+function DrawnList({ title, ...items }: { title: string } & Parameters<typeof DrawnItems>[0]) {
+  const titleId = useId()
+  return (
+    <section className="draw-drawn" aria-labelledby={titleId}>
+      <h2 id={titleId} className="section-title">
+        {title}
+      </h2>
+      <DrawnItems {...items} />
+    </section>
+  )
+}
+
+/**
+ * 뽑은 상품 목록. 방금 뽑은 것이 맨 위.
+ * bigFirst 면 맨 위 상품을 크게 보여 준다. 직원이 하나 더 세지 않게, 상품마다 한 번씩만 나온다.
+ * wonId 는 마지막에 나온 상품에 붙인다: 크게 보여 준 것 하나, 한꺼번에 뽑았으면 목록 전체
+ */
+function DrawnItems({ draws, bigFirst = false, wonId }: { draws: DrawRecord[]; bigFirst?: boolean; wonId?: string }) {
+  return (
+    <ul id={bigFirst ? undefined : wonId} className="draw-list">
+      {draws
+        .map((d, i) =>
+          bigFirst && i === draws.length - 1 ? (
+            <li key={d.id} id={wonId} className="draw-list-big">
+              <PrizeCard draw={d} order={i + 1} />
+            </li>
+          ) : (
+            <li key={d.id}>
+              <span className="draw-order">{i + 1}번째</span>{' '}
+              <span className={`grade-badge grade-badge--${d.grade}`}>{d.grade}등</span>{' '}
+              <span className="draw-list-name">{d.prizeName}</span>
+              {/* 지난 회차에 이미 받은 상품을 새 회차 결과에서 또 주지 않게 */}
+              {d.givenAt !== null && <span className="draw-given"> 지급 완료</span>}
+            </li>
+          ),
+        )
+        .reverse()}
+    </ul>
+  )
+}
+
+/** 등급별 남은 수량과 지금 확률 [확정 2026-12-21]. 뽑을 때마다 바뀐다 */
+function GradesLeft({ box }: { box: CapsuleBox }) {
+  const left = countAll(box.prizes, box.remaining)
+  const leftByGrade = countByGrade(box.prizes, box.remaining)
+  const totalByGrade = countByGrade(box.prizes, fullRemaining(box.prizes))
+  return (
+    <table className="prize-table">
+      <thead>
+        <tr>
+          <th scope="col">등급</th>
+          <th scope="col">남은 수량</th>
+          <th scope="col">지금 확률</th>
+        </tr>
+      </thead>
+      <tbody>
+        {GRADES.filter((grade) => totalByGrade[grade] > 0).map((grade) => (
+          <tr key={grade}>
+            <th scope="row">
+              <span className={`grade-badge grade-badge--${grade}`}>{grade}등</span>
+            </th>
+            <td>
+              {count(leftByGrade[grade])}/{count(totalByGrade[grade])}
+            </td>
+            <td>{chanceText(leftByGrade[grade], left)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

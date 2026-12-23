@@ -1,0 +1,41 @@
+// 접수와 뽑기권 테스트 데이터 (PRD_B2B 9장: 기본 뽑기권은 1인당 2장, 미션은 1장)
+import { openRound } from '../../src/domain/capsule'
+import type { AppState, EventSetup, Mission, Prize } from '../../src/domain/types'
+import { PRIZES_500 } from './capsule'
+
+const mission = (id: string, name: string, kind: Mission['kind'], draws = 1): Mission => ({
+  id,
+  name,
+  meaning: name,
+  level: '중급',
+  draws,
+  kind,
+})
+
+export const SETUP: EventSetup = {
+  name: '연습 이벤트',
+  scoreGuide: '2게임 합산 1인당 350점 이상',
+  basePerPerson: 350,
+  baseDraws: 2,
+  maxPicks: 3,
+  missions: [
+    mission('double', '더블 스타트', 'personal'),
+    mission('turkey', '터키', 'personal'),
+    mission('zero', '끝자리 0', 'personal'),
+    mission('fifth', '5프레임 X', 'personal'),
+    mission('one-one', '1 1', 'personal', 2),
+    mission('seven-ten', '칠 텐', 'solo'),
+    mission('perfect', '퍼펙트', 'solo', 2),
+    mission('two-480', '2인 480점 이상', 'team'),
+    mission('team-perfect', '팀 퍼펙트', 'team', 2),
+  ],
+}
+
+export const NOW = '2026-12-16T09:00:00.000Z'
+
+/** 이 구성으로 1회차를 연 이벤트. 접수는 없음 */
+export function openEvent(prizes: readonly Prize[] = PRIZES_500, setup: EventSetup = SETUP): AppState {
+  const opened = openRound(null, prizes)
+  if (!opened) throw new Error('열 수 있는 구성이어야 합니다')
+  return { version: 1, setup, prizes: [...prizes], entries: [], draws: [], resultNo: null, ...opened }
+}

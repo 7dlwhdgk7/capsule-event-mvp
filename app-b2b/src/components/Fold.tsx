@@ -1,0 +1,65 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { isFirstPress } from './press'
+
+// 접어 두고 눌러서 펼치는 칸 (직원 화면의 히든 미션, 끝난 번호).
+// locked 면 펼치지 않고, 누르면 까닭을 알리게 onLocked 를 부른다.
+export function Fold({
+  title,
+  label = title,
+  note,
+  locked = false,
+  onLocked,
+  reveal = false,
+  children,
+}: {
+  title: string
+  /** 화면 읽기 프로그램이 읽을 이름. 같은 제목의 칸이 여러 개일 때 누구 것인지까지 적는다 (title 을 포함) */
+  label?: string
+  /** 접혀 있을 때도 보이는 한 줄 */
+  note?: string
+  locked?: boolean
+  onLocked?: () => void
+  /** 펼친 내용이 화면 아래 버튼에 가려지면 보이게 옮긴다 (뽑기 화면) */
+  reveal?: boolean
+  children: ReactNode
+}) {
+  const [opened, setOpened] = useState(false)
+  const id = useId()
+  const open = opened && !locked
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open && reveal) root.current?.scrollIntoView({ block: 'nearest' })
+  }, [open, reveal])
+  return (
+    <div ref={root} className="fold">
+      <button
+        type="button"
+        className="fold-button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-describedby={note ? `${id}-note` : undefined}
+        aria-disabled={locked || undefined}
+        onClick={(e) => {
+          if (!isFirstPress(e)) return
+          if (locked) onLocked?.()
+          else setOpened(!open)
+        }}
+      >
+        <span className="fold-title">{title}</span>
+        {note && (
+          <span id={`${id}-note`} className="fold-note">
+            {note}
+          </span>
+        )}
+        <span className="fold-mark" aria-hidden="true">
+          {open ? '접기' : '펼치기'}
+        </span>
+      </button>
+      <div id={id} hidden={!open} className="fold-body">
+        {children}
+      </div>
+    </div>
+  )
+}

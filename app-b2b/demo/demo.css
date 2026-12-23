@@ -1,0 +1,127 @@
+/* 시연 도우미 (발표용 보조 페이지). 앱 화면에는 쓰지 않는다 */
+.demo-main {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}
+
+.demo-main > .page-note {
+  margin: 0;
+}
+
+.demo-before ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-sub);
+}
+
+.demo-before li + li {
+  margin-top: 4px;
+}
+
+/* 비었을 때도 화면에 둔다 (글이 생기면 읽어 주도록). 크기와 칸 사이 간격만 없앤다 */
+.demo-message:empty {
+  padding: 0;
+  margin-bottom: calc(-1 * var(--gap));
+}
+
+.demo-message:focus {
+  outline: none;
+}
+
+/* .card 의 display 가 hidden 을 덮지 않게 한다 */
+.demo-stale[hidden] {
+  display: none;
+}
+
+.demo-stale {
+  background: var(--trial-bg);
+  border-color: var(--trial-text);
+}
+
+.demo-stale p {
+  color: var(--trial-text);
+}
+
+.demo-choice {
+  display: grid;
+  gap: 4px;
+}
+
+.demo-choice p {
+  font-size: var(--fs-sub);
+}
+
+.demo-choice .button {
+  width: 100%;
+}
+
+.demo-message {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-weight: 700;
+}
+
+.demo-message--problem {
+  background: var(--trial-bg);
+  color: var(--trial-text);
+}
+
+.demo-scenes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-scene {
+  grid-template-rows: auto 1fr auto auto;
+}
+
+.demo-scene .section-title {
+  margin: 0;
+}
+
+.demo-opens {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.demo-scene .button,
+.demo-after .button {
+  width: 100%;
+}
+
+.demo-after .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* 등급별 이펙트 고르기: 도우미와 이펙트 화면에서 함께 쓴다 */
+.demo-grades,
+.draw-bar.demo-grades {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.demo-grades .button {
+  padding: 0 4px;
+}
+
+.demo-machine {
+  flex: 1;
+  align-content: center;
+}
+
+.demo-main > .page-note,
+.demo-before li,
+.demo-message {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,287 @@
+// Task 17 완료 확인: 새로고침, 뒤로 가기, 계속 두드리기에도 번호와 기록이 틀어지지 않는다 (PRD_B2B 5.7~5.9).
+// 실제 앱과 같은 라우터(HashRouter)로 띄우고, 새로고침은 화면을 내렸다가 같은 이동 기록으로 다시 띄워 흉내 낸다.
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { HashRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from './App'
+import { PRIZES_500, pickFirst } from '../tests/fixtures/capsule'
+import { NOW, SETUP, openEvent } from '../tests/fixtures/entry'
+import { HOLD_MS } from './components/HoldButton'
+import { SETTLE_MS } from './components/useSettled'
+import { acceptEntry, addEntry, drawForEntry, judgeAndStart, judgeEntry, pauseEvent } from './domain/entry'
+import { givePrizes } from './domain/payout'
+import type { AppState } from './domain/types'
+import { stayInApp } from './stayInApp'
+import { STORAGE_KEY, saveState } from './storage/store'
+
+const OPEN = openEvent(PRIZES_500, SETUP)
+const PASS = { passed: true, succeeded: [[]], teamSucceeded: [] }
+/** 1번(1명)이 접수를 마치고 볼링 중 */
+const BOWLING = acceptEntry(addEntry(OPEN, [['double']], NOW)!, 1)!
+
+const app = () =>
+  render(
+    <StrictMode>
+      <HashRouter>
+        <AppRoutes />
+      </HashRouter>
+    </StrictMode>,
+  )
+const show = (state: AppState, path: string) => {
+  expect(saveState(state)).toBe(true)
+  window.history.replaceState(null, '', `#${path}`)
+  return app()
+}
+const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const press = (name: string | RegExp) => void fireEvent.click(button(name))
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+
+/** 화면 아래의 큰 버튼 자리. 태블릿처럼 몇 번을 눌러도 detail 은 1 이다 */
+const mainButton = () => document.querySelector<HTMLElement>('.action-bar .button--accent, .action-bar .action-next')!
+/** at 밀리초마다 그때 그 자리에 있는 버튼을 누른다 */
+const tapAt = (times: readonly number[], target: () => HTMLElement = mainButton) => {
+  let now = 0
+  for (const at of times) {
+    wait(at - now)
+    now = at
+    const e = createEvent.click(target(), { detail: 1, clientX: 180, clientY: 770 })
+    Object.defineProperty(e, 'timeStamp', { value: 10_000 + at })
+    fireEvent.pointerDown(target())
+    fireEvent(target(), e)
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  window.history.replaceState(null, '', '#/')
+})
+
+describe('새로고침', () => {
+  const getNumber = (people: string) => {
+    press(people)
+    press('더블 스타트')
+    for (let i = 1; i < Number(people[0]); i++) press(`볼러 ${i + 1} 고르기`)
+    press(/^고른 내용 확인$|^고르지 않고 넘어가기$/)
+    press('번호 받기')
+  }
+
+  it('받은 번호와 고른 미션이 다시 나온다. 번호를 하나 더 받지 않는다', () => {
+    const before = show(OPEN, '/join')
+    getNumber('2명')
+    expect(title()).toBe('우리 팀 번호 1번')
+    before.unmount()
+
+    app()
+    expect(title()).toBe('우리 팀 번호 1번')
+    expect(screen.getByRole('list', { name: '고른 미션' }).children[0]).toHaveTextContent('더블 스타트')
+    expect(saved().entries).toHaveLength(1)
+  })
+
+  it("'처음으로'를 누르면 앞 팀의 번호는 다시 나오지 않는다", () => {
+    const before = show(OPEN, '/join')
+    getNumber('1명')
+    wait(SETTLE_MS)
+    press('처음으로')
+    fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    before.unmount()
+
+    app()
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+  })
+
+  it('직원이 이미 접수한 번호는 다시 보여 주지 않는다', () => {
+    const before = show(OPEN, '/join')
+    getNumber('1명')
+    before.unmount()
+    saveState(acceptEntry(saved(), 1)!)
+
+    app()
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+  })
+
+  it('직원 화면에 지난 일의 결과가 방금 한 일처럼 다시 나오지 않는다', () => {
+    const before = show(pauseEvent(BOWLING)!, '/staff/check?no=1')
+    fireEvent.click(screen.getByRole('radio', { name: '통과' }))
+    press('2장 저장하기')
+    wait(100)
+    expect(screen.getByRole('status')).toHaveTextContent('1번의 뽑기권 2장을 저장했어요.')
+    before.unmount()
+
+    app()
+    wait(100)
+    expect(title()).toBe('직원 화면')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+})
+
+describe('계속 두드리기 (태블릿)', () => {
+  it.each([
+    ['0.2초마다 세 번', [0, 200, 400]],
+    ['0.15초마다 네 번', [0, 150, 300, 450]],
+    ['0.45초 간격으로 두 번', [0, 450]],
+    ['1초 간격으로 세 번', [0, 1000, 2000]],
+    // 버려진 누름도 손을 멈춘 것이 아니다. 마지막에 누른 때부터 다시 1.5초를 센다
+    ['0.3초마다 여섯 번, 0.5초 쉬고 한 번', [0, 300, 600, 900, 1200, 1500, 2000]],
+  ])("'번호 받기'를 %s 눌러도 번호가 그대로 보인다", (_, times) => {
+    show(OPEN, '/join')
+    press('1명')
+    press('고르지 않고 넘어가기')
+    tapAt(times)
+    expect(title()).toBe('내 번호 1번')
+    expect(button('처음으로')).toHaveAttribute('aria-disabled', 'true')
+    wait(SETTLE_MS)
+    expect(button('처음으로')).not.toHaveAttribute('aria-disabled')
+    press('처음으로')
+    expect(title()).toBe('연습 이벤트')
+  })
+
+  it('다음 볼러의 차례를 건너뛰고 번호까지 받아 버리지 않는다', () => {
+    show(OPEN, '/join')
+    press('2명')
+    press('더블 스타트')
+    tapAt([0, 200, 400, 600, 800, 1000, 1200])
+    expect(title()).toBe('볼러 2 / 2명')
+    expect(saved().entries).toEqual([])
+  })
+
+  it("'뽑기 시작'을 세 번 눌러도 볼러의 첫 장을 뽑지 않는다", () => {
+    show(BOWLING, '/staff/check?no=1')
+    fireEvent.click(screen.getByRole('radio', { name: '통과' }))
+    tapAt([0, 200, 400])
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0 })
+  })
+
+  it('확인 창을 읽기 전에 취소되지 않는다', () => {
+    show(pauseEvent(judgeEntry(BOWLING, 1, PASS)!)!, '/staff')
+    const target = () => {
+      const dialog = document.querySelector<HTMLElement>('dialog[open]')
+      return dialog ? within(dialog).getByRole('button', { name: '2장 취소하기' }) : button('남은 뽑기권 2장 모두 취소')
+    }
+    tapAt([0, 200, 400, 600], target)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(saved().entries[0]).toMatchObject({ status: 'ready', voided: 0 })
+  })
+
+  it('지급을 취소한 상품이 다시 지급한 것으로 바뀌지 않는다', () => {
+    const drawn = pauseEvent(drawForEntry(judgeAndStart(BOWLING, 1, PASS)!, NOW, pickFirst)!)!
+    show(givePrizes(drawn, 1, NOW)!, '/staff/prizes?no=1')
+    fireEvent.click(screen.getByRole('button', { name: /지급 취소/ }))
+    const target = () => {
+      const dialog = document.querySelector<HTMLElement>('dialog[open]')
+      return dialog ? within(dialog).getByRole('button', { name: '지급 취소하기' }) : button('남은 1개 지급')
+    }
+    tapAt([1000, 1200, 1400], target)
+    expect(saved().draws.map((d) => d.givenAt)).toEqual([null])
+  })
+
+  it('미션 칸을 두 번 눌러도 켜진 채로 있고, 잠시 뒤 누르면 꺼진다', () => {
+    show(OPEN, '/join')
+    press('1명')
+    const cell = () => button('더블 스타트')
+    tapAt([0, 180], cell)
+    expect(cell()).toHaveAttribute('aria-pressed', 'true')
+    tapAt([1000], cell)
+    expect(cell()).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('기기의 뒤로 가기', () => {
+  let stop = () => {}
+  beforeEach(() => vi.useRealTimers())
+  afterEach(() => stop())
+  /** 뒤로 가기를 누르고, 앞으로 되돌아올 때까지 기다린다 */
+  const goBack = async () => {
+    const moves: unknown[] = []
+    const watch = (e: PopStateEvent) => void moves.push(e.state)
+    window.addEventListener('popstate', watch, { capture: true })
+    act(() => window.history.back())
+    await waitFor(() => expect(moves).toHaveLength(2))
+    window.removeEventListener('popstate', watch, { capture: true })
+  }
+
+  it('여러 번 눌러도 고르던 화면과 고른 미션이 그대로 있고, 이어서 번호를 받는다', async () => {
+    stop = stayInApp(true)
+    show(OPEN, '/')
+    fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    press('2명')
+    press('더블 스타트')
+    press('볼러 2 고르기')
+    for (let i = 0; i < 3; i++) {
+      await goBack()
+      expect(window.location.hash).toBe('#/join')
+      expect(title()).toBe('볼러 2 / 2명')
+    }
+    press('고르지 않고 넘어가기')
+    press('번호 받기')
+    expect(saved().entries[0].players.map((p) => p.picks)).toEqual([['double'], []])
+    await goBack()
+    expect(title()).toBe('우리 팀 번호 1번')
+    // 화면이 바뀐 것이 아니므로 키보드와 화면 읽기 위치도 번호에 그대로 있다
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
+  it('새로고침한 번호 화면을 누르고 다시 새로고침해도 번호가 나온다. 자리는 처음 누를 때 한 번만 만든다', () => {
+    stop = stayInApp(true)
+    const push = vi.spyOn(window.history, 'pushState')
+    show(OPEN, '/join')
+    press('1명')
+    press('고르지 않고 넘어가기')
+    press('번호 받기')
+    expect(push).toHaveBeenCalledTimes(1)
+    cleanup()
+    stop()
+
+    stop = stayInApp(true)
+    app()
+    fireEvent.click(screen.getByRole('heading', { level: 1 }))
+    expect(push).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    app()
+    expect(title()).toBe('내 번호 1번')
+  })
+
+  it('뽑는 중에도 뽑기 화면이 그대로 있다', async () => {
+    stop = stayInApp(true)
+    show(judgeAndStart(BOWLING, 1, PASS)!, '/draw')
+    press(/뽑은 상품 0개/)
+    await goBack()
+    expect(title()).toBe('1번 캡슐 뽑기')
+  })
+
+  it("앱을 열고 맨 먼저 '직원'을 2초 눌러도 막힌다. 오래 누르기는 click 이 오지 않는다", async () => {
+    stop = stayInApp(true)
+    const push = vi.spyOn(window.history, 'pushState')
+    show(OPEN, '/')
+    vi.useFakeTimers()
+    fireEvent.pointerDown(button(/^직원/), { button: 0 })
+    wait(HOLD_MS)
+    vi.useRealTimers()
+    expect(title()).toBe('직원 화면')
+    // 버튼은 이미 사라졌으므로 손은 새 화면 위에서 뗀다
+    fireEvent.pointerUp(document.body)
+    expect(push).toHaveBeenCalledTimes(1)
+    await goBack()
+    expect(title()).toBe('직원 화면')
+    fireEvent.click(document.body)
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+
+  it('개발 서버에서는 하지 않는다 (발표 때 뒤로 가기로 시연 도우미에 돌아간다)', () => {
+    const push = vi.spyOn(window.history, 'pushState')
+    stop = stayInApp()
+    show(OPEN, '/')
+    fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    expect(push).not.toHaveBeenCalled()
+  })
+})

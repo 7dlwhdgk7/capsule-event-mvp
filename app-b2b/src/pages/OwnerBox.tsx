@@ -1,0 +1,61 @@
+import { Link, useNavigate } from 'react-router-dom'
+import { BoxSummary } from '../components/BoxSummary'
+import { PrizeEditor } from '../components/PrizeEditor'
+import { canCancelOpen, isPrizeListLocked } from '../domain/event'
+import { ROUTES } from '../routes'
+import { useAppState } from '../storage/appStateContext'
+
+// 사장님이 캡슐통에 넣을 상품을 적는 화면 (Task 5, B-02).
+// 이벤트를 연 뒤에는 이번 회차의 구성을 볼 수만 있다 (Task 7, PRD_B2B 5.4)
+export default function OwnerBox() {
+  const navigate = useNavigate()
+  const { state } = useAppState()
+
+  if (isPrizeListLocked(state) && state.box) {
+    const ended = state.status === 'awaiting-round'
+    const first = state.box.round === 1
+    return (
+      <section>
+        <h1 className="page-title">{ROUTES.box.title}</h1>
+        <p className="page-note">
+          {ended
+            ? '1등이 모두 나와 이번 회차가 끝났어요. 다음 회차의 상품은 새 회차 열기에서 정해요.'
+            : `제${state.box.round}회차가 열려 있어 상품과 수량은 볼 수만 있어요.`}
+        </p>
+        {!ended && canCancelOpen(state) && (
+          <div className="card locked-note">
+            {/* 열기는 연 자리에서 취소한다 */}
+            <p>
+              아직 아무도 뽑지 않았어요. 수량이 틀렸다면 {first ? '최종 확인' : '새 회차 열기'}에서 열기를 취소하고 고쳐 주세요.
+            </p>
+            <Link to={(first ? ROUTES.open : ROUTES.round).path} replace className="button button--line">
+              {first ? '최종 확인으로' : '새 회차 열기로'} 가기
+            </Link>
+          </div>
+        )}
+        {ended && (
+          <Link to={ROUTES.round.path} replace className="button button--accent locked-link">
+            새 회차 열기
+          </Link>
+        )}
+        <section className="card" aria-labelledby="locked-prizes-title">
+          <h2 id="locked-prizes-title" className="section-title locked-prizes-title">
+            제{state.box.round}회차 상품
+          </h2>
+          <BoxSummary prizes={state.box.prizes} remaining={state.box.remaining} />
+        </section>
+      </section>
+    )
+  }
+
+  return (
+    <section className="page-with-bar">
+      <h1 className="page-title">{ROUTES.box.title}</h1>
+      <p className="page-note">캡슐에 넣을 상품과 수량을 등급별로 적어 주세요. 적는 대로 이 기기에 저장돼요.</p>
+      <PrizeEditor
+        nextLabel="미션 정하기"
+        onNext={() => void navigate(ROUTES.missions.path, { replace: true })}
+      />
+    </section>
+  )
+}

@@ -1,0 +1,377 @@
+// Task 11 완료 확인: 상품 4개 중 1개를 지급하면 3개가 남는다. 이미 지급한 상품은 시각이 바뀌지 않고 이미 지급했다고 나온다.
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
+import { Link, MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '../App'
+import { PRIZES_10, PRIZES_500 } from '../../tests/fixtures/capsule'
+import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { holdStaff } from '../../tests/holdStaff'
+import { openNextRound } from '../domain/event'
+import { acceptEntry, addEntry, closeResult, drawForEntry, drawRest, judgeAndStart, startDrawing } from '../domain/entry'
+import { givePrizes } from '../domain/payout'
+import type { AppState, DrawRecord } from '../domain/types'
+import { STORAGE_KEY, saveState } from '../storage/store'
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+/** 혼자 온 볼러가 tickets 장을 받아 뽑는 중 */
+function drawing(tickets: number, state: AppState = openEvent(PRIZES_10)): AppState {
+  const added = addEntry({ ...state, setup: { ...SETUP, baseDraws: tickets } }, [[]], NOW)!
+  const no = added.entries.at(-1)!.no
+  return judgeAndStart(acceptEntry(added, no)!, no, { passed: true, succeeded: [[]], teamSucceeded: [] })!
+}
+/** 1번이 정해진 상품을 뽑고 결과 화면을 닫은 상태. 상품은 뽑은 순서대로 */
+function won(prizes: [string, DrawRecord['grade']][], state?: AppState): AppState {
+  const done = closeResult(drawRest(drawing(prizes.length, state ?? openEvent(PRIZES_500)), NOW)!)
+  const first = done.draws.length - prizes.length
+  return {
+    ...done,
+    draws: done.draws.map((d, i) => (i < first ? d : { ...d, prizeName: prizes[i - first][0], grade: prizes[i - first][1] })),
+  }
+}
+/** 스낵 3개와 볼 1개 */
+const FOUR = won([['스낵', 4], ['볼', 1], ['스낵', 4], ['스낵', 4]])
+
+const show = (state: AppState, path = '/staff/prizes?no=1') => {
+  expect(saveState(state)).toBe(true)
+  return render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </StrictMode>,
+  )
+}
+const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
+const givenTimes = () => saved().draws.map((d) => d.givenAt)
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const press = (name: string | RegExp) => userEvent.click(button(name))
+const link = (name: string | RegExp) => userEvent.click(screen.getByRole('link', { name }))
+const rows = () => within(screen.getByRole('list', { name: /뽑은 상품$/ })).getAllByRole('listitem')
+const names = () => rows().map((li) => li.querySelector('.give-name')?.textContent)
+const bar = () => document.querySelector('.action-bar [role="status"]') as HTMLElement
+const group = (name: string) =>
+  within(screen.getByRole('region', { name: new RegExp(`^${name}`) }))
+    .queryAllByRole('link')
+    .map((a) => a.textContent)
+/** 정해진 때에 누른다. 두 번째 누름에 detail 1을 주는 태블릿도 있어 앱이 시간으로도 가리는지 본다 */
+const tapper = () => {
+  let clock = 10_000
+  return (name: string, after: number, detail = 1) => {
+    clock += after
+    const click = createEvent.click(button(name), { detail })
+    Object.defineProperty(click, 'timeStamp', { value: clock })
+    fireEvent(button(name), click)
+  }
+}
+const breakStorage = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('꽉 참', 'QuotaExceededError')
+  })
+
+describe('상품 지급 (Task 11 완료 확인)', () => {
+  it('직원 화면의 묶음에서 번호를 눌러, 4개 중 1개를 지급하면 3개가 남는다', async () => {
+    show(FOUR, '/staff')
+    expect(group('상품 지급 1팀')).toEqual(['1번 4개 남음'])
+    expect(screen.queryByRole('button', { name: /^끝난 번호/ })).not.toBeInTheDocument()
+    await link('1번 4개 남음')
+    expect(title()).toBe('1번 상품 지급 4개')
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    expect(bar()).toHaveTextContent(/^남은 상품 4개$/)
+
+    await press('볼 지급')
+    expect(bar()).toHaveTextContent('4개 중 1개 지급 · 남은 상품 3개')
+    expect(rows()[0]).toHaveTextContent(/이미 지급했어요 · (오전|오후) \d+:\d\d/)
+    // 다시 지급할 버튼이 없다. 누른 버튼이 사라져 키보드 위치는 상품 이름으로 간다
+    expect(within(rows()[0]).getAllByRole('button').map((b) => b.textContent)).toEqual(['지급 취소'])
+    expect(rows()[0].querySelector('.give-name')).toHaveFocus()
+
+    const first = saved().draws[1].givenAt
+    expect(first).not.toBeNull()
+    await press('남은 3개 모두 지급')
+    // 이미 지급한 상품의 시각은 바뀌지 않는다
+    expect(saved().draws[1].givenAt).toBe(first)
+    expect(givenTimes()).not.toContain(null)
+  })
+
+  it('모두 지급하면 알리고, 직원 화면에서는 끝난 번호로 내려간다', async () => {
+    show(FOUR)
+    expect(screen.getByText('볼러에게 상품을 준 뒤 눌러 주세요.')).toBeInTheDocument()
+    await press('남은 4개 모두 지급')
+    expect(screen.queryByText('볼러에게 상품을 준 뒤 눌러 주세요.')).not.toBeInTheDocument()
+    expect(screen.getByText('잘못 눌렀다면 ‘지급 취소’를 눌러 주세요.')).toBeInTheDocument()
+    expect(new Set(givenTimes()).size).toBe(1)
+    expect(bar()).toHaveTextContent('모두 지급했어요')
+    expect(bar()).toHaveFocus()
+    expect(screen.queryByRole('button', { name: / 지급$/ })).not.toBeInTheDocument()
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    expect(rows()[1]).toHaveTextContent(/이미 지급했어요 · /)
+
+    await userEvent.click(within(document.querySelector('.action-bar') as HTMLElement).getByRole('link', { name: '직원 화면으로' }))
+    expect(group('상품 지급 0팀')).toEqual([])
+    expect(screen.getByText('줄 상품이 없어요.')).toBeInTheDocument()
+    await press('끝난 번호 1개')
+    expect(group('끝난 번호')).toEqual(['1번 4장 뽑음 · 모두 지급'])
+    await link(/^1번/)
+    expect(title()).toBe('1번 상품 지급 4개')
+    expect(bar()).toHaveTextContent('모두 지급했어요')
+  })
+
+  it('같은 상품은 1개만 주거나 남은 만큼 줄 수 있고, 빠르게 두 번 눌러도 1개만 준다', () => {
+    show(FOUR)
+    const tap = tapper()
+    tap('스낵 1개만 지급', 1000)
+    tap('스낵 1개만 지급', 200)
+    // 두 번 누르기 간격을 길게 정해 둔 PC
+    tap('스낵 1개만 지급', 600, 2)
+    // 일부만 주었으면 앞의 수가 뽑은 수가 아니라 남은 수라고 적는다
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 남은 2개'])
+    expect(rows()[1]).toHaveTextContent('1개는 이미 지급했어요')
+    tap('스낵 1개만 지급', 1000)
+    expect(within(rows()[1]).queryByRole('button', { name: /만 지급/ })).not.toBeInTheDocument()
+    tap('스낵 지급', 1000)
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    expect(button('남은 1개 지급')).toBeInTheDocument()
+    expect(saved().draws.filter((d) => d.givenAt === null).map((d) => d.prizeName)).toEqual(['볼'])
+  })
+
+  it('일부만 주어 아래 줄이 내려간 직후에는 다른 줄을 누른 것을 세지 않는다', () => {
+    show(won([['가방', 1], ['스낵', 4], ['스낵', 4], ['스낵', 4], ['볼', 2]]))
+    const tap = tapper()
+    // 줄이 움직이지 않는 지급 뒤에는 다음 줄을 바로 누를 수 있다
+    tap('가방 지급', 1000)
+    tap('볼 지급', 200)
+    expect(saved().draws.filter((d) => d.givenAt !== null)).toHaveLength(2)
+    act(() => button('볼 지급 취소').click())
+    act(() => button('지급 취소하기').click())
+
+    tap('스낵 1개만 지급', 1000)
+    tap('볼 지급', 300)
+    expect(names()).toEqual(['1등 가방 1개', '2등 볼 1개', '4등 스낵 남은 2개'])
+    expect(button('볼 지급')).toBeInTheDocument()
+    // 나누어 준 상품의 나머지를 줄 때도 한 줄이 는다
+    tap('스낵 2개 지급', 1000)
+    tap('볼 지급', 300)
+    expect(button('볼 지급')).toBeInTheDocument()
+    // 움직이지 않는 맨 아래 버튼은 바로 눌린다
+    tap('남은 1개 지급', 100)
+    expect(givenTimes()).not.toContain(null)
+  })
+
+  it('엔터를 누르고 있어도 한 번만 지급한다', () => {
+    show(FOUR)
+    for (const name of ['스낵 1개만 지급', '남은 4개 모두 지급']) {
+      const held = createEvent.keyDown(button(name), { key: 'Enter', repeat: true })
+      fireEvent(button(name), held)
+      expect(held.defaultPrevented).toBe(true)
+    }
+  })
+
+  it('세지 않은 두 번째 누름 뒤에 모두 지급해도 키보드 위치는 결과로 간다', async () => {
+    show(FOUR)
+    const tap = tapper()
+    tap('스낵 1개만 지급', 1000)
+    tap('스낵 1개만 지급', 200)
+    await press('남은 3개 모두 지급')
+    expect(bar()).toHaveFocus()
+  })
+
+  it('다른 번호로 바로 옮겨 가면 그 번호의 상품을 보여 준다', async () => {
+    const two = won([['가방', 1]], FOUR)
+    expect(saveState(two)).toBe(true)
+    render(
+      <MemoryRouter initialEntries={['/staff/prizes?no=1']}>
+        <Link to="/staff/prizes?no=2">2번으로</Link>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    await link('2번으로')
+    expect(title()).toBe('2번 상품 지급 1개')
+    expect(names()).toEqual(['1등 가방 1개'])
+  })
+
+  it('지급한 줄은 자리를 지키고, 다시 열면 줄 상품이 위로 온다', async () => {
+    show(FOUR)
+    await press('볼 지급')
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    await link('직원 화면')
+    await link('1번 3개 남음')
+    expect(names()).toEqual(['4등 스낵 3개', '1등 볼 1개'])
+  })
+})
+
+describe('지급 취소', () => {
+  it('확인 창을 거쳐, 그때 지급한 상품만 아직 주지 않은 것으로 되돌린다', async () => {
+    show(FOUR)
+    await press('스낵 3개 지급')
+    await press('볼 지급')
+    await press('스낵 3개 지급 취소')
+    const dialog = screen.getByRole('dialog', { name: '스낵 3개의 지급을 취소할까요?' })
+    expect(dialog).toHaveTextContent('볼러가 이미 받아 갔다면 취소하지 마세요.')
+    await userEvent.click(within(dialog).getByRole('button', { name: '닫기' }))
+    expect(givenTimes()).not.toContain(null)
+
+    await press('스낵 3개 지급 취소')
+    await press('지급 취소하기')
+    expect(saved().draws.filter((d) => d.givenAt === null).map((d) => d.prizeName)).toEqual(['스낵', '스낵', '스낵'])
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    expect(bar()).toHaveTextContent('남은 상품 3개')
+    expect(rows()[1].querySelector('.give-name')).toHaveFocus()
+    expect(button('볼 지급 취소')).toBeInTheDocument()
+  })
+
+  it("다 준 번호의 지급을 취소하면 '직원 화면으로'가 제자리에 남아, 나가려고 눌러도 도로 지급하지 않는다", async () => {
+    show(givePrizes(FOUR, 1, NOW)!)
+    const main = () => document.querySelector('.action-bar .action-next')
+    expect(main()).toHaveTextContent('직원 화면으로')
+    await press('볼 지급 취소')
+    await press('지급 취소하기')
+    expect(main()).toHaveTextContent('직원 화면으로')
+    await press('스낵 3개 지급 취소')
+    await press('지급 취소하기')
+    expect(main()).toHaveTextContent('직원 화면으로')
+    // 모두 지급은 따로 테두리 버튼으로
+    expect(button('남은 4개 모두 지급')).toHaveClass('button--line')
+    await userEvent.click(main()!)
+    expect(givenTimes()).toEqual([null, null, null, null])
+    expect(group('상품 지급 1팀')).toEqual(['1번 4개 남음'])
+  })
+
+  it('줄 상품이 남아 있던 번호는 지급을 취소해도 모두 지급이 제자리에 있다', async () => {
+    show(givePrizes(FOUR, 1, NOW, { key: '1:볼', count: 1 })!)
+    await press('볼 지급 취소')
+    await press('지급 취소하기')
+    expect(button('남은 4개 모두 지급')).toHaveClass('action-next')
+  })
+
+  it('나누어 준 상품은 준 때마다 따로 되돌린다', async () => {
+    const at = (time: string) => new Date(`2026-12-21T${time}`).toISOString()
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T16:00') })
+    const once = givePrizes(FOUR, 1, at('15:12'), { key: '4:스낵', count: 1 })!
+    show(givePrizes(once, 1, at('15:20'), { key: '4:스낵', count: 2 })!)
+    const snack = rows()[1]
+    expect(snack).toHaveTextContent('1개는 이미 지급했어요 · 오후 3:12')
+    expect(snack).toHaveTextContent('2개는 이미 지급했어요 · 오후 3:20')
+    await press('오후 3:20에 준 스낵 2개 지급 취소')
+    expect(screen.getByRole('dialog', { name: '오후 3:20에 준 스낵 2개의 지급을 취소할까요?' })).toBeInTheDocument()
+    await press('지급 취소하기')
+    expect(givenTimes()).toEqual([at('15:12'), null, null, null])
+    // 한 번 준 것만 남으면 시각을 붙이지 않는다
+    expect(button('스낵 1개 지급 취소')).toBeInTheDocument()
+  })
+
+  it('오늘이 아닌 날에 준 것은 날짜도 보여 준다', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T00:30') })
+    show(givePrizes(FOUR, 1, new Date('2026-12-21T23:50').toISOString())!)
+    expect(rows()[1]).toHaveTextContent('이미 지급했어요 · 12월 21일 오후 11:50')
+  })
+})
+
+describe('저장하지 못할 때', () => {
+  it('못 했다는 알림은 그 뒤에 저장이 되면 사라지고, 못 한 일은 하지 않은 채로 남는다', async () => {
+    show(givePrizes(FOUR, 1, NOW, { key: '1:볼', count: 1 })!)
+    const failures = () => screen.queryAllByText(/^저장하지 못했어요/)
+    for (const recover of [() => press('다시 저장하기'), () => press('스낵 1개만 지급')]) {
+      const broken = breakStorage()
+      await press(/개 모두 지급$/)
+      await press('볼 지급 취소')
+      await press('지급 취소하기')
+      expect(failures()).toHaveLength(2)
+      broken.mockRestore()
+      await recover()
+      expect(failures()).toHaveLength(0)
+    }
+    expect(bar()).toHaveTextContent('4개 중 2개 지급 · 남은 상품 2개')
+  })
+
+  it('지급하거나 취소하지 않고 알린다', async () => {
+    show(givePrizes(FOUR, 1, NOW, { key: '1:볼', count: 1 })!)
+    const before = localStorage.getItem(STORAGE_KEY)
+    const broken = breakStorage()
+    await press('남은 3개 모두 지급')
+    expect(within(document.querySelector('.action-bar') as HTMLElement).getByRole('alert')).toHaveTextContent('저장하지 못했어요')
+    expect(bar()).toHaveTextContent('남은 상품 3개')
+    await press('볼 지급 취소')
+    await press('지급 취소하기')
+    expect(within(rows()[1]).getByRole('alert')).toHaveTextContent('저장하지 못했어요')
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
+
+    broken.mockRestore()
+    await press('남은 3개 모두 지급')
+    expect(within(document.querySelector('.action-bar') as HTMLElement).queryByRole('alert')).not.toBeInTheDocument()
+    expect(bar()).toHaveTextContent('모두 지급했어요')
+  })
+})
+
+describe('뽑기와 이어질 때', () => {
+  it("결과가 떠 있을 때 '직원'을 길게 눌러 지급해도 결과는 '처음으로'를 누를 때까지 남고, 준 상품은 지급 완료로 보인다", async () => {
+    show(drawRest(drawing(2, openEvent(PRIZES_500)), NOW)!, '/draw')
+    expect(screen.queryByText('지급 완료')).not.toBeInTheDocument()
+    holdStaff()
+    await link('1번 2개 남음')
+    await press('남은 2개 모두 지급')
+    await link('볼러 화면')
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(screen.getAllByText('지급 완료')).toHaveLength(2)
+  })
+
+  it('한 장만 뽑은 결과의 큰 상품에도 지급 완료를 보여 준다', () => {
+    show(givePrizes(drawRest(drawing(1, openEvent(PRIZES_500)), NOW)!, 1, NOW)!, '/draw')
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(screen.getAllByText('지급 완료')).toHaveLength(1)
+  })
+
+  it('뽑는 중인 번호는 다 뽑은 뒤에 상품 지급에 나온다', () => {
+    show(drawForEntry(drawing(2), NOW, () => 0.99)!, '/draw')
+    holdStaff()
+    expect(group('상품 지급 0팀')).toEqual([])
+  })
+
+  it('남은 장수를 보관한 번호는 뽑기 대기와 상품 지급에 함께 나오고, 새 회차 결과에서 받은 상품을 알 수 있다', async () => {
+    // 작은 구성의 1등 3개를 모두 뽑아 멈춘다. 5장 중 2장이 남는다
+    const stopped = closeResult(drawRest(drawing(5), NOW, () => 0)!)
+    expect(stopped.status).toBe('awaiting-round')
+    const view = show(stopped, '/staff')
+    expect(group('뽑기 대기 1팀')).toEqual(['1번 2장'])
+    expect(group('상품 지급 1팀')).toEqual(['1번 3개 남음'])
+    await link('1번 3개 남음')
+    expect(names()).toEqual(['1등 볼 1개', '1등 가방 2개'])
+    await press('남은 3개 모두 지급')
+    await link('직원 화면')
+    // 뽑기 대기의 번호에서도 준 상품을 다시 볼 수 있다
+    await link('1번 2장')
+    await link('뽑은 상품 보기')
+    expect(title()).toBe('1번 상품 지급 3개')
+
+    view.unmount()
+    const drawing2 = show(startDrawing(openNextRound(saved())!, 1)!, '/draw')
+    const marks = () => screen.getAllByRole('listitem').map((li) => li.textContent?.includes('지급 완료'))
+    await press('뽑은 상품 3개')
+    expect(marks()).toEqual([true, true, true])
+    act(() => button('남은 2장 한꺼번에 뽑기').click())
+    // 캡슐을 여는 모습은 Draw.test 에서 본다. 화면을 다시 열면 바로 결과가 나온다
+    drawing2.unmount()
+    show(saved(), '/draw')
+    expect(screen.getByRole('region', { name: '뽑은 상품 5개' })).toBeInTheDocument()
+    // 방금 뽑은 것이 맨 위. 지난 회차에 받은 3개에만 표시가 있다
+    expect(marks()).toEqual([false, false, true, true, true])
+  })
+
+  it('없는 번호나 아직 뽑지 않은 번호를 주소로 열면 번호를 누르라고 알린다', async () => {
+    const waiting = addEntry(FOUR, [[]], NOW)!
+    for (const query of ['', '?no=9', '?no=2']) {
+      const view = show(waiting, `/staff/prizes${query}`)
+      expect(screen.getByText('직원 화면에서 번호를 눌러 주세요.')).toBeInTheDocument()
+      if (query !== '?no=2') view.unmount()
+    }
+    await link('직원 화면으로')
+    expect(title()).toBe('직원 화면')
+  })
+})

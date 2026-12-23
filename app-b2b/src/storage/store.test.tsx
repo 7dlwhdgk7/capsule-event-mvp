@@ -1,0 +1,355 @@
+// Task 2 완료 확인: 껐다 켜도 그대로, 저장 실패 시 변경 안 됨, 망가진 저장값 보존, 창 두 개 중 나중 창 막기
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '../App'
+import type { AppState } from '../domain/types'
+import { SaveAlert } from '../components/SaveAlert'
+import { AppStateProvider } from './AppStateProvider'
+import { BLOCK_NOTICE_MS, WindowGuard } from './WindowGuard'
+import { useAppState } from './appStateContext'
+import { STORAGE_KEY, createInitialState, loadState, saveState } from './store'
+
+/** 운영 중인 기록: 2명 팀이 5장을 받아 2장을 뽑은 상태 */
+const RUNNING: AppState = {
+  version: 1,
+  status: 'open',
+  setup: {
+    name: '주말 캡슐 이벤트',
+    scoreGuide: '2게임 합산',
+    basePerPerson: 350,
+    baseDraws: 2,
+    maxPicks: 3,
+    missions: [
+      { id: 'm1', name: '더블 스타트', meaning: '1·2프레임 스트라이크', level: '중급', draws: 1, kind: 'personal' },
+      { id: 'm2', name: '2인 480점', meaning: '2명 합계 480점 이상', level: '고급', draws: 2, kind: 'team' },
+    ],
+  },
+  prizes: [
+    { id: 'a', name: '1등 상품', grade: 1, quantity: 2 },
+    { id: 'b', name: '4등 상품', grade: 4, quantity: 8 },
+  ],
+  box: {
+    round: 1,
+    prizes: [
+      { id: 'a', name: '1등 상품', grade: 1, quantity: 2 },
+      { id: 'b', name: '4등 상품', grade: 4, quantity: 8 },
+    ],
+    remaining: { a: 2, b: 6 },
+  },
+  entries: [
+    {
+      no: 1,
+      status: 'drawing',
+      players: [
+        { picks: ['m1'], succeeded: ['m1'] },
+        { picks: [], succeeded: [] },
+      ],
+      passed: true,
+      teamSucceeded: [],
+      awarded: 5,
+      drawn: 2,
+      voided: 0,
+      createdAt: '2026-12-16T05:00:00.000Z',
+    },
+  ],
+  draws: [1, 2].map((n) => ({
+    id: `d${n}`,
+    entryNo: 1,
+    prizeId: 'b',
+    prizeName: '4등 상품',
+    grade: 4 as const,
+    round: 1,
+    drawnAt: '2026-12-16T06:00:00.000Z',
+    givenAt: null,
+  })),
+}
+
+const raw = () => localStorage.getItem(STORAGE_KEY)
+const put = (value: unknown) => localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+const failSaving = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('가득 참', 'QuotaExceededError')
+  })
+
+function Probe() {
+  const { state, update } = useAppState()
+  const addEntry = () =>
+    update((s) => ({ ...s, setup: { ...s.setup, maxPicks: s.setup.maxPicks + 1 } }))
+  return (
+    <>
+      <output>{state.setup.maxPicks}</output>
+      <button onClick={() => addEntry()}>한 번</button>
+      <button
+        onClick={() => {
+          addEntry()
+          addEntry()
+        }}
+      >
+        연달아 두 번
+      </button>
+    </>
+  )
+}
+
+const renderApp = () =>
+  render(
+    <MemoryRouter>
+      <AppRoutes />
+    </MemoryRouter>,
+  )
+
+beforeEach(() => localStorage.clear())
+afterEach(() => vi.restoreAllMocks())
+
+describe('저장과 불러오기', () => {
+  it('처음에는 준비 중이고, 미션은 1인당 최대 3개다', () => {
+    const loaded = loadState()
+    expect(loaded).toEqual({ kind: 'ok', state: createInitialState() })
+    expect(createInitialState()).toMatchObject({ status: 'preparing', box: null, setup: { maxPicks: 3 } })
+  })
+
+  it('저장한 뒤 다시 열면 상품 구성, 뽑기 결과, 남은 장수가 그대로다', () => {
+    expect(saveState(RUNNING)).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
+  })
+
+  it('새 회차를 기다리는 상태도 그대로 다시 열린다', () => {
+    const waiting: AppState = {
+      ...RUNNING,
+      status: 'awaiting-round',
+      box: { ...RUNNING.box!, remaining: { a: 0, b: 6 } },
+    }
+    expect(saveState(waiting)).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: waiting })
+  })
+
+  it('새 회차를 열고 미션을 바꾼 기록도 그대로 다시 열린다 (지난 회차의 통, 받을 때의 이벤트 내용)', () => {
+    const box = RUNNING.box!
+    const second: AppState = {
+      ...RUNNING,
+      box: { ...box, round: 2 },
+      lastBox: { ...box, remaining: { a: 0, b: 6 } },
+      pastSetups: [RUNNING.setup],
+      entries: RUNNING.entries.map((e) => ({ ...e, pastSetup: 0 })),
+    }
+    expect(saveState(second)).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: second })
+  })
+
+  it('Task 10 전에 저장해 결과 번호가 없는 기록도 그대로 열린다', () => {
+    expect(RUNNING).not.toHaveProperty('resultNo')
+    put(RUNNING)
+    expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
+  })
+
+  it('멈춘 이벤트도 그대로 다시 열린다', () => {
+    const paused: AppState = { ...RUNNING, status: 'paused' }
+    expect(saveState(paused)).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: paused })
+  })
+
+  it('앱을 닫았다 열어도 바꾼 내용이 남아 있다', async () => {
+    const { unmount } = render(<AppStateProvider><Probe /></AppStateProvider>)
+    await userEvent.click(screen.getByText('한 번'))
+    unmount()
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    expect(screen.getByRole('status')).toHaveTextContent('4')
+  })
+
+  it('화면이 바뀌기 전에 연달아 바꿔도 하나도 빠지지 않는다', async () => {
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    await userEvent.click(screen.getByText('연달아 두 번'))
+    expect(screen.getByRole('status')).toHaveTextContent('5')
+  })
+})
+
+describe('망가진 저장값', () => {
+  const box = RUNNING.box!
+  const entry = RUNNING.entries[0]
+  it.each<[string, string]>([
+    ['글자가 잘림', '{"version":1,'],
+    ['다른 버전', JSON.stringify({ ...RUNNING, version: 2 })],
+    ['진행 중인데 캡슐통이 없음', JSON.stringify({ ...RUNNING, box: null })],
+    ['준비 중인데 캡슐통이 있음', JSON.stringify({ ...RUNNING, status: 'preparing' })],
+    ['1등이 모두 나왔는데 진행 중', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: 0, b: 6 } } })],
+    ['1등이 남았는데 새 회차 대기', JSON.stringify({ ...RUNNING, status: 'awaiting-round' })],
+    ['남은 수량이 처음보다 많음', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: 3, b: 6 } } })],
+    ['남은 수량이 음수', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: -1, b: 6 } } })],
+    ['상품 하나가 빠짐', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: 2 } } })],
+    ['받은 장수보다 많이 뽑음', JSON.stringify({ ...RUNNING, entries: [{ ...entry, drawn: 6 }] })],
+    ['같은 번호가 둘', JSON.stringify({ ...RUNNING, entries: [entry, entry] })],
+    ['받을 때의 이벤트 내용이 없는 번호', JSON.stringify({ ...RUNNING, entries: [{ ...entry, pastSetup: 0 }] })],
+    ['받을 때의 이벤트 내용이 잘못됨', JSON.stringify({ ...RUNNING, pastSetups: [{ ...RUNNING.setup, baseDraws: -1 }] })],
+    ['1등이 남은 지난 회차', JSON.stringify({ ...RUNNING, box: { ...box, round: 2 }, lastBox: box })],
+    ['이어지지 않는 지난 회차', JSON.stringify({ ...RUNNING, lastBox: { ...box, remaining: { a: 0, b: 6 } } })],
+    ['결과를 보여 줄 번호가 없는 번호', JSON.stringify({ ...RUNNING, resultNo: 9 })],
+    // 혼자 하는 히든 미션은 고르지 않아도 성공할 수 있지만, 고른 미션은 한 번만 성공한다 [확정 2026-12-21]
+    ['고른 미션이 두 번 성공', JSON.stringify({ ...RUNNING, entries: [{ ...entry, players: [{ picks: ['m1'], succeeded: ['m1', 'm1'] }] }] })],
+  ])('%s: 안내를 보여 주고 저장값은 건드리지 않는다', (_name, value) => {
+    localStorage.setItem(STORAGE_KEY, value)
+    renderApp()
+    expect(screen.getByRole('heading', { name: '저장된 기록을 읽지 못했어요' })).toBeInTheDocument()
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+    expect(raw()).toBe(value)
+  })
+})
+
+describe('저장 실패', () => {
+  it('저장하지 못하면 바뀌지 않고, 앞의 기록도 그대로다', async () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    const before = raw()
+    failSaving()
+    await userEvent.click(screen.getByText('한 번'))
+    expect(screen.getByRole('status')).toHaveTextContent('3')
+    expect(raw()).toBe(before)
+  })
+
+  it.each([1.5, -1, Number.NaN])('다시 열 수 없는 값(수량 %s)은 저장하지 않고 앞의 기록을 지킨다', (quantity) => {
+    expect(saveState(RUNNING)).toBe(true)
+    expect(saveState({ ...RUNNING, prizes: [{ ...RUNNING.prizes[0], quantity }] })).toBe(false)
+    expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
+  })
+
+  it('기억해 두라고 하지 않은 변경은 저장에 실패하면 버린다. 나중에 다시 저장해도 몰래 저장되지 않는다', async () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /><SaveAlert /></AppStateProvider>)
+    const broken = failSaving()
+    await userEvent.click(screen.getByText('한 번'))
+    broken.mockRestore()
+    await userEvent.click(screen.getByRole('button', { name: '다시 저장하기' }))
+    expect(screen.getByRole('status')).toHaveTextContent('3')
+    expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
+  })
+
+  it('기억해 두라고 한 변경은 다른 변경이 저장될 때 함께 저장된다', async () => {
+    put(RUNNING)
+    function Keeper() {
+      const { update } = useAppState()
+      return (
+        <button onClick={() => update((s) => ({ ...s, setup: { ...s.setup, name: '바꾼 이름' } }), { keepIfFailed: true })}>
+          이름 바꾸기
+        </button>
+      )
+    }
+    render(<AppStateProvider><Probe /><Keeper /></AppStateProvider>)
+    const broken = failSaving()
+    await userEvent.click(screen.getByText('이름 바꾸기'))
+    broken.mockRestore()
+    await userEvent.click(screen.getByText('한 번'))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { setup: { name: '바꾼 이름', maxPicks: 4 } } })
+  })
+
+  it('기억해 둔 변경은 한 번 저장되면 잊는다. 그 뒤의 변경은 앞의 저장 위에서 이어진다', async () => {
+    put(RUNNING)
+    function Keeper() {
+      const { update } = useAppState()
+      return (
+        <button onClick={() => update((s) => ({ ...s, setup: { ...s.setup, name: '바꾼 이름' } }), { keepIfFailed: true })}>
+          이름 바꾸기
+        </button>
+      )
+    }
+    render(<AppStateProvider><Probe /><Keeper /></AppStateProvider>)
+    const broken = failSaving()
+    await userEvent.click(screen.getByText('이름 바꾸기'))
+    broken.mockRestore()
+    await userEvent.click(screen.getByText('한 번'))
+    await userEvent.click(screen.getByText('한 번'))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { setup: { name: '바꾼 이름', maxPicks: 5 } } })
+  })
+
+  it('오류 없이 저장이 무시돼도 실패로 본다', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {})
+    expect(saveState(RUNNING)).toBe(false)
+  })
+
+  it('앱을 열 때부터 안내하고, 다시 저장되면 안내가 사라진다', async () => {
+    const broken = failSaving()
+    renderApp()
+    expect(screen.getByRole('alert')).toHaveTextContent('기록을 저장하지 못해 뽑기를 멈췄어요.')
+    await userEvent.click(screen.getByRole('button', { name: '다시 저장하기' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    broken.mockRestore()
+    await userEvent.click(screen.getByRole('button', { name: '다시 저장하기' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(raw()).not.toBeNull()
+  })
+
+  it('브라우저가 저장을 막아 두면 허용 방법을 안내한다', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('막힘', 'SecurityError')
+    })
+    renderApp()
+    expect(screen.getByRole('heading', { name: '이 브라우저에는 기록을 저장할 수 없어요' })).toBeInTheDocument()
+  })
+})
+
+describe('창 두 개', () => {
+  /** 브라우저의 차례표를 흉내 낸다: 한 번에 하나만, 나머지는 줄을 선다 */
+  function fakeLocks() {
+    let tail: Promise<unknown> = Promise.resolve()
+    return {
+      request: (_name: string, options: { signal: AbortSignal }, run: () => Promise<void>) => {
+        const turn = tail.then(() => {
+          if (options.signal.aborted) throw new DOMException('그만 기다림', 'AbortError')
+          return run()
+        })
+        tail = turn.catch(() => {})
+        return turn
+      },
+    }
+  }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: fakeLocks() })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    Reflect.deleteProperty(navigator, 'locks')
+  })
+
+  it('나중에 연 창은 막히고, 먼저 연 창을 닫으면 이어서 쓸 수 있다', async () => {
+    const first = render(<StrictMode><WindowGuard>첫 창</WindowGuard></StrictMode>)
+    await wait(0)
+    expect(screen.getByText('첫 창')).toBeInTheDocument()
+
+    render(<WindowGuard>둘째 창</WindowGuard>)
+    await wait(BLOCK_NOTICE_MS - 1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await wait(1)
+    expect(screen.getByRole('heading', { name: '다른 창에서 이미 열려 있어요' })).toBeInTheDocument()
+    expect(screen.queryByText('둘째 창')).not.toBeInTheDocument()
+    expect(screen.getByText('첫 창')).toBeInTheDocument()
+
+    first.unmount()
+    await wait(0)
+    expect(screen.getByText('둘째 창')).toBeInTheDocument()
+  })
+
+  it('창을 구분할 수 없는 오래된 브라우저에서는 열지 않고 업데이트를 안내한다', () => {
+    Reflect.deleteProperty(navigator, 'locks')
+    render(<WindowGuard>앱</WindowGuard>)
+    expect(screen.getByRole('heading', { name: '이 브라우저에서는 이벤트를 열 수 없어요' })).toBeInTheDocument()
+  })
+
+  // 크롬은 쿠키와 사이트 데이터를 막아 두면 차례표부터 거절한다. 업데이트하라고 하면 풀 수 없다
+  it.each([
+    ['SecurityError', '이 브라우저에는 기록을 저장할 수 없어요'],
+    ['InvalidStateError', '이 브라우저에서는 이벤트를 열 수 없어요'],
+  ])('차례표가 %s로 거절되면 "%s"라고 알린다', async (name, notice) => {
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: () => Promise.reject(new DOMException('거절', name)) },
+    })
+    render(<WindowGuard>앱</WindowGuard>)
+    await wait(BLOCK_NOTICE_MS)
+    expect(screen.getByRole('heading', { name: notice })).toBeInTheDocument()
+    expect(screen.queryByText('앱')).not.toBeInTheDocument()
+  })
+})

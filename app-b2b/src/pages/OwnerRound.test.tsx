@@ -1,0 +1,367 @@
+// Task 13 완료 확인: 새 회차 열기 (B-10). 1등이 1개 남은 구성에서 1등을 뽑으면 뽑기가 멈추고,
+// 지난 구성 그대로 열면 "제2회차 500/500"이 되어 보관한 2장을 이어서 뽑는다.
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppRoutes } from '../App'
+import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../../tests/fixtures/capsule'
+import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { holdStaff } from '../../tests/holdStaff'
+import { countAll } from '../domain/capsule'
+import { acceptEntry, addEntry, closeResult, drawForEntry, judgeAndStart, pauseEvent, startDrawing } from '../domain/entry'
+import { openNextRound } from '../domain/event'
+import type { AppState, Prize } from '../domain/types'
+import { createInitialState, loadState, saveState } from '../storage/store'
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const show = (state: AppState, path = '/owner/round') => {
+  expect(saveState(state)).toBe(true)
+  return render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </StrictMode>,
+  )
+}
+const saved = () => {
+  const result = loadState()
+  if (result.kind !== 'ok') throw new Error('저장된 기록을 읽을 수 있어야 합니다')
+  return result.state
+}
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const press = (name: string | RegExp) => userEvent.click(button(name))
+const link = (name: string) => screen.getByRole('link', { name })
+const follow = (name: string) => userEvent.click(link(name))
+const card = (name: string) => screen.getByRole('region', { name })
+const dialog = (name: string) => within(screen.getByRole('dialog', { name }))
+const OPEN = '제2회차 이대로 열기'
+
+/** 1번(1명)이 tickets 장을 받아 뽑기를 시작하고 draws 장을 뽑은 상태 */
+const team = (state: AppState, tickets: number, draws: number, random = pickFirst) => {
+  let next: AppState = { ...state, setup: { ...state.setup, baseDraws: tickets } }
+  next = acceptEntry(addEntry(next, [[]], NOW)!, 1)!
+  next = judgeAndStart(next, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!
+  for (let i = 0; i < draws; i++) next = drawForEntry(next, NOW, random)!
+  return next
+}
+/** 1등이 1개만 남은 18종 500개 통. 1번이 3장을 받아 뽑기를 시작했다 */
+const ONE_LEFT = (() => {
+  const opened = openEvent(PRIZES_500, SETUP)
+  const [first, ...rest] = PRIZES_500.filter((p) => p.grade === 1)
+  const used = Object.fromEntries([[first.id, 1], ...rest.map((p) => [p.id, 0])])
+  return team({ ...opened, box: { ...opened.box!, remaining: { ...opened.box!.remaining, ...used } } }, 3, 0)
+})()
+/** 1번이 마지막 1등을 뽑아 제1회차가 끝나고, 2장을 보관했다. 결과 화면은 닫았다 */
+const OVER = closeResult(drawForEntry(ONE_LEFT, NOW, pickFirst)!)
+/** 보관한 장수 없이 끝난 회차 (1등 3개를 3장으로) */
+const OVER_ALL_DRAWN = closeResult(team(openEvent(PRIZES_10), 3, 3))
+
+describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
+  it('마지막 1등을 뽑으면 멈추고, 직원 화면에서 바로 가서 한 번에 열고, 보관한 2장을 이어서 뽑는다', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    show(ONE_LEFT, '/draw')
+    await press('한 장 뽑기')
+    expect(saved().status).toBe('awaiting-round')
+    // 캡슐이 나오는 중에도 직원은 들어갈 수 있다 (볼러 화면은 상품을 보여 준 뒤 결과 화면으로 간다 — Draw.test)
+    holdStaff()
+    const state = card('이벤트 상태')
+    expect(state).toHaveTextContent('1등이 모두 나왔어요. 사장님에게 새 회차 확인을 요청해 주세요.')
+    await userEvent.click(within(state).getByRole('link', { name: '새 회차 열기' }))
+
+    expect(title()).toBe('새 회차 열기')
+    expect(screen.getByText('1등이 모두 나와 제1회차가 끝났어요. 준비한 상품을 확인하고 제2회차를 열어 주세요.')).toBeInTheDocument()
+    const prizes = card('제2회차 상품')
+    expect(prizes).toHaveTextContent('18종 · 캡슐 500개')
+    const emptied = countAll(OVER.box!.prizes, OVER.box!.remaining)
+    expect(prizes).toHaveTextContent(`지난 회차와 같은 구성이에요. 지난 회차에 남은 캡슐 ${emptied}개는 비우고 새로 채워요.`)
+    expect(within(prizes).getByRole('group', { name: '1등' })).toHaveTextContent('20개 · 첫 뽑기 확률 4.0%')
+    expect(screen.queryByRole('button', { name: '지난 구성으로 되돌리기' })).not.toBeInTheDocument()
+
+    await press(OPEN)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(saved()).toMatchObject({ status: 'open', box: { round: 2 }, resultNo: null })
+    expect(countAll(saved().box!.prizes, saved().box!.remaining)).toBe(500)
+    expect(saved().draws).toHaveLength(1)
+
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('제2회차를 열었어요. 뽑기 대기 번호부터 이어서 뽑아 주세요.')).toHaveAttribute('role', 'status')
+    await userEvent.click(within(screen.getByRole('region', { name: /^뽑기 대기/ })).getByRole('link', { name: /^1번/ }))
+    await press('2장 이어서 뽑기')
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(document.querySelector('main')).toHaveTextContent(/남은 뽑기\s*2장/)
+    expect(screen.getByRole('button', { name: /남은 캡슐/ })).toHaveTextContent('제2회차 남은 캡슐 500/500')
+  })
+
+  it('이어서 뽑을 번호가 없으면 열고 나서 카운터 첫 화면으로 간다', async () => {
+    show(OVER_ALL_DRAWN)
+    await press(OPEN)
+    expect(title()).toBe(SETUP.name)
+    expect(screen.getByRole('region', { name: '캡슐통' })).toHaveTextContent(/10\s*\/\s*10/)
+  })
+
+  it('저장하지 못하면 열지 않고 까닭을 알린다. 다시 저장하면 열 수 있다', async () => {
+    show(OVER_ALL_DRAWN)
+    const broken = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('꽉 참', 'QuotaExceededError')
+    })
+    await press(OPEN)
+    expect(title()).toBe('새 회차 열기')
+    const reason = '저장하지 못해 새 회차를 열 수 없어요. 화면 위의 ‘다시 저장하기’를 먼저 눌러 주세요.'
+    expect(screen.getByText(reason)).toHaveAttribute('role', 'alert')
+    expect(button(OPEN)).toHaveAccessibleDescription(reason)
+    expect(saved().status).toBe('awaiting-round')
+    // 저장하지 못하는 동안에는 다시 눌러도 열리지 않고, 고칠 점이 있는 것처럼 다른 버튼으로 데려가지 않는다
+    await press(OPEN)
+    expect(title()).toBe('새 회차 열기')
+    expect(button(OPEN)).toHaveFocus()
+
+    broken.mockRestore()
+    await press('다시 저장하기')
+    expect(screen.queryByText(reason)).not.toBeInTheDocument()
+    await press(OPEN)
+    expect(saved()).toMatchObject({ status: 'open', box: { round: 2 } })
+  })
+})
+
+describe('상품·수량을 고쳐 열기', () => {
+  it('지난 회차에 남은 캡슐이 없으면 비운다는 말도 없다', () => {
+    const box = OVER_ALL_DRAWN.box!
+    show({ ...OVER_ALL_DRAWN, box: { ...box, remaining: Object.fromEntries(box.prizes.map((p) => [p.id, 0])) } })
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 같은 구성이에요.')
+    expect(card('제2회차 상품')).not.toHaveTextContent('비우고')
+  })
+
+  it('지난 구성에서 시작해 고치고, 돌아오면 다른 구성이라고 알리고, 고친 수량으로 연다', async () => {
+    show(OVER_ALL_DRAWN)
+    await follow('상품·수량 고치기')
+    expect(title()).toBe('제2회차 상품 고치기')
+    const quantity = screen.getByRole('textbox', { name: '볼 수량' })
+    await userEvent.clear(quantity)
+    await userEvent.type(quantity, '2')
+    await press('구성 확인하기')
+
+    expect(title()).toBe('새 회차 열기')
+    expect(card('제2회차 상품')).toHaveTextContent('3종 · 캡슐 11개')
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 다른 구성이에요.')
+    // 여기서 앱을 껐다 켜도 고친 구성이 남는다
+    expect(saved().prizes[0].quantity).toBe(2)
+    await press(OPEN)
+    expect(countAll(saved().box!.prizes, saved().box!.remaining)).toBe(11)
+  })
+
+  it('고친 것을 한 번 묻고 지난 구성으로 되돌린다', async () => {
+    const prizes: Prize[] = [{ ...PRIZES_10[0], name: '새 볼', quantity: 9 }, ...PRIZES_10.slice(1)]
+    show({ ...OVER_ALL_DRAWN, prizes })
+    await press('지난 구성으로 되돌리기')
+    await userEvent.click(dialog('지난 회차의 구성으로 되돌릴까요?').getByRole('button', { name: '되돌리기' }))
+    expect(saved().prizes).toEqual(PRIZES_10)
+    const done = screen.getByText('지난 회차의 구성으로 되돌렸어요.')
+    expect(done).toHaveFocus()
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 같은 구성이에요.')
+  })
+
+  it('되돌리거나 취소한 뒤에 다시 고치고 오면, 앞서 한 일의 알림은 남아 있지 않다', async () => {
+    const editAndBack = async () => {
+      await follow('상품·수량 고치기')
+      const quantity = screen.getByRole('textbox', { name: '볼 수량' })
+      await userEvent.clear(quantity)
+      await userEvent.type(quantity, '7')
+      await press('구성 확인하기')
+      expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 다른 구성이에요.')
+      expect(screen.queryByText(/되돌렸어요|취소했어요/)).not.toBeInTheDocument()
+    }
+    const view = show({ ...OVER_ALL_DRAWN, prizes: PRIZES_10.map((p) => ({ ...p, quantity: 5 })) })
+    await press('지난 구성으로 되돌리기')
+    await userEvent.click(dialog('지난 회차의 구성으로 되돌릴까요?').getByRole('button', { name: '되돌리기' }))
+    expect(screen.getByText('지난 회차의 구성으로 되돌렸어요.')).toBeInTheDocument()
+    await editAndBack()
+    view.unmount()
+
+    show(openNextRound(OVER_ALL_DRAWN)!)
+    await press('열기 취소')
+    await userEvent.click(dialog('제2회차 열기를 취소할까요?').getByRole('button', { name: '열기 취소' }))
+    expect(screen.getByText(/^열기를 취소했어요/)).toBeInTheDocument()
+    await editAndBack()
+  })
+
+  it('상품을 지웠다가 똑같이 다시 적으면 지난 회차와 같은 구성이다', async () => {
+    show(OVER_ALL_DRAWN, '/owner/round?edit')
+    await press('볼 지우기')
+    await press('1등 상품 추가')
+    await userEvent.keyboard('볼')
+    await userEvent.type(screen.getByRole('textbox', { name: '볼 수량' }), '1')
+    await press('구성 확인하기')
+    expect(saved().prizes.some((p) => p.id === 'ball')).toBe(false)
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 같은 구성이에요.')
+    expect(screen.queryByRole('button', { name: '지난 구성으로 되돌리기' })).not.toBeInTheDocument()
+  })
+
+  it('상품에 고칠 점이 있으면 열지 않고, 까닭을 알리고, 고치는 버튼으로 데려간다', async () => {
+    show({ ...OVER_ALL_DRAWN, prizes: PRIZES_10.filter((p) => p.grade !== 1) })
+    const reason = document.getElementById('next-reason')!.textContent!
+    expect(reason).toMatch(/1등.*새 회차를 열 수 있어요/)
+    await press(OPEN)
+    expect(saved().status).toBe('awaiting-round')
+    expect(link('상품·수량 고치기')).toHaveFocus()
+    expect(link('상품·수량 고치기')).toHaveAccessibleDescription(reason)
+  })
+
+  it('상품이 하나도 없어도 화면이 열리고 고치러 갈 수 있다', () => {
+    show({ ...OVER_ALL_DRAWN, prizes: [] })
+    expect(card('제2회차 상품')).toHaveTextContent('아직 상품이 없어요.')
+    expect(link('상품·수량 고치기')).toBeInTheDocument()
+  })
+})
+
+describe('미션과 기준 점수 바꾸기 [확정 2026-12-22]', () => {
+  /** 2번은 볼링 중, 3번은 접수 대기인데 1등이 모두 나왔다 */
+  const WITH_TEAMS = (() => {
+    const joined = [[['turkey']], [['double'], []]].reduce((s, picks) => addEntry(s, picks, NOW)!, team(openEvent(PRIZES_10), 3, 0))
+    let next = acceptEntry(joined, 2)!
+    for (let i = 0; i < 3; i++) next = drawForEntry(next, NOW, pickFirst)!
+    return closeResult(next)
+  })()
+
+  it('지금 내용을 보여 주고, 고치고 나면 새 회차 열기로 돌아온다. 먼저 받은 번호에는 받을 때의 내용이 남는다', async () => {
+    show(WITH_TEAMS)
+    const setup = card('미션과 기준 점수')
+    expect(setup).toHaveTextContent('기준 점수2게임 합산 1인당 350점 이상 1인당 350점 이상')
+    expect(setup).toHaveTextContent('기본 뽑기권1인당 3장')
+    expect(setup).toHaveTextContent('미션9개사이드 5 · 히든 4')
+    expect(setup).toHaveTextContent('아직 뽑지 않은 번호 2개는 미션을 바꿔도 받을 때의 미션과 기준 점수로 확인해요.')
+
+    await follow('미션과 기준 점수 고치기')
+    expect(title()).toBe('미션·기준 점수')
+    expect(screen.getByText(/^아직 뽑지 않은 번호 2개는 받을 때의 미션과 기준 점수로 확인해요/)).toBeInTheDocument()
+    const score = screen.getByRole('textbox', { name: '1인당 기준 점수' })
+    await userEvent.clear(score)
+    await userEvent.type(score, '400')
+    await press('새 회차 확인하기')
+
+    expect(title()).toBe('새 회차 열기')
+    expect(card('미션과 기준 점수')).toHaveTextContent('400점 이상')
+    expect(saved().setup.basePerPerson).toBe(400)
+    expect(saved().pastSetups).toEqual([WITH_TEAMS.setup])
+    expect(saved().entries.map((e) => e.pastSetup)).toEqual([0, 0, 0])
+  })
+
+  it('볼링 중이거나 접수를 기다리는 번호만 있으면, 열고 나서 카운터 첫 화면으로 간다', async () => {
+    show(WITH_TEAMS)
+    await press(OPEN)
+    expect(saved().box?.round).toBe(2)
+    expect(title()).toBe(SETUP.name)
+  })
+
+  it('진행 중인 번호가 없으면 번호 안내도 없다', () => {
+    show(OVER)
+    expect(screen.queryByText(/아직 뽑지 않은 번호/)).not.toBeInTheDocument()
+  })
+
+  it('기준 점수를 비워 두었으면 열지 않고 미션 고치기로 데려간다', async () => {
+    show({ ...OVER_ALL_DRAWN, setup: { ...SETUP, basePerPerson: 0 } })
+    expect(card('미션과 기준 점수')).toHaveTextContent('기준 점수고쳐야 해요')
+    await press(OPEN)
+    expect(saved().status).toBe('awaiting-round')
+    expect(link('미션과 기준 점수 고치기')).toHaveFocus()
+  })
+})
+
+describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
+  it('새 회차를 열고 아무도 뽑지 않았으면 한 번 묻고 준비로 돌아가, 고친 뒤 다시 연다', async () => {
+    const second = openNextRound(OVER)!
+    show(second)
+    const status = card('제2회차가 열려 있어요')
+    expect(status).toHaveTextContent('남은 1등 20 / 20개')
+    expect(screen.getByText('1등이 모두 나오면 이 화면에서 제3회차를 열 수 있어요.')).toBeInTheDocument()
+    await press('열기 취소')
+    const ask = screen.getByRole('dialog', { name: '제2회차 열기를 취소할까요?' })
+    expect(ask).toHaveTextContent('받은 번호와 뽑기 기록은 그대로 남아요.')
+    await userEvent.click(within(ask).getByRole('button', { name: '열기 취소' }))
+
+    expect(saved()).toEqual({ ...OVER, resultNo: null })
+    expect(screen.getByText('열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.')).toHaveFocus()
+    await press(OPEN)
+    expect(saved().box?.round).toBe(2)
+  })
+
+  it('멈춘 동안에도, 제3회차에서도 취소할 수 있다', async () => {
+    const cancel = async (round: number) => {
+      await press('열기 취소')
+      await userEvent.click(dialog(`제${round}회차 열기를 취소할까요?`).getByRole('button', { name: '열기 취소' }))
+      expect(saved()).toMatchObject({ status: 'awaiting-round', box: { round: round - 1 } })
+    }
+    const view = show(pauseEvent(openNextRound(OVER)!)!)
+    await cancel(2)
+    view.unmount()
+
+    const second = openNextRound(OVER)!
+    const gone = Object.fromEntries(second.box!.prizes.filter((p) => p.grade === 1).map((p) => [p.id, 0]))
+    const secondOver: AppState = { ...second, status: 'awaiting-round', box: { ...second.box!, remaining: { ...second.box!.remaining, ...gone } } }
+    show(openNextRound(secondOver)!)
+    await cancel(3)
+  })
+
+  it('저장하지 못하면 취소하거나 되돌리지 않고, 했다고 하지도 않는다', async () => {
+    const fail = () =>
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('꽉 참', 'QuotaExceededError')
+      })
+    const view = show(openNextRound(OVER)!)
+    fail()
+    await press('열기 취소')
+    await userEvent.click(dialog('제2회차 열기를 취소할까요?').getByRole('button', { name: '열기 취소' }))
+    expect(card('제2회차가 열려 있어요')).toHaveTextContent('저장하지 못했어요.')
+    expect(screen.queryByText(/열기를 취소했어요/)).not.toBeInTheDocument()
+    expect(saved().box?.round).toBe(2)
+    view.unmount()
+    vi.restoreAllMocks()
+
+    show({ ...OVER_ALL_DRAWN, prizes: OVER_ALL_DRAWN.prizes.slice(0, 2) })
+    fail()
+    await press('지난 구성으로 되돌리기')
+    await userEvent.click(dialog('지난 회차의 구성으로 되돌릴까요?').getByRole('button', { name: '되돌리기' }))
+    expect(card('제2회차 상품')).toHaveTextContent('저장하지 못했어요.')
+    expect(screen.queryByText(/되돌렸어요/)).not.toBeInTheDocument()
+    expect(saved().prizes).toHaveLength(2)
+  })
+
+  it('한 장이라도 뽑았으면 취소 버튼이 없다', () => {
+    const drawn = drawForEntry(startDrawing(openNextRound(OVER)!, 1)!, NOW, pickLast)!
+    show(drawn, '/draw')
+    holdStaff()
+    fireEvent.click(link('새 회차 열기'))
+    expect(card('제2회차가 열려 있어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
+  })
+
+  it('제1회차는 여기서 취소하지 않는다 (연 자리인 최종 확인에서 취소한다)', () => {
+    show(openEvent())
+    expect(card('제1회차가 열려 있어요')).toHaveTextContent('남은 1등 20 / 20개')
+    expect(screen.getByText('1등이 모두 나오면 이 화면에서 제2회차를 열 수 있어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
+  })
+})
+
+describe('새 회차를 열 때가 아니면', () => {
+  it('아직 이벤트를 열지 않았으면 최종 확인으로 보낸다', async () => {
+    show(createInitialState())
+    expect(screen.getByText('아직 이벤트를 열지 않았어요. 제1회차는 최종 확인에서 열어 주세요.')).toBeInTheDocument()
+    await follow('최종 확인으로 가기')
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('회차가 열린 동안 상품 고치기 주소로 들어와도 상품을 고칠 수 없다', () => {
+    show(openEvent(), '/owner/round?edit')
+    expect(title()).toBe('새 회차 열기')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+})

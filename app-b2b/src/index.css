@@ -1,0 +1,2803 @@
+/* 기본 스타일 — 색·글자 값은 styles/theme.css (시안 A).
+   카운터 기기 크기가 정해지지 않아(BQ-10) 화면 너비에 맞춰 넓어진다 — Design_guide 8장 */
+:root {
+  --content-width: 1120px;
+  --sheet-width: 480px;
+  --focus: var(--accent);
+
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+}
+
+/* 태블릿에서 화면을 아래로 당겨도 새로고침되지 않게. 고르던 미션과 누르던 성공 확인이 사라진다 */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --page-pad: 32px;
+  }
+}
+
+/* 확인 창이 열려 있는 동안 뒤 화면은 스크롤되지 않는다 */
+:root:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* 뽑기 무대에서는 스크롤 막대 자리까지 어둡게 */
+:root:has(.app-frame--stage) {
+  background: var(--stage-bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* 빠르게 두 번 눌러도 화면이 확대되지 않게. 두 손가락 확대는 그대로 된다 */
+a,
+button,
+label {
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+button,
+nav a {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.app-frame {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: calc(var(--content-width) + 2 * var(--page-pad));
+  margin: 0 auto;
+  padding: 24px var(--page-pad) 40px;
+}
+
+/* 화면이 바뀔 때 코드로만 위치를 옮기는 곳 — 테두리를 그리지 않는다 */
+.app-main:focus,
+.sheet-title:focus {
+  outline: none;
+}
+
+/* 뽑기 무대: 어두운 화면 (캡슐 뽑기) */
+.app-frame--stage {
+  --focus: var(--stage-text);
+  background: var(--stage-bg);
+  color: var(--stage-text);
+  /* 도는 빛줄기의 투명한 귀퉁이가 화면 아래로 나가, PC에서 스크롤 막대가 잠깐 나타나지 않게 */
+  overflow: clip;
+}
+
+.page-title {
+  margin: 0 0 8px;
+  font-size: var(--fs-hero);
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  line-height: 1.3;
+}
+
+.section-title {
+  margin: 0 0 var(--gap);
+  font-size: var(--fs-section);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.page-note {
+  margin: 0 0 24px;
+  color: var(--text-sub);
+}
+
+.app-frame--stage .page-note {
+  color: var(--stage-text-sub);
+}
+
+/* ── 위쪽 막대 ────────────────────────────────────── */
+.site-header {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: 12px var(--page-pad);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 아주 좁으면(200% 확대 포함) 이름이 한 글자씩 꺾이므로 버튼을 아래로 내린다 */
+@media (max-width: 319px) {
+  .site-header {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .site-header .work-nav {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+}
+
+.app-frame--stage .site-header {
+  background: var(--stage-bg);
+  border-color: var(--stage-line);
+}
+
+/* 직원·사장님 화면: 진한 막대로 볼러 화면과 구분 */
+.site-header--work {
+  --focus: var(--on-ink);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--touch-min);
+  margin: 0 auto 0 0;
+  font-size: var(--fs-brand);
+  font-weight: 900;
+  line-height: 1.3;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 볼링공 모양 표시: 위 절반은 강조색 */
+.brand-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(var(--accent) 50%, var(--ink) 50%);
+}
+
+.app-frame--stage .brand-mark {
+  background: linear-gradient(var(--accent) 50%, var(--stage-text) 50%);
+}
+
+.work-nav {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.work-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border: 1px solid var(--on-ink-sub);
+  border-radius: var(--radius-button);
+  color: inherit;
+  font-size: var(--fs-sub);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ── '직원' 버튼: 누르고 있는 동안 왼쪽부터 채워진다 ── */
+.hold-button {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  min-width: 72px;
+  min-height: var(--touch-min);
+  padding: 0 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: inherit;
+  font-size: var(--fs-sub);
+  font-weight: 700;
+  cursor: pointer;
+  /* 길게 누를 때 화면이 밀리거나 글자가 선택되지 않게 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.app-frame--stage .hold-button {
+  border-color: var(--stage-line);
+}
+
+.hold-button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent-soft);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.app-frame--stage .hold-button::before {
+  background: var(--stage-line);
+}
+
+.hold-button--on::before {
+  transform: scaleX(1);
+  transition: transform var(--hold) linear;
+}
+
+/* ── 화면 목록 ────────────────────────────────────── */
+.link-group + .link-group {
+  margin-top: 28px;
+}
+
+.link-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-grid a {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ── 아래에서 올라오는 창: 메뉴, 확인 ─────────────── */
+.sheet {
+  --focus: var(--accent);
+  width: 100%;
+  max-width: var(--sheet-width);
+  max-height: 90dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-result) var(--radius-result) 0 0;
+  background: var(--surface);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+
+.sheet::backdrop {
+  background: var(--scrim);
+}
+
+.sheet-body {
+  padding: 20px var(--page-pad) calc(20px + env(safe-area-inset-bottom));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch-icon);
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+/* 묶음(.page-stack) 안에서 연 창도 글과 버튼 사이가 붙지 않게 .sheet 를 함께 적는다 */
+.sheet .sheet-text {
+  margin: 4px 0 20px;
+  color: var(--text-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open]:not(.sheet--still) {
+    animation: sheet-up 0.2s ease-out;
+  }
+
+  .sheet[open]:not(.sheet--still)::backdrop {
+    animation: scrim-in 0.2s ease-out;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--touch-icon);
+  height: var(--touch-icon);
+  /* 그림 줄이 화면 여백선에 맞도록 */
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.icon-button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+
+/* ── 버튼 (Design_guide 4장) ──────────────────────── */
+.button {
+  min-height: var(--touch-min);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button--ink {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* ── 앱을 쓸 수 없을 때의 안내 ────────────────────── */
+.notice-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px var(--page-pad);
+}
+
+.notice-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.notice-card p {
+  margin: 0 0 var(--gap);
+  color: var(--text-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.notice-card .button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* ── 저장 실패: 스크롤해도 맨 위에 남는다 ─────────── */
+.save-alert {
+  --focus: var(--accent);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+  padding: 12px var(--page-pad);
+  background: var(--trial-bg);
+  color: var(--trial-text);
+}
+
+.save-alert p {
+  flex: 1 1 260px;
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.button--accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button--accent:active {
+  background: var(--accent-hover);
+}
+
+/* 손을 멈춰야 눌리는 버튼. 아직 눌리지 않는 동안은 눌리지 않는 모습이다 */
+.button[aria-disabled='true'] {
+  background: var(--surface-muted);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.button--line {
+  border-color: var(--line-input);
+  background: transparent;
+  color: var(--text);
+}
+
+.button--quiet {
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* ── 카드, 등급 배지, 입력 칸 ─────────────────────── */
+.card {
+  display: grid;
+  gap: var(--gap);
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.card p {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.grade-badge {
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.grade-badge--1 {
+  background: var(--grade1);
+  color: var(--grade1-on);
+}
+
+.grade-badge--2 {
+  background: var(--grade2);
+  color: var(--grade2-on);
+}
+
+.grade-badge--3 {
+  background: var(--grade3);
+  color: var(--grade3-on);
+}
+
+.grade-badge--4 {
+  background: var(--grade4);
+  color: var(--grade4-on);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ── 아래 막대가 있는 화면: 내용이 짧아도 막대는 화면 맨 아래 ── */
+.app-main:has(.page-with-bar) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.page-with-bar,
+.prize-editor,
+.setup-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.action-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  grid-template: 'undo undo' 'total next' 'reason reason' / 1fr auto;
+  align-items: center;
+  gap: 0 var(--gap);
+  margin-top: auto;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  /* 흰 바탕과 윗선을 화면 양 끝까지 */
+  border-image: linear-gradient(var(--line) 1px, var(--surface) 1px) fill 0 / 0 / 0 100vw;
+}
+
+.action-bar p {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.action-undo {
+  grid-area: undo;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.action-total {
+  grid-area: total;
+}
+
+.action-next {
+  grid-area: next;
+}
+
+.action-reason {
+  grid-area: reason;
+}
+
+.action-total strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-total span,
+.action-undo,
+.action-reason {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* '최대 1,000개', '사이드 3 · 히든 1'은 줄 중간에서 끊지 않는다 */
+.action-total span {
+  white-space: nowrap;
+}
+
+.action-total:focus {
+  outline: none;
+}
+
+.action-undo span {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.action-undo .button {
+  flex: none;
+  color: var(--accent-on-soft);
+}
+
+/* 넓으면 한 줄로 줄여 입력 칸을 더 보여 준다 */
+@media (min-width: 768px) {
+  .action-bar {
+    grid-template: 'total undo next' 'reason undo next' / auto 1fr auto;
+  }
+
+  .action-undo {
+    justify-content: flex-end;
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 한 줄씩 쌓는다. 나란히 두면 버튼이나 합계가 한 글자씩 꺾인다 */
+@media (max-width: 319px) {
+  .action-bar {
+    grid-template: 'undo' 'total' 'next' 'reason' / minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .action-total span {
+    white-space: normal;
+  }
+
+  .action-bar > .action-total span {
+    display: block;
+  }
+}
+
+/* ── 상품 입력 ────────────────────────────────────── */
+.example-card {
+  margin-bottom: var(--gap);
+}
+
+.example-card .section-title {
+  margin-bottom: 4px;
+}
+
+.example-card p {
+  color: var(--text-sub);
+}
+
+@media (min-width: 768px) {
+  .example-card {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+}
+
+.prize-grades {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+  gap: var(--gap);
+  align-items: start;
+  margin-bottom: 20px;
+}
+
+.prize-grade {
+  container-type: inline-size;
+}
+
+.prize-grade-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.prize-grade-head p {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.prize-grade-head strong {
+  color: var(--text);
+}
+
+.prize-rows {
+  display: grid;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prize-rows:empty {
+  display: none;
+}
+
+/* 좁으면 이름이 윗줄, 나머지가 아랫줄 */
+.prize-row {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.prize-row .prize-name,
+.prize-row .field-error {
+  grid-column: 1 / -1;
+}
+
+.prize-row .button {
+  justify-self: end;
+}
+
+.prize-quantity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prize-quantity .input {
+  width: 76px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.prize-grade-select {
+  width: 76px;
+  padding: 0 8px;
+}
+
+@container (min-width: 440px) {
+  .prize-rows {
+    gap: 8px;
+  }
+
+  .prize-row {
+    grid-template-columns: 1fr auto auto auto;
+  }
+
+  .prize-row .prize-name {
+    grid-column: auto;
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 이름, 수량, 등급을 한 줄씩 */
+@media (max-width: 319px) {
+  .prize-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .prize-row .prize-quantity {
+    grid-column: 1 / -1;
+  }
+
+  .prize-row .prize-grade-select {
+    width: 100%;
+  }
+}
+
+/* 키보드로 옮겨 다닐 때 칸이 아래 막대에 가려지지 않게 */
+.prize-grades :is(input, select, button) {
+  scroll-margin-block: 80px 160px;
+}
+
+/* ── 미션·기준 점수: 볼링장 이벤트 시트처럼 (Task 6) ─── */
+.setup-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  margin-bottom: 20px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field-label {
+  padding: 0;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+}
+
+.setup-name {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.score-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--gap);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.score-fields legend {
+  margin-bottom: var(--gap);
+  padding: 0;
+}
+
+.score-fields .field-error,
+.setup-team {
+  grid-column: 1 / -1;
+}
+
+.score-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* 아주 좁으면(200% 확대 포함) */
+@media (max-width: 319px) {
+  .score-input {
+    flex-wrap: wrap;
+  }
+}
+
+.score-input .input {
+  width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-team {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--gap);
+}
+
+.stepper-label {
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.stepper-control {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+.stepper-button {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stepper-button[aria-disabled='true'] {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.stepper-value {
+  min-width: 3.5em;
+  font-weight: 900;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 시트의 파란 띠: 칸 이름과 규칙 */
+.mission-banner {
+  margin: -16px -16px 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--accent-soft);
+}
+
+.mission-banner .section-title {
+  margin: 0;
+  color: var(--accent-on-soft);
+}
+
+.mission-banner p {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 시트처럼 미션을 여러 줄로. 좁으면 2줄, 넓으면 3줄 */
+.mission-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .mission-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 1칸 */
+@media (max-width: 319px) {
+  .mission-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mission-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+.mission-cell--on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 칸 전체를 눌러 켜고 끈다 (버튼 이름은 미션 이름만) */
+.mission-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mission-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.mission-toggle:focus-visible {
+  outline: none;
+}
+
+.mission-cell:has(.mission-toggle:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.mission-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--line-input);
+  border-radius: 50%;
+}
+
+.mission-cell--on .mission-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.mission-name {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.mission-draws {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--fs-sub);
+}
+
+.card .mission-meaning {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 아래쪽 줄: 난이도와 (켠 칸이면) 고치기. 칸 맨 아래에 붙는다 */
+.mission-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.mission-level {
+  color: var(--text);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+}
+
+.mission-edit,
+.mission-cell .field-error {
+  position: relative;
+  z-index: 1;
+}
+
+/* 누름 영역은 44px이지만 줄은 24px만 차지한다: 위아래 여백까지 써서 켜고 꺼도 칸 높이가 같다 */
+.mission-edit {
+  min-height: var(--touch-icon);
+  margin: -10px -12px -10px 0;
+  padding: 0 12px;
+  color: var(--accent-on-soft);
+}
+
+.mission-footnote {
+  margin: 0;
+  color: var(--text-sub);
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.setup-cards :is(input, button) {
+  scroll-margin-block: 80px 160px;
+}
+
+/* 미션 고치기 창 */
+.mission-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.choice-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-group legend {
+  margin-bottom: 8px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch-min);
+  padding: 0 14px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-weight: 700;
+}
+
+.choice input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.mission-form-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+/* ── 최종 확인과 이벤트 열기 (Task 7) ─────────────── */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.button--danger {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* 확인 창의 버튼: 하는 일이 위, 지우지 않는 '닫기'가 맨 아래 (Design_guide 6) */
+.sheet-actions {
+  display: grid;
+  gap: var(--gap);
+}
+
+.open-feedback {
+  margin: 0 0 var(--gap);
+  padding: 12px 16px;
+  border-radius: var(--radius-button);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 비었을 때도 화면에 둔다 (글이 생기면 읽어 주도록). 크기만 없앤다 */
+.open-feedback:empty {
+  margin: 0;
+  padding: 0;
+}
+
+/* 저장하지 못한 결과는 맨 위 저장 실패 안내와 같은 색 */
+.open-feedback--failed {
+  background: var(--trial-bg);
+  color: var(--trial-text);
+}
+
+.open-feedback:focus {
+  outline: none;
+}
+
+.open-status {
+  margin-bottom: var(--gap);
+}
+
+.open-status .section-title {
+  margin: 0;
+}
+
+.open-status-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.open-status-count strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.open-status .button {
+  justify-self: start;
+}
+
+.open-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+/* 넓으면 상품이 왼쪽, 이벤트 내용·미션·연습 기록이 오른쪽 */
+.open-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+@media (min-width: 1024px) {
+  .open-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* 키보드로 옮겨 다닐 때 버튼이 아래 막대에 가려지지 않게 */
+.open-page :is(a, button) {
+  scroll-margin-block: 80px 160px;
+}
+
+.open-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.open-card-head .section-title {
+  margin: 0;
+}
+
+.card .open-card-sum {
+  flex: 1 1 auto;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.open-edit {
+  margin-left: auto;
+  padding: 0 14px;
+  font-size: var(--fs-sub);
+}
+
+.card .open-empty,
+.card .mission-empty {
+  color: var(--text-sub);
+}
+
+.box-summary {
+  display: grid;
+  gap: 16px;
+}
+
+.card .box-summary-hint {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.box-summary-grade {
+  display: grid;
+  gap: 8px;
+}
+
+.box-summary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.box-summary-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.box-summary-list li:last-child {
+  border-bottom: 0;
+}
+
+.box-summary-name {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.box-summary-count {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.summary-list > div {
+  display: grid;
+  grid-template-columns: minmax(7em, 30%) 1fr;
+  gap: 4px var(--gap);
+}
+
+/* 200% 확대: 이름 아래에 값을 둔다 */
+@media (max-width: 319px) {
+  .summary-list > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.summary-list dt {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.summary-list dd {
+  margin: 0;
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.summary-sub {
+  display: block;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
+}
+
+.open-missions {
+  display: grid;
+  gap: 8px;
+}
+
+.open-missions .field-label {
+  margin: 0;
+}
+
+.mission-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-chips li {
+  padding: 4px 12px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.mission-chip-draws {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
+}
+
+.open-clear .section-title {
+  margin: 0;
+}
+
+.card.open-clear > p:not(.field-error) {
+  color: var(--text-sub);
+}
+
+.open-clear > .button {
+  justify-self: start;
+}
+
+.open-warning {
+  margin: 24px 0 0;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ── 이벤트가 열린 동안 (볼 수만 있음, 글자만 고침) ── */
+.locked-note {
+  margin: 0 0 var(--gap);
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-on-soft);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.locked-note .button {
+  justify-self: start;
+  background: var(--surface);
+}
+
+.locked-link {
+  margin-bottom: var(--gap);
+}
+
+.field-static {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--gap);
+  margin: 0;
+}
+
+.field-static .field-label {
+  margin: 0;
+}
+
+.mission-toggle--static {
+  margin: 0;
+  cursor: default;
+}
+
+.mission-toggle--static::after {
+  content: none;
+}
+
+.mission-cell:has(.mission-toggle--static:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.mission-toggle--static:focus {
+  outline: none;
+}
+
+.card .mission-empty {
+  margin: 0;
+}
+
+.mission-fixed {
+  margin: 0;
+}
+
+.locked-prizes-title {
+  margin: 0;
+}
+
+/* "2명 700점"은 줄 중간에서 끊지 않는다 */
+.team-score {
+  white-space: nowrap;
+}
+
+/* ── 카운터 첫 화면 (Task 8): 볼러 앱 이벤트 상세(app/src/index.css)에서 가져온 모양 ── */
+.page-stack {
+  display: grid;
+  gap: var(--gap);
+}
+
+.page-stack :where(p, h2, h3, dl, dd, ul) {
+  margin: 0;
+}
+
+.page-stack :is(p, li, dt, dd, th) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 아래 막대 위로 마지막 카드가 붙지 않게 */
+.counter-page.page-with-bar > .page-stack {
+  padding-bottom: 24px;
+}
+
+.page-lead {
+  color: var(--text-sub);
+  text-wrap: balance;
+}
+
+.card-note {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  text-wrap: pretty;
+}
+
+/* 멈춤·새 회차 준비 중 안내 */
+.counter-notice {
+  gap: 4px;
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-on-soft);
+}
+
+.counter-notice h2 {
+  font-size: var(--fs-section);
+  line-height: 1.4;
+}
+
+.counter-grid,
+.counter-column,
+.counter-section {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}
+
+.counter-section {
+  gap: 8px;
+}
+
+.counter-section .section-title {
+  margin: 0;
+}
+
+/* 넓으면 왼쪽 캡슐통·상품, 오른쪽 규칙·미션 */
+@media (min-width: 1024px) {
+  .counter-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 20px;
+  }
+}
+
+/* 캡슐통 그림과 남은 수량 */
+.jar-card {
+  grid-template-columns: 136px 1fr;
+  align-items: center;
+  gap: 16px;
+  text-wrap: balance;
+}
+
+.capsule-jar {
+  display: block;
+  width: 100%;
+  max-width: 136px;
+}
+
+/* 아주 좁으면(200% 확대 포함) 그림 아래에 글자. 1,000/1,000 도 들어가게 360px 아래부터 */
+@media (max-width: 359px) {
+  .jar-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.jar-glass {
+  fill: var(--bg);
+  stroke: var(--line-input);
+  stroke-width: 2;
+}
+
+.jar-lid {
+  fill: var(--ink);
+}
+
+.jar-capsule {
+  fill: var(--surface);
+  stroke: var(--line-input);
+}
+
+.jar-cap--1 {
+  fill: var(--grade1);
+}
+
+.jar-cap--2 {
+  fill: var(--grade2);
+}
+
+.jar-cap--3 {
+  fill: var(--grade3);
+}
+
+.jar-cap--4 {
+  fill: var(--grade4);
+}
+
+.jar-label,
+.jar-legend {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.jar-count {
+  font-size: var(--fs-count);
+  font-weight: 900;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jar-count span {
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+
+.jar-promise {
+  font-weight: 700;
+}
+
+.jar-legend {
+  margin-top: 8px;
+  font-size: var(--fs-small);
+}
+
+/* 아주 좁거나 크게 확대하면 화면이 아니라 이 카드 안에서만 옆으로 움직인다 */
+.prize-card {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: auto;
+}
+
+/* 상품과 확률 표: 숫자는 오른쪽 맞춤, 다 나간 상품은 흐린 글자 */
+.prize-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.prize-table :is(th, td) {
+  padding: 6px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.prize-table :is(th, td) + :is(th, td) {
+  padding-left: var(--gap);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.prize-table thead th {
+  color: var(--text-sub);
+  font-size: var(--fs-small);
+}
+
+.prize-table .prize-table-grade :is(th, td) {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-weight: 700;
+}
+
+.prize-table tbody:not(:last-child) tr:last-child :is(th, td) {
+  padding-bottom: 12px;
+}
+
+.prize-gone {
+  color: var(--text-faint);
+}
+
+/* 규칙: 왼쪽 회색 이름, 오른쪽 값 */
+.rule-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+}
+
+.rule-list dt {
+  color: var(--text-sub);
+}
+
+.rule-list dd {
+  text-wrap: pretty;
+}
+
+.rule-sub {
+  display: block;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 아주 좁으면(200% 확대 포함) 값이 한 글자씩 꺾이므로 이름 아래에 둔다 */
+@media (max-width: 319px) {
+  .rule-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .rule-list dt:not(:first-child) {
+    margin-top: 10px;
+  }
+}
+
+/* 미션: 시트처럼 칸마다 연한 파란 띠, 미션은 한 칸씩 상자 */
+.counter-mission-group {
+  display: grid;
+  gap: 8px;
+}
+
+.counter-mission-band {
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--accent-soft);
+}
+
+.counter-mission-band h3 {
+  color: var(--accent-on-soft);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+}
+
+.counter-mission-band p {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.counter-mission-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* 아주 좁으면(200% 확대 포함) 1칸 */
+@media (max-width: 319px) {
+  .counter-mission-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 한 줄로 쌓을 만큼 넓을 때만 3칸 (넓은 화면은 오른쪽 반에 있어 다시 2칸) */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .counter-mission-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.counter-mission {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+}
+
+.counter-mission-name {
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.counter-mission-meaning {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.counter-mission-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: var(--fs-sub);
+}
+
+/* '뽑기권 2장'은 줄 중간에서 끊지 않는다 */
+.counter-mission-foot strong {
+  white-space: nowrap;
+}
+
+/* 도전하기: 막대 전체 너비의 큰 버튼 */
+.counter-bar .action-next {
+  grid-column: 1 / -1;
+  min-height: var(--touch-main);
+  font-size: var(--fs-section);
+}
+
+/* ── 미션 고르기 (Task 9-1): 인원 → 볼러별 미션 → 확인 → 번호 ── */
+.join-title:focus {
+  outline: none;
+}
+
+.join-page.page-with-bar > .page-stack,
+.check-page.page-with-bar > .page-stack {
+  padding-bottom: 24px;
+}
+
+/* 키보드로 옮겨 갈 때 칸 전체가 아래 막대 위로 올라오게 */
+.join-page .page-stack button {
+  scroll-margin-block: 24px 240px;
+}
+
+.join-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+/* 제목이 한 줄일 때 글자 줄에 맞춘다 */
+.join-leave {
+  flex: none;
+  margin: -8px -12px 0 0;
+}
+
+.join-of {
+  color: var(--text-sub);
+  font-size: var(--fs-section);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .people-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.people-button {
+  width: 100%;
+  min-height: 96px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.people-button strong {
+  margin-right: 2px;
+  font-size: var(--fs-count);
+  font-weight: 900;
+}
+
+.people-button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (min-width: 1024px) {
+  .pick-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 1칸 */
+@media (max-width: 319px) {
+  .pick-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .people-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pick-grid .mission-meaning {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 모두 골라 더 고를 수 없는 칸 */
+.mission-cell--blocked {
+  border-color: var(--line);
+  background: var(--surface-muted);
+}
+
+.mission-cell--blocked :is(.mission-toggle, .mission-meaning, .counter-mission-foot) {
+  color: var(--text-faint);
+}
+
+.mission-cell--blocked .mission-toggle {
+  cursor: default;
+}
+
+/* 아래 막대: 좁으면 고른 수 아래에 버튼 두 개, 넓으면 한 줄 */
+.join-bar {
+  grid-template: 'status status' 'reason reason' 'prev next' / auto 1fr;
+  gap: 8px var(--gap);
+}
+
+.join-status {
+  grid-area: status;
+}
+
+.join-bar > .button--line {
+  grid-area: prev;
+}
+
+.join-bar .action-next {
+  min-height: var(--touch-main);
+  font-size: var(--fs-section);
+}
+
+/* '이전'이 없으면 큰 버튼이 막대 전체를 쓴다 */
+.join-bar:not(:has(> .button--line)) .action-next {
+  grid-column: 1 / -1;
+}
+
+.join-blocked {
+  color: var(--accent-on-soft);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+}
+
+.join-bar .join-failed {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .join-bar:has(> .join-status) {
+    grid-template: 'status prev next' / 1fr auto minmax(240px, auto);
+  }
+
+  .join-bar:has(> .join-status):not(:has(> .button--line)) .action-next {
+    grid-column: 2 / -1;
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 막대가 화면을 다 덮으므로 고정하지 않고, 버튼을 한 줄씩 쌓는다 */
+@media (max-width: 319px) {
+  .join-bar {
+    position: static;
+    grid-template: 'status' 'reason' 'prev' 'next' / minmax(0, 1fr);
+  }
+
+  /* 아래에 붙인 안내가 막대의 버튼을 덮지 않게 그만큼 비운다 */
+  .app-main:has(.join-blocked) {
+    padding-bottom: 120px;
+  }
+
+  /* 막대가 화면 밖에 있어도, 더 고를 수 없는 까닭은 누른 자리에서 보이게 한다 */
+  .join-bar .join-blocked {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 1;
+    padding: 12px var(--page-pad);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+}
+
+/* 확인과 번호 화면: 볼러마다 카드 하나 */
+.picked-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .picked-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .picked-list > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.picked-card {
+  align-content: start;
+}
+
+.picked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.picked-head .section-title {
+  margin: 0;
+}
+
+.picked-missions {
+  padding: 0;
+  list-style: none;
+}
+
+.picked-missions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--gap);
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.picked-meaning {
+  display: block;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.picked-missions strong {
+  white-space: nowrap;
+}
+
+.picked-none {
+  color: var(--text-sub);
+}
+
+/* 아주 좁으면 이름 아래에 버튼과 뽑기권 수를 둔다 */
+@media (max-width: 319px) {
+  .join-head,
+  .picked-head {
+    flex-wrap: wrap;
+  }
+
+  .picked-missions li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 번호: 카운터 너머 직원에게도 보이게 크게 */
+.join-number {
+  justify-items: center;
+  gap: 4px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.join-number h1 {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: var(--fs-section);
+  font-weight: 700;
+}
+
+.join-number h1 strong {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-number);
+  font-weight: 900;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 100번이 넘어도 숫자 가운데서 줄이 바뀌지 않게 */
+.join-no {
+  white-space: nowrap;
+}
+
+@media (max-width: 319px) {
+  .join-number h1 strong {
+    font-size: calc(var(--fs-number) * 0.75);
+  }
+}
+
+.join-show {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.join-keep {
+  color: var(--text-sub);
+  text-wrap: balance;
+}
+
+/* ── 직원 화면과 성공 확인 (Task 9-2) ─────────────── */
+.staff-groups {
+  display: grid;
+  gap: var(--gap);
+}
+
+/* 넓으면 두 묶음씩, 더 넓으면 네 묶음을 옆으로 나란히 */
+@media (min-width: 768px) {
+  .staff-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@media (min-width: 1024px) {
+  .staff-groups {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.staff-count {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  white-space: nowrap;
+}
+
+.staff-group .section-title {
+  margin: 0;
+}
+
+.card .staff-empty {
+  color: var(--text-sub);
+}
+
+.entry-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* 끝난 번호는 결과 글이 길어 칸을 넓게 */
+.entry-list--wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+}
+
+/* 번호 하나: 바쁜 카운터에서 찾기 쉽게 번호를 크게 */
+.entry-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-height: 56px;
+  padding: 6px 14px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  color: var(--text);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-link strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.entry-link span {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.entry-link--static {
+  border-color: var(--line);
+}
+
+.staff-notice {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-on-soft);
+}
+
+/* 글은 왼쪽, 버튼은 오른쪽. 좁으면 버튼이 아랫줄로 내려간다 */
+.staff-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--gap);
+}
+
+.staff-state > :first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* '이벤트 진행 중'은 짧아서 휴대폰에서도 버튼과 한 줄에 선다 */
+.staff-state > strong:first-child {
+  flex-basis: auto;
+}
+
+.staff-state .section-title {
+  margin: 0;
+}
+
+.staff-state .field-error {
+  flex-basis: 100%;
+}
+
+.staff-drawing {
+  border-color: var(--accent);
+}
+
+.staff-drawing .section-title {
+  margin: 0;
+}
+
+.staff-drawing strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.staff-page .link-group {
+  margin-top: 12px;
+}
+
+.staff-page .link-group .section-title {
+  margin-bottom: 8px;
+}
+
+/* 접어 두고 눌러서 펼치는 칸 */
+.fold-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--gap);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-title {
+  font-weight: 700;
+}
+
+.fold-mark {
+  color: var(--accent-on-soft);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+}
+
+.fold-note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  color: var(--accent-on-soft);
+  font-size: var(--fs-sub);
+}
+
+.fold-button[aria-disabled='true'],
+.fold-button[aria-disabled='true'] .fold-mark {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.fold-body {
+  padding-top: 8px;
+}
+
+/* 기준 점수: 가장 먼저 누르는 큰 선택 두 개 */
+.score-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.score-choice {
+  justify-content: center;
+  min-height: 56px;
+  border-radius: var(--radius-button);
+  font-weight: 700;
+}
+
+.check-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.check-cell {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  min-height: 56px;
+}
+
+.check-cell > div {
+  min-width: 0;
+}
+
+.check-draws {
+  flex: none;
+}
+
+.mission-cell--blocked .check-draws {
+  color: var(--text-faint);
+}
+
+.stepper-note {
+  display: block;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
+}
+
+.action-bar .check-wait {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.check-page :is(a, input, button) {
+  scroll-margin-block: 24px 240px;
+}
+
+/* ── 상품 지급 (Task 11) ──────────────────────────── */
+.give-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 1024px) {
+  .give-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.give-row {
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+/* 이름이 길거나 버튼이 두 개면 버튼이 아랫줄 오른쪽으로 내려간다. 지급한 뒤의 두 줄(이름, 시각)과 높이가 같다 */
+.give-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--gap);
+  min-height: 54px;
+}
+
+.give-what {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.give-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.give-name:focus {
+  outline: none;
+}
+
+.give-name strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.give-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 나누어 준 것: 준 때마다 한 줄 */
+.give-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.give-row .give-note {
+  color: var(--accent-on-soft);
+  font-size: var(--fs-sub);
+  font-weight: 700;
+}
+
+.give-row .button--quiet {
+  flex: none;
+  min-height: var(--touch-min);
+  margin-right: -10px;
+  margin-left: auto;
+}
+
+.give-row .field-error {
+  flex-basis: 100%;
+}
+
+/* 글과 '지급 취소'는 한 줄에, 저장하지 못했다는 글은 아랫줄에 */
+@media (min-width: 320px) {
+  .give-done .give-note {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* 크게 확대한 화면에서는 '지급 취소'도 글 아랫줄로 내려간다 */
+@media (max-width: 319px) {
+  .give-done {
+    padding-top: 8px;
+  }
+}
+
+/* '지급 취소'에 안쪽 여백이 있어 사이를 띄우지 않아도 된다. 320px에서도 시각 옆에 들어가, 지급한 줄의 높이가 그대로다 */
+.give-row--done .give-main {
+  column-gap: 0;
+}
+
+.give-row--done {
+  background: var(--surface-muted);
+}
+
+/* 휴대폰: 지급을 취소해 '모두 지급'이 다시 생기면 윗줄에 쌓아, '직원 화면으로'가 있던 자리와 너비를 그대로 둔다 */
+@media (max-width: 767px) {
+  .give-bar:has(> .button--line) {
+    grid-template: 'status' 'prev' 'next' / minmax(0, 1fr);
+  }
+}
+
+/* ── 캡슐 뽑기 (Task 10): 어두운 무대. 기계와 이펙트는 Task 14~16 ── */
+.app-frame--stage .card {
+  color: var(--text);
+}
+
+.app-frame--stage .button--line {
+  border-color: var(--stage-line);
+  color: var(--stage-text);
+}
+
+.app-frame--stage .button[aria-disabled='true'] {
+  background: var(--stage-surface);
+  color: var(--stage-text-sub);
+  cursor: default;
+}
+
+.draw-note {
+  color: var(--stage-text-sub);
+}
+
+.draw-page :is(p, li, h1, h2) {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.draw-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.draw-left {
+  color: var(--stage-text-sub);
+  white-space: nowrap;
+}
+
+.draw-left strong {
+  color: var(--stage-text);
+  font-size: var(--fs-count);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 가운데에 캡슐 기계만 크게 [확정 2026-12-22]. 기계의 높이와 모양은 effects/gacha.css */
+.draw-machine {
+  display: grid;
+  gap: 8px;
+  /* 뽑을 때 기계로 옮기면 아래 버튼 막대에 가려지지 않게 */
+  scroll-margin-block: 12px 160px;
+  /* 캡슐의 빛은 화면 가장자리까지 퍼지고, 그보다 넘쳐도 화면이 옆으로 밀리지 않게 */
+  margin-inline: calc(-1 * var(--page-pad));
+  padding-inline: var(--page-pad);
+  overflow-x: clip;
+}
+
+/* 한꺼번에 뽑은 캡슐들의 제목 */
+.draw-count {
+  font-size: var(--fs-section);
+  font-weight: 700;
+  text-align: center;
+}
+
+/* 글이 바뀌거나 비어도 아래가 움직이지 않게 한 줄을 지킨다 */
+.draw-hint {
+  min-height: 21px;
+  color: var(--stage-text-sub);
+  font-size: var(--fs-sub);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* 접어 둔 두 칸: 남은 캡슐, 뽑은 상품 [확정 2026-12-22] */
+.draw-folds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px var(--gap);
+  padding-block: 12px 16px;
+}
+
+.draw-folds .fold {
+  padding: 0 16px;
+  border-radius: var(--radius-card);
+  background: var(--stage-surface);
+  scroll-margin-block: 12px 160px;
+}
+
+.draw-folds .fold-button {
+  color: var(--stage-text);
+  /* 키보드로 옮겨 다닐 때 아래 버튼 막대에 가려지지 않게 */
+  scroll-margin-block: 24px 160px;
+}
+
+.draw-folds .fold-title {
+  font-variant-numeric: tabular-nums;
+}
+
+.draw-folds .fold-mark {
+  color: var(--stage-text-sub);
+}
+
+.draw-folds .fold-body {
+  padding: 0 0 12px;
+}
+
+.draw-folds :is(th, td) {
+  padding: 4px 0;
+}
+
+.draw-folds thead th {
+  padding-top: 0;
+  color: var(--stage-text-sub);
+}
+
+/* 칸이 이미 카드이므로 목록의 줄은 선으로만 나눈다 */
+.draw-folds .draw-list {
+  gap: 0;
+}
+
+.draw-folds .draw-list li {
+  padding: 8px 0;
+  border-top: 1px solid var(--stage-line);
+  border-radius: 0;
+  background: none;
+}
+
+/* 결과 화면: 번호 카드와 뽑은 상품 */
+.draw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px var(--gap);
+  padding-bottom: 24px;
+}
+
+/* 방금 나온 상품: 흰 카드 */
+.draw-prize {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-result);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+.draw-prize-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+.draw-prize-head .grade-badge {
+  font-size: var(--fs-body);
+}
+
+.draw-prize-name {
+  font-size: var(--fs-count);
+  font-weight: 900;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.draw-prize-name--long {
+  font-size: var(--fs-title);
+}
+
+.draw-drawn .section-title {
+  margin-bottom: 8px;
+}
+
+.draw-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draw-list li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px var(--gap);
+  min-height: var(--touch-min);
+  padding: 8px 16px;
+  border-radius: var(--radius-button);
+  background: var(--stage-surface);
+}
+
+.draw-list .draw-list-big {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  min-height: 148px;
+  padding: 0;
+  background: none;
+}
+
+.draw-order {
+  min-width: 3.5em;
+  color: var(--stage-text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.draw-list-name {
+  font-weight: 700;
+}
+
+.draw-given {
+  color: var(--stage-text-sub);
+  font-size: var(--fs-sub);
+  white-space: nowrap;
+}
+
+.draw-prize-head .draw-given {
+  color: var(--text-sub);
+}
+
+.draw-list li:has(> .draw-given) {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+/* 버튼 두 개: 좁으면 '한 장 뽑기'가 늘 맨 아래, 넓으면 오른쪽 */
+.draw-bar {
+  grid-template: none;
+  gap: 8px;
+  border-image-source: linear-gradient(var(--stage-line) 1px, var(--stage-bg) 1px);
+}
+
+.draw-bar .button--accent {
+  min-height: 56px;
+  font-size: var(--fs-section);
+}
+
+.draw-reason {
+  color: var(--stage-text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 결과 화면은 직원이 카운터 너머에서 본다. 이름을 조금 더 크게 */
+.draw-grid--result .draw-list-name {
+  font-size: var(--fs-section);
+}
+
+@media (min-width: 768px) {
+  /* 기계가 돋보이게, 아래 버튼과 같은 너비로 가운데에 모은다 */
+  .draw-folds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: center;
+    width: min(100%, 720px);
+  }
+
+  /* 결과: 왼쪽에 번호, 오른쪽에 뽑은 상품 */
+  .draw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .draw-bar {
+    align-self: center;
+    width: min(100%, 720px);
+  }
+}
+
+/* 넓은 화면과 주소창이 보이는 짧은 휴대폰: 버튼 두 개를 나란히 두어 기계를 크게 보여 준다 */
+@media (min-width: 768px), (min-width: 320px) and (max-height: 680px) {
+  .draw-bar:has(.button--line) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .draw-bar .button--line {
+    padding: 0 8px;
+    text-wrap: balance;
+  }
+
+  .draw-bar:has(.button--line) .draw-reason {
+    grid-column: 1 / -1;
+  }
+
+}
+
+/* 화면이 낮으면 상품 카드를 줄여 레버를 가리지 않게 */
+@media (max-height: 680px) {
+  .draw-list .draw-list-big {
+    min-height: 116px;
+  }
+
+  .draw-prize {
+    gap: 4px;
+    padding: 12px 16px;
+  }
+}
+
+@media (max-width: 319px) {
+  /* 표는 카운터 첫 화면처럼 칸 안에서만 옆으로 움직인다 */
+  .draw-folds .fold {
+    padding: 0 12px;
+  }
+
+  .draw-folds .fold-body {
+    overflow-x: auto;
+  }
+
+  .draw-list li,
+  .draw-list li:has(> .draw-given) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .draw-list-name {
+    grid-column: 1 / -1;
+  }
+
+  .draw-prize-name {
+    font-size: var(--fs-title);
+  }
+}
+
+/* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 아주 좁으면(200% 확대 포함) 횟수 칸이 카드 밖으로 나가지 않게 줄이고, 선택지는 한 줄씩 쌓는다 */
+@media (max-width: 319px) {
+  .check-cell {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  /* "10번"까지 한 줄에 들어가게 횟수를 윗줄에, 버튼 두 개를 아랫줄에 */
+  .stepper-control {
+    display: grid;
+    grid-template: 'value value' 'less more' / 1fr 1fr;
+    width: 100%;
+    text-align: center;
+  }
+
+  .stepper-value {
+    grid-area: value;
+    padding-top: 8px;
+  }
+
+  .stepper-button {
+    width: 100%;
+  }
+
+  .score-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* "기본 12 + 사이드 10 + 히든 10 ="은 한 줄에 들어가지 않는다 */
+  .join-status .action-total span {
+    white-space: normal;
+  }
+}
+
+.join-status .action-total strong {
+  white-space: nowrap;
+}

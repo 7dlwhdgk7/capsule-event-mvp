@@ -1,0 +1,142 @@
+/* 한꺼번에 뽑은 캡슐들 (B-07 연출, Task 15). 볼러 앱에서 복사해 왔다. 기계가 있던 자리를 그대로 쓰고, 많으면 아래로 길어진다.
+   한 줄에 3개(넓은 화면은 4개), 덜 찬 줄은 가운데로 */
+.tray {
+  --columns: 3;
+  --capsule: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-content: center;
+  justify-content: center;
+  justify-self: center;
+  width: min(100%, 720px);
+  min-height: var(--machine-height);
+  /* 위로는 "캡슐 5개가 나왔어요"와 안내 한 줄, 아래로는 '모두 열기'까지 함께 보이게 */
+  scroll-margin-block: 77px 95px;
+  /* 많아서 화면을 끝까지 내려도 마지막 줄이 아래 버튼 막대에 붙지 않게 */
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.tray-cell {
+  /* 하나를 여는 시간. useTray.ts 의 TRAY_OPEN_MS 와 같아야 한다 */
+  --open: 0.8s;
+  position: relative;
+  display: grid;
+  flex: 0 0 calc((100% - 8px * (var(--columns) - 1)) / var(--columns));
+  min-width: 0;
+  min-height: 84px;
+  /* 차례로 여는 캡슐이 아래에 붙은 '모두 열기'에 가리지 않게 */
+  scroll-margin-block: 12px 96px;
+}
+
+.tray-cell > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.tray-capsule {
+  --light-reach: -45%;
+  align-self: center;
+  justify-self: center;
+  width: var(--capsule);
+  /* 빛줄기(win.css)가 이 캡슐 뒤에 놓이게 */
+  isolation: isolate;
+}
+
+/* 칸 전체가 누르는 곳 */
+.tray-open {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  /* 키보드로 옮겨 다닐 때 '모두 열기'에 가려지지 않게 */
+  scroll-margin-block: 24px 96px;
+}
+
+.tray-open[aria-disabled='true'] {
+  cursor: default;
+}
+
+.tray-prize {
+  position: relative;
+  /* 다른 칸의 별, 폭죽, 빛줄기가 상품 이름을 가리지 않게 */
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+.tray-name {
+  font-size: var(--fs-sub);
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+@media (min-width: 768px) {
+  .tray {
+    --columns: 4;
+    --capsule: 80px;
+  }
+
+  .tray-cell {
+    min-height: 116px;
+  }
+
+  .tray-name {
+    font-size: var(--fs-section);
+  }
+}
+
+/* 200%로 확대했을 때 */
+@media (max-width: 259px) {
+  .tray {
+    --columns: 2;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tray[data-pouring='true'] .tray-capsule {
+    animation: tray-fall 0.45s var(--fall-delay) backwards;
+  }
+
+  .tray-prize {
+    animation: gacha-card 0.2s ease-out;
+  }
+}
+
+/* 위에서 떨어져 한 번 튄다 */
+@keyframes tray-fall {
+  from {
+    opacity: 0;
+    transform: translateY(-180px);
+    animation-timing-function: ease-in;
+  }
+  20% {
+    opacity: 1;
+  }
+  65% {
+    transform: none;
+    animation-timing-function: ease-out;
+  }
+  82% {
+    transform: translateY(-9px);
+    animation-timing-function: ease-in;
+  }
+  to {
+    transform: none;
+  }
+}

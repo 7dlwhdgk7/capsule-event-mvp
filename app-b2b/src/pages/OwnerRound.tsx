@@ -1,0 +1,284 @@
+import { useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { BoxSummary } from '../components/BoxSummary'
+import { ConfirmButton } from '../components/ConfirmButton'
+import { PrizeEditor } from '../components/PrizeEditor'
+import { isFirstPress } from '../components/press'
+import { boxProblemText, setupProblemText } from '../components/problemText'
+import { countAll, countByGrade, findBoxProblems, fullRemaining } from '../domain/capsule'
+import { isBeforeFirstDraw } from '../domain/entry'
+import { canCancelOpen, cancelOpen, isSameAsLastRound, openNextRound } from '../domain/event'
+import { findSetupProblems, isValidScore } from '../domain/setup'
+import type { CapsuleBox } from '../domain/types'
+import { ROUTES } from '../routes'
+import { useAppState } from '../storage/appStateContext'
+
+const count = (n: number) => n.toLocaleString('ko-KR')
+
+const SAVE_FIRST = '저장하지 못해 새 회차를 열 수 없어요. 화면 위의 ‘다시 저장하기’를 먼저 눌러 주세요.'
+
+// 새 회차 열기 (Task 13, B-10): 1등이 모두 나온 뒤 사장님이 상품을 확인하고 다음 회차를 연다.
+// 사용자가 정한 것 [확정 2026-12-22]: 지난 회차와 같은 구성을 먼저 보여 주고 '이대로 열기' 한 번으로 열기 /
+// 미션과 기준 점수도 바꿀 수 있음(먼저 받은 번호는 받을 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
+export default function OwnerRound() {
+  const { status, box } = useAppState().state
+  const [params] = useSearchParams()
+  // 고치러 가면 앞서 한 일의 알림은 사라져야 한다. 그래서 알림은 RoundPage 가 따로 가진다
+  return status === 'awaiting-round' && box && params.has('edit') ? <EditPrizes round={box.round + 1} /> : <RoundPage />
+}
+
+function RoundPage() {
+  const { status, box } = useAppState().state
+  /** 열기 취소, 구성 되돌리기의 결과 한 줄 */
+  const [message, setMessage] = useState('')
+  const messageRef = useRef<HTMLParagraphElement>(null)
+  /** 누른 버튼이 사라지므로 결과를 알리는 줄로 키보드 위치를 옮긴다 */
+  const report = (text: string) => {
+    setMessage(text)
+    messageRef.current?.focus()
+  }
+
+  return (
+    <section className={status === 'awaiting-round' ? 'page-with-bar open-page' : 'open-page'}>
+      <h1 className="page-title">{ROUTES.round.title}</h1>
+      {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
+      <p ref={messageRef} className="open-feedback" role="status" tabIndex={-1}>
+        {message}
+      </p>
+      {status === 'preparing' || !box ? (
+        <NotOpened />
+      ) : status === 'awaiting-round' ? (
+        <Prepare last={box} onDone={report} />
+      ) : (
+        <Running box={box} onDone={report} />
+      )}
+    </section>
+  )
+}
+
+/** 아직 한 번도 열지 않았으면 제1회차는 최종 확인에서 연다 */
+const NotOpened = () => (
+  <>
+    <p className="page-note">1등이 모두 나온 뒤에 다음 회차를 여는 화면이에요.</p>
+    <div className="card locked-note">
+      <p>아직 이벤트를 열지 않았어요. 제1회차는 최종 확인에서 열어 주세요.</p>
+      <Link to={ROUTES.open.path} replace className="button button--line">
+        최종 확인으로 가기
+      </Link>
+    </div>
+  </>
+)
+
+/** 회차가 열려 있을 때: 언제 새 회차를 열 수 있는지. 새 회차를 막 열었으면 첫 뽑기 전까지 취소할 수 있다 */
+function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => void }) {
+  const { state, update } = useAppState()
+  const total = countByGrade(box.prizes, fullRemaining(box.prizes))[1]
+  return (
+    <>
+      <p className="page-note">1등이 모두 나오면 이 화면에서 제{box.round + 1}회차를 열 수 있어요.</p>
+      <section className="card open-status" aria-labelledby="round-status-title">
+        <h2 id="round-status-title" className="section-title">
+          제{box.round}회차가 열려 있어요
+        </h2>
+        <p className="open-status-count">
+          남은 1등 <strong>{count(countByGrade(box.prizes, box.remaining)[1])}</strong> / {count(total)}개
+        </p>
+        {box.round > 1 && canCancelOpen(state) && (
+          <>
+            <p>아직 아무도 뽑지 않았어요. 상품이나 수량이 틀렸다면 열기를 취소하고 고칠 수 있어요.</p>
+            <div>
+              <ConfirmButton
+                label="열기 취소"
+                title={`제${box.round}회차 열기를 취소할까요?`}
+                text="새 회차 준비로 돌아가요. 상품과 수량을 고친 뒤 다시 열어 주세요. 받은 번호와 뽑기 기록은 그대로 남아요."
+                action="열기 취소"
+                onConfirm={() => {
+                  const saved = update((s) => cancelOpen(s) ?? s)
+                  if (saved) onDone('열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.')
+                  return saved
+                }}
+              />
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  )
+}
+
+/** 1등이 모두 나왔을 때: 지난 회차와 같은 구성이 채워져 있다. 맞으면 그대로 열고, 다르면 고친다 */
+function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) => void }) {
+  const { state, saveFailed, update } = useAppState()
+  const navigate = useNavigate()
+
+  const { prizes, setup } = state
+  const round = last.round + 1
+  const total = countAll(prizes, fullRemaining(prizes))
+  const same = isSameAsLastRound(state)
+  const emptied = countAll(last.prizes, last.remaining)
+  const inProgress = state.entries.filter(isBeforeFirstDraw).length
+  const side = setup.missions.filter((m) => m.kind === 'personal').length
+
+  const boxReason = boxProblemText(findBoxProblems(prizes), '새 회차를 열 수 있어요')
+  const setupReason = setupProblemText(findSetupProblems(setup), setup.basePerPerson === 0)
+  const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason)
+
+  const open = () => {
+    if (saveFailed) return
+    // 고칠 점이 있으면 그 묶음의 고치기로 데려간다 (아래 막대의 이유와 같은 순서)
+    if (reason) {
+      document.getElementById(boxReason ? 'round-edit-prizes' : 'round-edit-setup')?.focus()
+      return
+    }
+    // 저장하지 못하면 열리지 않고, 까닭은 아래 막대에 나온다
+    if (!update((s) => openNextRound(s) ?? s)) return
+    // 남은 장수를 보관한 번호가 있으면 바로 이어서 뽑을 수 있게 직원 화면으로, 없으면 볼러가 볼 첫 화면으로 [제안]
+    if (state.entries.some((e) => e.status === 'ready')) {
+      const done = `제${round}회차를 열었어요. 뽑기 대기 번호부터 이어서 뽑아 주세요.`
+      void navigate(ROUTES.staff.path, { replace: true, state: { done } })
+    } else void navigate(ROUTES.home.path, { replace: true })
+  }
+
+  return (
+    <>
+      <p className="page-note">
+        1등이 모두 나와 제{last.round}회차가 끝났어요. 준비한 상품을 확인하고 제{round}회차를 열어 주세요.
+      </p>
+      <div className="open-cards">
+        <section className="card open-card" aria-labelledby="round-prizes-title">
+          <div className="open-card-head">
+            <h2 id="round-prizes-title" className="section-title">
+              제{round}회차 상품
+            </h2>
+            <p className="open-card-sum">
+              {count(prizes.length)}종 · 캡슐 {count(total)}개
+            </p>
+            <Link
+              id="round-edit-prizes"
+              to={`${ROUTES.round.path}?edit`}
+              replace
+              className="button button--line open-edit"
+              aria-describedby={boxReason ? 'round-prizes-error' : undefined}
+            >
+              상품·수량 고치기
+            </Link>
+          </div>
+          {boxReason && (
+            <p id="round-prizes-error" className="field-error">
+              {boxReason}
+            </p>
+          )}
+          <p>
+            {same ? '지난 회차와 같은 구성이에요.' : '지난 회차와 다른 구성이에요.'}
+            {emptied > 0 && ` 지난 회차에 남은 캡슐 ${count(emptied)}개는 비우고 새로 채워요.`}
+          </p>
+          {!same && (
+            <div>
+              <ConfirmButton
+                label="지난 구성으로 되돌리기"
+                title="지난 회차의 구성으로 되돌릴까요?"
+                text={`제${last.round}회차의 상품과 수량이 다시 채워지고, 지금 고친 내용은 사라져요.`}
+                action="되돌리기"
+                onConfirm={() => {
+                  const saved = update((s) => (s.box ? { ...s, prizes: s.box.prizes } : s))
+                  if (saved) onDone('지난 회차의 구성으로 되돌렸어요.')
+                  return saved
+                }}
+              />
+            </div>
+          )}
+          {prizes.length === 0 ? <p className="open-empty">아직 상품이 없어요.</p> : <BoxSummary prizes={prizes} />}
+        </section>
+
+        <div className="open-side">
+          <section className="card open-card" aria-labelledby="round-setup-title">
+            <div className="open-card-head">
+              <h2 id="round-setup-title" className="section-title">
+                미션과 기준 점수
+              </h2>
+              <Link
+                id="round-edit-setup"
+                to={ROUTES.missions.path}
+                replace
+                className="button button--line open-edit"
+                aria-label="미션과 기준 점수 고치기"
+                aria-describedby={setupReason ? 'round-setup-error' : undefined}
+              >
+                고치기
+              </Link>
+            </div>
+            {setupReason && (
+              <p id="round-setup-error" className="field-error">
+                {setupReason}
+              </p>
+            )}
+            <dl className="summary-list">
+              <div>
+                <dt>기준 점수</dt>
+                <dd>
+                  {isValidScore(setup.basePerPerson)
+                    ? `${setup.scoreGuide.trim()} 1인당 ${count(setup.basePerPerson)}점 이상`.trim()
+                    : '고쳐야 해요'}
+                </dd>
+              </div>
+              <div>
+                <dt>기본 뽑기권</dt>
+                <dd>1인당 {count(setup.baseDraws)}장</dd>
+              </div>
+              <div>
+                <dt>미션</dt>
+                <dd>
+                  {count(setup.missions.length)}개
+                  {setup.missions.length > 0 && (
+                    <span className="summary-sub">
+                      사이드 {count(side)} · 히든 {count(setup.missions.length - side)}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {inProgress > 0 && (
+              <p className="card-note">
+                아직 뽑지 않은 번호 {count(inProgress)}개는 미션을 바꿔도 받을 때의 미션과 기준 점수로 확인해요.
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <p className="open-warning">
+        열면 제{round}회차의 상품과 수량을 바꿀 수 없어요. 아무도 뽑기 전에는 열기를 취소할 수 있어요.
+      </p>
+      <div className="action-bar">
+        <p className="action-total">
+          캡슐 <strong>{count(total)}개</strong>
+        </p>
+        <button
+          type="button"
+          className="button button--accent action-next"
+          aria-describedby={reason ? 'next-reason' : undefined}
+          onClick={(e) => isFirstPress(e) && open()}
+        >
+          제{round}회차 이대로 열기
+        </button>
+        {reason && (
+          <p id="next-reason" className="action-reason" role={saveFailed ? 'alert' : undefined}>
+            {reason}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** 새 회차에 넣을 상품과 수량을 고치는 화면. 지난 회차의 구성에서 시작한다 */
+function EditPrizes({ round }: { round: number }) {
+  const navigate = useNavigate()
+  return (
+    <section className="page-with-bar">
+      <h1 className="page-title">제{round}회차 상품 고치기</h1>
+      <p className="page-note">매장에 준비한 상품과 수량에 맞게 고쳐 주세요. 적는 대로 이 기기에 저장돼요.</p>
+      <PrizeEditor nextLabel="구성 확인하기" onNext={() => void navigate(ROUTES.round.path, { replace: true })} />
+    </section>
+  )
+}
