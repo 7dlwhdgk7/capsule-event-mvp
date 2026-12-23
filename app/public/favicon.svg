@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- 앱 위쪽 막대의 볼링공 표시(.brand-mark)와 같은 색. 어두운 탭에서는 뽑기 무대처럼 아래쪽을 밝게 한다 -->
+  <style>.low { fill: #15171c } @media (prefers-color-scheme: dark) { .low { fill: #ffffff } }</style>
+  <path fill="#2952e3" d="M1 16a15 15 0 0 1 30 0z" />
+  <path class="low" d="M1 16a15 15 0 0 0 30 0z" />
+</svg>

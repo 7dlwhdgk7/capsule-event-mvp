@@ -1,0 +1,25 @@
+/* 당첨 이펙트 확인용 화면 (Task 18). 배포하는 앱에는 들어가지 않는다 */
+
+/* 캡슐이 굴러 나오는 앞부분 없이 바로 가운데에 놓는다 */
+.preview .gacha-capsule {
+  opacity: 1;
+  animation: none;
+}
+
+.preview-empty {
+  display: grid;
+  place-items: center;
+  min-height: var(--machine-height);
+  color: var(--stage-text-sub);
+}
+
+.preview-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.preview-buttons .button--accent,
+.preview-buttons .preview-wide {
+  grid-column: 1 / -1;
+}

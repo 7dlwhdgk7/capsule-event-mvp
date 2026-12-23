@@ -1,0 +1,95 @@
+/* 디자인 기준 — 시안 A "깔끔한 화면 + 어두운 뽑기 무대" [확정 2026-12-15]
+   값의 뜻과 쓰는 곳은 docs/Design_guide.md. 색을 바꿀 때는 이 파일과 가이드를 함께 고친다. */
+:root {
+  /* 밝은 화면 (홈·상세·로그인·결제·마이페이지 등) */
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-muted: #eef0f3;
+  --line: #e4e6eb;
+  --line-strong: #b9bec8;
+  --text: #15171c;
+  --text-sub: #4a4f5c;
+  --text-faint: #5a606c;
+
+  /* 강조 (주요 버튼·진행 막대) */
+  --accent: #2952e3;
+  --accent-hover: #1b3bb0;
+  --accent-soft: #e6ecff;
+  --accent-on-soft: #1b3bb0;
+  --on-accent: #ffffff;
+
+  /* 어두운 버튼 (보조 강조, 뽑기권 카드) */
+  --ink: #15171c;
+  --on-ink: #ffffff;
+  --on-ink-sub: #c9cdd6;
+
+  /* 입력 칸 (로그인 등): 테두리는 흰 바탕과 3 : 1 이상, 잘못된 칸은 빨강 — B2B 앱과 같은 값 */
+  --field-line: #868c98;
+  --danger: #c4261d;
+
+  /* 체험판 띠 */
+  --trial-bg: #fff4d6;
+  --trial-text: #5c4300;
+
+  /* 뽑기 무대 (어두운 화면) */
+  --stage-bg: #0e1220;
+  --stage-surface: #1e2540;
+  --stage-line: #39426a;
+  --stage-text: #ffffff;
+  --stage-text-sub: #aeb6cf;
+
+  /* 열린 창 뒤를 어둡게 덮는 막 */
+  --scrim: rgba(14, 18, 32, 0.55);
+
+  /* 등급 4색: 진한 색(배지·이펙트) / 연한 바탕 / 연한 바탕 위 글자 */
+  --grade1: #f5b700;
+  --grade1-soft: #fff1c2;
+  --grade1-text: #6b4e00;
+  --grade1-on: #3d2c00;
+  --grade2: #7c8bff;
+  --grade2-soft: #ecebff;
+  --grade2-text: #3d35a8;
+  --grade2-on: #15171c;
+  --grade3: #2bb673;
+  --grade3-soft: #dff5ea;
+  --grade3-text: #176b45;
+  --grade3-on: #15171c;
+  --grade4: #a0a7b4;
+  --grade4-soft: #eceef2;
+  --grade4-text: #464c59;
+  --grade4-on: #15171c;
+
+  /* 뽑기 기계의 캡슐 5색: 무작위로 쓰고, 등급 4색과 헷갈리지 않는 색만 [확정 2026-12-21 무작위 색] */
+  --capsule-1: #f4574d;
+  --capsule-2: #4cc4ff;
+  --capsule-3: #fff07a;
+  --capsule-4: #ff8fc7;
+  --capsule-5: #6fdcd6;
+
+  /* 모양 */
+  --radius-card: 16px;
+  --radius-result: 20px;
+  --radius-button: 12px;
+  --radius-tag: 6px;
+  --radius-pill: 999px;
+  --touch-min: 48px;
+  --touch-main: 52px;
+  --touch-icon: 44px;
+  --page-pad: 20px;
+  --gap: 12px;
+
+  /* 글자 */
+  --font: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --fs-jackpot: clamp(48px, 20vw, 80px);
+  --fs-count: 28px;
+  --fs-hero: 24px;
+  --fs-prize: 22px;
+  --fs-title: 20px;
+  --fs-brand: 18px;
+  --fs-section: 17px;
+  --fs-body: 16px;
+  --fs-sub: 14px;
+  --fs-small: 13px;
+  --fs-tiny: 12px;
+  --fs-tag: 11px;
+}

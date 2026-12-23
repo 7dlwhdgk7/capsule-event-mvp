@@ -1,0 +1,181 @@
+/* 캡슐 한 개와 여는 모습 (F-11 연출 3단계, Task 17).
+   흐름(전체 --open): 0 떨림 시작, 틈으로 빛이 샘 → 58% 위아래로 갈라짐 → 100% 상품 카드. 빛은 카드가 나온 뒤 0.9초 동안 사라진다.
+   --open 은 여는 시간과 같아야 한다: 한 장(gacha.css)은 GachaMachine.tsx 의 CAPSULE_OPEN_MS, 여러 장(tray.css)은 useTray.ts 의 TRAY_OPEN_MS.
+   움직이는 것은 위치·크기·투명도만. 아래 기본값은 다 열린(또는 움직임을 줄인) 모습이다 */
+.capsule-box {
+  position: relative;
+}
+
+.capsule {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.capsule-bottom {
+  fill: var(--surface);
+}
+
+.capsule-top,
+.capsule-bottom,
+.capsule-leak {
+  transform-origin: 42px 42px;
+}
+
+.capsule-seam,
+.capsule-leak,
+.capsule-shine {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.capsule-seam {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.capsule-leak {
+  stroke: var(--light);
+  stroke-width: 6;
+  opacity: 0;
+}
+
+.capsule-shine {
+  stroke: var(--surface);
+  stroke-width: 5;
+  opacity: 0.7;
+}
+
+/* 갈라지며 퍼지는 등급 색 빛 [확정 2026-12-21] */
+.capsule-light {
+  position: absolute;
+  inset: var(--light-reach, -70%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--surface) 10%, var(--light, transparent) 42%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.capsule-box[data-opening='true'] :is(.capsule-top, .capsule-bottom, .capsule-seam) {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .capsule-box[data-opening='true'] .capsule {
+    animation: capsule-shake calc(var(--open) * 0.58) linear;
+  }
+
+  .capsule-box[data-opening='true'] .capsule-seam {
+    animation: capsule-stay calc(var(--open) * 0.58);
+  }
+
+  .capsule-box[data-opening='true'] .capsule-leak {
+    animation: capsule-leak calc(var(--open) * 0.46) ease-in calc(var(--open) * 0.12);
+  }
+
+  .capsule-box[data-opening='true'] .capsule-top {
+    animation: capsule-top calc(var(--open) * 0.36) ease-out calc(var(--open) * 0.58) backwards;
+  }
+
+  .capsule-box[data-opening='true'] .capsule-bottom {
+    animation: capsule-bottom calc(var(--open) * 0.36) ease-out calc(var(--open) * 0.58) backwards;
+  }
+
+  .capsule-box[data-opening='true'] .capsule-light {
+    animation: capsule-light calc(var(--open) * 0.44 + 0.9s) ease-out calc(var(--open) * 0.56);
+  }
+}
+
+/* 점점 세게 떤다 */
+@keyframes capsule-shake {
+  8%,
+  24% {
+    transform: translateX(-1%) rotate(-2deg);
+  }
+  16%,
+  32% {
+    transform: translateX(1%) rotate(2deg);
+  }
+  40%,
+  56% {
+    transform: translateX(-2.5%) rotate(-5deg);
+  }
+  48%,
+  64% {
+    transform: translateX(2.5%) rotate(5deg);
+  }
+  72%,
+  88% {
+    transform: translateX(-4%) rotate(-8deg) scale(1.05);
+  }
+  80%,
+  96% {
+    transform: translateX(4%) rotate(8deg) scale(1.08);
+  }
+}
+
+@keyframes capsule-stay {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes capsule-leak {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes capsule-top {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-8px, -50px) rotate(-18deg);
+  }
+}
+
+@keyframes capsule-bottom {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(6px, 40px) rotate(10deg);
+  }
+}
+
+@keyframes capsule-light {
+  from {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  55% {
+    opacity: 0.9;
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}

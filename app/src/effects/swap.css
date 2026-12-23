@@ -1,0 +1,90 @@
+/* 새 회차: 지금 캡슐통이 왼쪽으로 빠지고 가득 찬 새 통이 오른쪽에서 들어온다 (F-13, Task 19) [확정 2026-12-22 약 2초].
+   시간은 GachaMachine.tsx 의 SWAP_OUT_MS(0.8초), SWAP_IN_MS(1.2초)와 같아야 한다.
+   움직이는 것은 위치·각도·투명도만. 기본값은 다 바뀐(또는 움직임을 줄인) 모습이고, 받침과 레버는 그 자리에 있다 */
+.swap-out,
+.swap-in {
+  /* 통이 화면 옆으로 다 나가는 거리. 넓은 화면에서도 가운데 480px 안에서만 움직인다 */
+  --away: calc(min(50vw, 240px) + 50%);
+  --out: 0.8s;
+  --in: 1.2s;
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 65%;
+}
+
+.swap-out {
+  opacity: 0;
+}
+
+/* 새 통에 붙은 회차 */
+.swap-round {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 2px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--stage-bg);
+  color: var(--stage-text);
+  font-size: var(--fs-section);
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swap-out {
+    opacity: 1;
+    animation: swap-out var(--out) forwards;
+  }
+
+  /* 상품 카드 뒤에서 흐려져 있던 통이 밝아지며 떠난다 */
+  .swap-out .gacha-glass {
+    animation: swap-brighten 0.25s ease-out;
+  }
+
+  .swap-in {
+    animation: swap-in var(--in) backwards;
+  }
+
+  /* 자리에 멈추면 안의 캡슐들이 한 번 들썩인다 */
+  .swap-in .gacha-ball {
+    animation: gacha-hop 0.13s ease-in-out calc(var(--in) * 0.45 + var(--hop-delay)) 2 alternate;
+  }
+}
+
+/* 살짝 뒤로 물러났다가 왼쪽으로 빠진다 */
+@keyframes swap-out {
+  22% {
+    transform: translateX(5%) rotate(2deg);
+    animation-timing-function: ease-in;
+  }
+  to {
+    transform: translateX(calc(-1 * var(--away))) rotate(-6deg);
+  }
+}
+
+/* 오른쪽에서 들어와 조금 지나쳤다가 제자리에 멈춘다 */
+@keyframes swap-in {
+  from {
+    transform: translateX(var(--away)) rotate(-6deg);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  48% {
+    transform: translateX(-5%) rotate(3deg);
+    animation-timing-function: ease-in-out;
+  }
+  64% {
+    transform: translateX(2%) rotate(-1deg);
+    animation-timing-function: ease-in-out;
+  }
+  76% {
+    transform: none;
+  }
+}
+
+@keyframes swap-brighten {
+  from {
+    opacity: 0.35;
+  }
+}

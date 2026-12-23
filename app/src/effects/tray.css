@@ -1,0 +1,128 @@
+/* 여러 장을 한 번에 뽑은 캡슐들 (Task 17). 기계가 있던 자리를 그대로 쓰고, 많으면 아래로 길어진다.
+   한 줄에 3개, 덜 찬 줄은 가운데로 */
+.tray {
+  --columns: 3;
+  --capsule: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-content: center;
+  justify-content: center;
+  /* 빛줄기(win.css)가 모든 칸 뒤, 화면 바탕 앞에 놓이게 */
+  isolation: isolate;
+  min-height: var(--machine-height);
+  /* 위로는 "캡슐 N개가 나왔어요", 아래로는 안내 한 줄·"모두 열기"·체험판 띠까지 함께 보이게.
+     화면 전체의 여유(index.css 의 scroll-padding 48px)에 더해지는 값이다 */
+  scroll-margin: 4px 0 86px;
+  padding: 0;
+  list-style: none;
+}
+
+/* 200%로 확대했을 때 */
+@media (max-width: 259px) {
+  .tray {
+    --columns: 2;
+  }
+}
+
+.tray-cell {
+  /* 하나를 여는 시간. useTray.ts 의 TRAY_OPEN_MS 와 같아야 한다 */
+  --open: 0.8s;
+  position: relative;
+  display: grid;
+  flex: 0 0 calc((100% - 8px * (var(--columns) - 1)) / var(--columns));
+  min-width: 0;
+  min-height: 84px;
+  /* 차례로 여는 캡슐이 아래에 붙은 "모두 열기" 버튼과 체험판 띠에 가리지 않게 */
+  scroll-margin: 0 0 62px;
+}
+
+.tray-cell > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.tray-capsule {
+  --light-reach: -45%;
+  align-self: center;
+  justify-self: center;
+  width: var(--capsule);
+}
+
+/* 칸은 카드로 꽉 차므로 이펙트는 카드 앞에서 */
+.tray-cell > .win {
+  --unit: var(--capsule);
+}
+
+/* 칸 전체가 누르는 곳 */
+.tray-open {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tray-open[aria-disabled='true'] {
+  cursor: default;
+}
+
+.tray-prize {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+.tray-name {
+  font-size: var(--fs-small);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tray[data-pouring='true'] .tray-capsule {
+    animation: tray-fall 0.45s var(--fall-delay) backwards;
+  }
+
+  .tray-open:not([aria-disabled='true']):active {
+    transform: scale(0.96);
+  }
+
+  .tray-prize {
+    animation: gacha-card 0.2s ease-out;
+  }
+}
+
+/* 위에서 떨어져 한 번 튄다 */
+@keyframes tray-fall {
+  from {
+    opacity: 0;
+    transform: translateY(-180px);
+    animation-timing-function: ease-in;
+  }
+  20% {
+    opacity: 1;
+  }
+  65% {
+    transform: none;
+    animation-timing-function: ease-out;
+  }
+  82% {
+    transform: translateY(-9px);
+    animation-timing-function: ease-in;
+  }
+  to {
+    transform: none;
+  }
+}
