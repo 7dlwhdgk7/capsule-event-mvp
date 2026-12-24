@@ -1,7 +1,7 @@
 import type { Mission } from '../domain/types'
 import { meaningOf } from './missionText'
 
-/** 고르지 않아도 되는 히든 미션 안내 (도전 전 규칙, 미션 고르기): 혼자 하는 것과 팀이 하는 것 */
+/** 고르지 않아도 되는 히든 미션 안내 (미션 고르기): 혼자 하는 것과 팀이 하는 것 */
 export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
   const solo = missions.filter((m) => m.kind === 'solo')
   const team = missions.filter((m) => m.kind === 'team')

@@ -5,7 +5,6 @@ import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
-import { MISSION_CATALOG } from '../data/missions'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import type { EventSetup } from '../domain/types'
 import { ASK_MS } from '../pages/Join'
@@ -82,7 +81,6 @@ describe('핸디와 뽑기권, 이용 안내', () => {
     show({ scoreRules: { ...SHEET_SCORE_RULES, womanHandicap: 0, proMan: 0, proWoman: 0 }, missions: [], baseDraws: 0 })
     expect(Object.keys(rules())).toEqual(['기본 뽑기권', '사용 기한', '새 회차'])
     expect(rules()['기본 뽑기권']).toBe('없어요')
-    expect(screen.queryByRole('button', { name: /히든 미션/ })).not.toBeInTheDocument()
   })
 
   it('이용 안내는 사장님이 적은 줄을 그대로, 빈 줄은 빼고 보여 준다. 다 비우면 칸도 없다', () => {
@@ -94,6 +92,9 @@ describe('핸디와 뽑기권, 이용 안내', () => {
     view.unmount()
     show({ notice: ' \n' })
     expect(screen.queryByRole('region', { name: '이용 안내' })).not.toBeInTheDocument()
+    // 넓은 화면의 오른쪽이 비지 않게 핸디와 뽑기권이 옮겨 간다
+    const columns = [...document.querySelectorAll('.counter-column')]
+    expect(columns.map((c) => c.querySelectorAll('.card').length)).toEqual([1, 1])
   })
 
   it('처음 채워 둔 이용 안내는 일곱 줄이고, 사용자가 뺀 규칙은 없다', () => {
@@ -111,29 +112,15 @@ describe('핸디와 뽑기권, 이용 안내', () => {
   })
 })
 
-describe('히든 미션 안내', () => {
-  const group = (name: string) => screen.getByRole('group', { name })
-
-  it('켠 히든 미션만 접어 두고, 펼치면 이름·뜻·난이도·뽑기권을 보여 준다', async () => {
-    const extra = MISSION_CATALOG.find((m) => m.id === 'hidden-7-10')!
-    const blank = { ...SETUP.missions[5], id: 'blank', name: '  ' }
-    show({ missions: [...SETUP.missions, { ...extra, id: 'extra', name: '7-10 스플릿' }, blank] })
-    // 이름을 비운 미션은 세지 않는다
-    const fold = screen.getByRole('button', { name: '히든 미션 5개' })
-    expect(fold).toHaveAttribute('aria-expanded', 'false')
-    expect(fold).toHaveAccessibleDescription('고르지 않아도 성공하면 뽑기권을 줘요')
-    await userEvent.click(fold)
-    expect(group('히든 미션 · 개인')).toHaveTextContent(
-      '고르지 않아도 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 사람에게 한 번만 줘요.',
-    )
-    expect(group('히든 미션 · 개인')).toHaveTextContent('7-10 스플릿')
-    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트중급뽑기권 2장/)
-    expect(group('히든 미션 · 팀')).toHaveTextContent('고르지 않아도 2명 이상인 팀이 함께 성공하면 줘요.')
-    // 히든(팀) 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다
-    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트중급팀에 뽑기권 2장$/)
-    expect(screen.queryByText('이름 없는 미션')).not.toBeInTheDocument()
-    expect(screen.getByText('모든 미션은 한 게임 안에서 판정해요.')).toBeInTheDocument()
-  })
+it('히든 미션은 미션 고르기에서 안내하므로 규칙에는 없다 [확정 2026-12-24]', () => {
+  const view = show()
+  expect(document.body).not.toHaveTextContent('히든')
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  // 성공한 미션의 뽑기권을 받는 조건은 규칙이라 남는다
+  expect(rules()).toHaveProperty('미션 뽑기권')
+  view.unmount()
+  show({ missions: SETUP.missions.filter((m) => m.kind !== 'personal') })
+  expect(document.body).not.toHaveTextContent('히든')
 })
 
 describe('규칙을 확인해야 도전할 수 있다', () => {

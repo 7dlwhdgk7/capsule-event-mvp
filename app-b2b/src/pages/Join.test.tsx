@@ -198,6 +198,22 @@ describe('미션 고르기', () => {
     expect(within(info).getByRole('group', { name: '히든 미션 · 팀' })).toHaveTextContent('2인 480점 이상')
   })
 
+  it('히든 미션은 주는 규칙, 난이도, 뽑기권을 함께 안내하고, 이름을 비운 미션은 뺀다', async () => {
+    const blank = { ...SETUP.missions.find((m) => m.kind === 'solo')!, id: 'blank', name: '  ' }
+    show(withSetup({ missions: [...SETUP.missions, blank] }))
+    await press('2명')
+    const group = (name: string) => screen.getByRole('group', { name })
+    expect(group('히든 미션 · 개인')).toHaveTextContent(
+      '고르지 않아도 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 사람에게 한 번만 줘요.',
+    )
+    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트중급뽑기권 2장/)
+    expect(group('히든 미션 · 팀')).toHaveTextContent('고르지 않아도 2명 이상인 팀이 함께 성공하면 줘요.')
+    // 히든(팀) 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다
+    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트중급팀에 뽑기권 2장$/)
+    expect(screen.queryByText('이름 없는 미션')).not.toBeInTheDocument()
+    expect(screen.getByText('모든 미션은 한 게임 안에서 판정해요.')).toBeInTheDocument()
+  })
+
   it('최대 개수를 넘으면 더 고르지 않고 어떻게 바꾸는지 알린다. 하나를 빼면 다시 고를 수 있다', async () => {
     show()
     await press('1명')
@@ -287,6 +303,35 @@ describe('미션 고르기', () => {
 })
 
 describe('확인 화면', () => {
+  it('고를 미션이 없어 미션 고르기를 건너뛰면 히든 미션을 여기서 안내한다. 혼자면 팀 미션은 뺀다', async () => {
+    const hidden = () => screen.queryByRole('region', { name: '고르지 않아도 되는 미션' })
+    const view = show(withSetup({ missions: SETUP.missions.filter((m) => m.kind !== 'personal') }))
+    await press('2명')
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    expect(within(hidden()!).getAllByRole('group').map((g) => within(g).getByRole('heading').textContent)).toEqual([
+      '히든 미션 · 개인',
+      '히든 미션 · 팀',
+    ])
+    await press('이전')
+    await press('1명')
+    expect(within(hidden()!).getAllByRole('group')).toHaveLength(1)
+    view.unmount()
+
+    // 미션 고르기에서 이미 본 이벤트와 미션이 없는 이벤트에는 두 번 보이거나 빈 칸이 생기지 않는다
+    localStorage.clear()
+    const picked = show()
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    expect(title()).toBe('이대로 번호를 받을까요?')
+    expect(hidden()).toBeNull()
+    picked.unmount()
+    localStorage.clear()
+    show(withSetup({ missions: [] }))
+    await press('2명')
+    expect(hidden()).toBeNull()
+    expect(screen.queryByText('모든 미션은 한 게임 안에서 판정해요.')).not.toBeInTheDocument()
+  })
+
   const rules = () => screen.getByRole('region', { name: '우리 팀 규칙' })
 
   it('팀이 채울 점수와 기본 뽑기권을 인원에 맞춰 보여 준다', async () => {

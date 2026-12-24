@@ -247,6 +247,13 @@ export default function Join() {
               hasMissions={side.length + hidden.length > 0}
               onFix={asked.length > 0 ? () => go({ at: 'kinds', fixing: true }) : null}
             />
+            {/* 고를 미션이 없어 미션 고르기를 건너뛴 이벤트에서는 히든 미션을 여기서 알린다 */}
+            {limit === 0 && hidden.length > 0 && (
+              <>
+                <HiddenCard missions={hidden} />
+                <p className="card-note">모든 미션은 한 게임 안에서 판정해요.</p>
+              </>
+            )}
           </div>
           <div className="action-bar join-bar">
             {failed && (
@@ -397,6 +404,19 @@ function Head({
   )
 }
 
+/** 고르지 않아도 되는 미션 안내. 보여 줄 미션이 없으면 칸도 없다 */
+function HiddenCard({ missions }: { missions: readonly Mission[] }) {
+  if (missions.length === 0) return null
+  return (
+    <section className="card join-hidden" aria-labelledby="join-hidden-title">
+      <h2 id="join-hidden-title" className="section-title">
+        고르지 않아도 되는 미션
+      </h2>
+      <HiddenMissions missions={missions} />
+    </section>
+  )
+}
+
 /** 볼러 한 명의 차례 */
 function PickStep({
   titleRef,
@@ -461,14 +481,7 @@ function PickStep({
           onBlocked={() => setBlocked(true)}
         />
 
-        {hidden.length > 0 && (
-          <section className="card join-hidden" aria-labelledby="join-hidden-title">
-            <h2 id="join-hidden-title" className="section-title">
-              고르지 않아도 되는 미션
-            </h2>
-            <HiddenMissions missions={hidden} />
-          </section>
-        )}
+        <HiddenCard missions={hidden} />
         <p className="card-note">모든 미션은 한 게임 안에서 판정해요.</p>
       </div>
 
