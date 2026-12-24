@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import type { PointerEvent } from 'react'
 
 /** 이만큼(px)보다 적게 움직였으면 가만히 누른 것으로 본다 */
@@ -82,19 +82,33 @@ export function Lever({ disabled, onPress }: { disabled: boolean; onPress: () =>
   )
 }
 
-/** 레버 그림. 대기 화면의 기계(WelcomeMachine)도 함께 쓴다 */
+/** 레버 그림. 기계 앞면과 같은 기울기로 그린다. 대기 화면의 기계(WelcomeMachine)도 함께 쓴다 */
 export function LeverPicture() {
+  const paint = useId()
   return (
-    <svg viewBox="-46 -46 92 92">
-      {/* 도는 방향 */}
-      <g className="lever-arrow">
-        <path d="M-34.2 -19.7a39.5 39.5 0 0 1 62.2 -8.3" />
-        <path d="M28 -37v9h-9" />
-      </g>
-      <g className="lever-spin">
-        <circle className="lever-disc" r="32" />
-        <rect className="lever-bar" x="-27" y="-9" width="54" height="18" rx="9" />
-        <circle className="lever-dot" cx="18" r="4" />
+    <svg viewBox="-50 -50 100 100">
+      <linearGradient id={paint} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#4c78ff" />
+        <stop offset="1" stopColor="#2246d6" />
+      </linearGradient>
+      <g transform="matrix(0.98 0.17 0 1 0 0)">
+        {/* 도는 방향 */}
+        <g className="lever-arrow">
+          <path d="M-35.5 -30A47 47 0 0 1 40 -31.9" />
+          <path d="M40.4 -42.9L40 -31.9L30.2 -34" />
+        </g>
+        <circle cx="5" cy="-3" r="37" fill="#1b3aae" />
+        <circle cx="-2" cy="1" r="36" fill={`url(#${paint})`} />
+        <circle cx="-2" cy="1" r="27" fill="#2c55e8" />
+        <g transform="translate(-2 1)">
+          <g className="lever-spin">
+            <g transform="rotate(-8)">
+              <rect x="-31" y="-6" width="62" height="21" rx="10" fill="#1a39b0" />
+              <rect x="-32" y="-10" width="62" height="20" rx="10" fill="#5c86ff" />
+              <rect x="-24" y="-7" width="46" height="5" rx="2.5" fill="#fff" opacity="0.45" />
+            </g>
+          </g>
+        </g>
       </g>
     </svg>
   )

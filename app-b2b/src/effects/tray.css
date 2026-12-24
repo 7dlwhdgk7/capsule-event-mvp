@@ -45,6 +45,18 @@
   isolation: isolate;
 }
 
+/* 기계 앞이 아니라 옅은 바탕에 놓이므로 그늘도 옅게 */
+.tray-capsule .capsule-shade {
+  opacity: 0.45;
+}
+
+/* 옅은 바탕에서 노란 캡슐도 보이게 테두리를 두른다 */
+.tray-capsule .capsule-rim {
+  stroke: var(--draw-ink);
+  stroke-opacity: 0.7;
+  stroke-width: 6;
+}
+
 /* 칸 전체가 누르는 곳 */
 .tray-open {
   position: relative;
@@ -62,6 +74,11 @@
   cursor: default;
 }
 
+/* 상품이 나오면 열린 캡슐은 물러난다. 뚜껑이 칸 밖으로 나와 다른 상품을 가리지 않게 */
+.tray-cell:has(> .tray-prize) .capsule {
+  opacity: 0;
+}
+
 .tray-prize {
   position: relative;
   /* 다른 칸의 별, 폭죽, 빛줄기가 상품 이름을 가리지 않게 */
@@ -71,6 +88,7 @@
   align-content: center;
   gap: 6px;
   padding: 8px 6px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-button);
   background: var(--surface);
   color: var(--text);
@@ -115,6 +133,10 @@
 
   .tray-prize {
     animation: gacha-card 0.2s ease-out;
+  }
+
+  .tray-cell:has(> .tray-prize) .capsule {
+    transition: opacity 0.2s;
   }
 }
 

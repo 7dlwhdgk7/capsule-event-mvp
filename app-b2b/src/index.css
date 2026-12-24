@@ -32,11 +32,6 @@ body {
   overflow: hidden;
 }
 
-/* 뽑기 무대에서는 스크롤 막대 자리까지 어둡게 */
-:root:has(.app-frame--stage) {
-  background: var(--stage-bg);
-}
-
 *,
 *::before,
 *::after {
@@ -96,11 +91,8 @@ nav a {
   outline: none;
 }
 
-/* 뽑기 무대: 어두운 화면 (캡슐 뽑기) */
+/* 뽑기 화면. 색은 다른 화면과 같다 [확정 2026-12-24] */
 .app-frame--stage {
-  --focus: var(--stage-text);
-  background: var(--stage-bg);
-  color: var(--stage-text);
   /* 도는 빛줄기의 투명한 귀퉁이가 화면 아래로 나가, PC에서 스크롤 막대가 잠깐 나타나지 않게 */
   overflow: clip;
 }
@@ -125,10 +117,6 @@ nav a {
   color: var(--text-sub);
 }
 
-.app-frame--stage .page-note {
-  color: var(--stage-text-sub);
-}
-
 /* ── 위쪽 막대 ────────────────────────────────────── */
 .site-header {
   display: flex;
@@ -150,11 +138,6 @@ nav a {
     flex: 0 1 auto;
     flex-wrap: wrap;
   }
-}
-
-.app-frame--stage .site-header {
-  background: var(--stage-bg);
-  border-color: var(--stage-line);
 }
 
 /* 직원·사장님 화면: 진한 막대로 볼러 화면과 구분 */
@@ -186,10 +169,6 @@ nav a {
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(var(--accent) 50%, var(--ink) 50%);
-}
-
-.app-frame--stage .brand-mark {
-  background: linear-gradient(var(--accent) 50%, var(--stage-text) 50%);
 }
 
 .work-nav {
@@ -234,10 +213,6 @@ nav a {
   -webkit-touch-callout: none;
 }
 
-.app-frame--stage .hold-button {
-  border-color: var(--stage-line);
-}
-
 .hold-button::before {
   content: '';
   position: absolute;
@@ -246,10 +221,6 @@ nav a {
   background: var(--accent-soft);
   transform: scaleX(0);
   transform-origin: left;
-}
-
-.app-frame--stage .hold-button::before {
-  background: var(--stage-line);
 }
 
 .hold-button--on::before {
@@ -1532,22 +1503,7 @@ a.button {
 }
 
 .welcome-machine .gacha-machine {
-  --machine-height: min(100cqh, 100cqw * 256 / 150, 640px);
-}
-
-/* 밝은 화면의 기계 색 */
-.welcome-machine .gacha-body {
-  --bg: var(--surface);
-  --line-input: var(--text-faint);
-  --ink: var(--text);
-}
-
-.welcome-machine .gacha-base {
-  fill: var(--accent);
-}
-
-.welcome-machine .gacha-outlet {
-  fill: var(--text);
+  --machine-height: min(100cqh, 100cqw * 492 / 400, 640px);
 }
 
 .welcome-prizes {
@@ -1837,37 +1793,6 @@ a.button {
   padding-block: 10px;
   line-height: 1.6;
   resize: vertical;
-}
-
-.jar-glass {
-  fill: var(--bg);
-  stroke: var(--line-input);
-  stroke-width: 2;
-}
-
-.jar-lid {
-  fill: var(--ink);
-}
-
-.jar-capsule {
-  fill: var(--surface);
-  stroke: var(--line-input);
-}
-
-.jar-cap--1 {
-  fill: var(--grade1);
-}
-
-.jar-cap--2 {
-  fill: var(--grade2);
-}
-
-.jar-cap--3 {
-  fill: var(--grade3);
-}
-
-.jar-cap--4 {
-  fill: var(--grade4);
 }
 
 /* 아주 좁거나 크게 확대하면 화면이 아니라 이 카드 안에서만 옆으로 움직인다 */
@@ -2519,11 +2444,6 @@ a.button {
   padding-top: 8px;
 }
 
-/* 접힌 칸 안에서 '히든 미션 · 개인'과 '팀'이 붙어 보이지 않게 */
-.fold-body > .counter-mission-group + :is(.counter-mission-group, .card-note) {
-  margin-top: 16px;
-}
-
 /* 달성 점수: 가장 먼저 누르는 큰 선택 두 개 */
 .score-choices {
   display: grid;
@@ -2706,24 +2626,9 @@ a.button {
   }
 }
 
-/* ── 캡슐 뽑기 (Task 10): 어두운 무대. 기계와 이펙트는 Task 14~16 ── */
-.app-frame--stage .card {
-  color: var(--text);
-}
-
-.app-frame--stage .button--line {
-  border-color: var(--stage-line);
-  color: var(--stage-text);
-}
-
-.app-frame--stage .button[aria-disabled='true'] {
-  background: var(--stage-surface);
-  color: var(--stage-text-sub);
-  cursor: default;
-}
-
+/* ── 캡슐 뽑기 (Task 10). 기계와 이펙트는 src/effects ── */
 .draw-note {
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
 }
 
 .draw-page :is(p, li, h1, h2) {
@@ -2742,18 +2647,18 @@ a.button {
 }
 
 .draw-left {
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
   white-space: nowrap;
 }
 
 .draw-left strong {
-  color: var(--stage-text);
+  color: var(--text);
   font-size: var(--fs-count);
   font-weight: 900;
   font-variant-numeric: tabular-nums;
 }
 
-/* 가운데에 캡슐 기계만 크게 [확정 2026-12-22]. 기계의 높이와 모양은 effects/gacha.css */
+/* 가운데에 캡슐 기계만 크게 [확정 2026-12-22]. 기계의 높이는 effects/gacha.css */
 .draw-machine {
   display: grid;
   gap: 8px;
@@ -2775,10 +2680,66 @@ a.button {
 /* 글이 바뀌거나 비어도 아래가 움직이지 않게 한 줄을 지킨다 */
 .draw-hint {
   min-height: 21px;
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
   font-size: var(--fs-sub);
   text-align: center;
   text-wrap: balance;
+}
+
+/* 기계 위의 안내. 뽑는 동안에는 “두근두근 / 캡슐을 뽑고 있어요” 두 줄 [확정 2026-12-24]. 어느 때든 두 줄 자리를 지켜 기계가 움직이지 않게 */
+.draw-hint--machine {
+  display: grid;
+  align-content: center;
+  min-height: 60px;
+  font-size: var(--fs-body);
+  line-height: 1.4;
+}
+
+.draw-thump {
+  color: var(--draw-ink);
+  font-size: var(--fs-count);
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+.draw-thump + span {
+  color: var(--draw-ink);
+  font-weight: 700;
+}
+
+/* 짧은 휴대폰은 글자 자리를 줄여 기계를 조금이라도 크게 */
+@media (max-height: 680px) {
+  .draw-hint--machine {
+    min-height: 49px;
+  }
+
+  .draw-thump {
+    font-size: var(--fs-title);
+  }
+}
+
+/* 세워 둔 태블릿처럼 크고 높은 화면은 멀리서도 보이게 크게 */
+@media (min-width: 768px) and (min-height: 900px) {
+  .draw-hint--machine {
+    min-height: 86px;
+    font-size: var(--fs-title);
+  }
+
+  .draw-thump {
+    font-size: var(--fs-welcome);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draw-thump {
+    animation: draw-thump 0.5s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes draw-thump {
+  to {
+    transform: scale(1.08);
+  }
 }
 
 /* 접어 둔 두 칸: 남은 캡슐, 뽑은 상품 [확정 2026-12-22] */
@@ -2792,23 +2753,19 @@ a.button {
 
 .draw-folds .fold {
   padding: 0 16px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--stage-surface);
+  background: var(--surface);
   scroll-margin-block: 12px 160px;
 }
 
 .draw-folds .fold-button {
-  color: var(--stage-text);
   /* 키보드로 옮겨 다닐 때 아래 버튼 막대에 가려지지 않게 */
   scroll-margin-block: 24px 160px;
 }
 
 .draw-folds .fold-title {
   font-variant-numeric: tabular-nums;
-}
-
-.draw-folds .fold-mark {
-  color: var(--stage-text-sub);
 }
 
 .draw-folds .fold-body {
@@ -2821,7 +2778,7 @@ a.button {
 
 .draw-folds thead th {
   padding-top: 0;
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
 }
 
 /* 칸이 이미 카드이므로 목록의 줄은 선으로만 나눈다 */
@@ -2831,7 +2788,8 @@ a.button {
 
 .draw-folds .draw-list li {
   padding: 8px 0;
-  border-top: 1px solid var(--stage-line);
+  border: 0;
+  border-top: 1px solid var(--line);
   border-radius: 0;
   background: none;
 }
@@ -2844,15 +2802,15 @@ a.button {
   padding-bottom: 24px;
 }
 
-/* 방금 나온 상품: 흰 카드 */
+/* 방금 나온 상품 */
 .draw-prize {
   display: grid;
   align-content: center;
   gap: 12px;
   padding: 20px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-result);
   background: var(--surface);
-  color: var(--text);
   text-align: center;
 }
 
@@ -2900,8 +2858,9 @@ a.button {
   gap: 4px var(--gap);
   min-height: var(--touch-min);
   padding: 8px 16px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-button);
-  background: var(--stage-surface);
+  background: var(--surface);
 }
 
 .draw-list .draw-list-big {
@@ -2909,12 +2868,13 @@ a.button {
   align-items: stretch;
   min-height: 148px;
   padding: 0;
+  border: 0;
   background: none;
 }
 
 .draw-order {
   min-width: 3.5em;
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
   font-size: var(--fs-sub);
   font-variant-numeric: tabular-nums;
 }
@@ -2924,13 +2884,9 @@ a.button {
 }
 
 .draw-given {
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
   font-size: var(--fs-sub);
   white-space: nowrap;
-}
-
-.draw-prize-head .draw-given {
-  color: var(--text-sub);
 }
 
 .draw-list li:has(> .draw-given) {
@@ -2941,7 +2897,6 @@ a.button {
 .draw-bar {
   grid-template: none;
   gap: 8px;
-  border-image-source: linear-gradient(var(--stage-line) 1px, var(--stage-bg) 1px);
 }
 
 .draw-bar .button--accent {
@@ -2950,7 +2905,7 @@ a.button {
 }
 
 .draw-reason {
-  color: var(--stage-text-sub);
+  color: var(--text-sub);
   font-size: var(--fs-sub);
 }
 

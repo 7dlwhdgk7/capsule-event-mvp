@@ -1,7 +1,7 @@
-/* 디자인 기준 — 시안 A "깔끔한 화면 + 어두운 뽑기 무대" [확정 2026-12-15]
+/* 디자인 기준 — 시안 A "깔끔한 화면" [확정 2026-12-15]. 볼링장용은 뽑기 화면도 밝다 [확정 2026-12-24]
    값의 뜻과 쓰는 곳은 docs/Design_guide.md. 색을 바꿀 때는 이 파일과 가이드를 함께 고친다. */
 :root {
-  /* 밝은 화면 (홈·상세·로그인·결제·마이페이지 등) */
+  /* 화면 색. 뽑기 화면도 같다 */
   --bg: #f5f6f8;
   --surface: #ffffff;
   --surface-muted: #eef0f3;
@@ -30,13 +30,15 @@
   --trial-bg: #fff4d6;
   --trial-text: #5c4300;
 
-  /* 뽑기 무대 (어두운 화면) */
-  --stage-bg: #0e1220;
-  --stage-surface: #1e2540;
-  --stage-line: #39426a;
-  --stage-text: #ffffff;
-  --stage-text-sub: #aeb6cf;
-  --stage-glow: rgba(255, 214, 90, 0.55);
+  /* 뽑기: 1등의 “대박!”이 뜨는 1초 동안만 어두워지는 색 / 캡슐 기계와 어울리는 진한 남색 글자 / 밝은 바탕에서도 보이는 색종이 */
+  --cheer-bg: #0e1220;
+  --draw-ink: #1b2c6b;
+  --paper-blue: #6d9bff;
+  --paper-gold: #ffd65a;
+  --paper-violet: #b3adff;
+  --paper-green: #86ddb1;
+  --paper-gray: #c3c9d4;
+  --paper-gray-dark: #7d8696;
 
   /* 열린 창 뒤를 어둡게 덮는 막 */
   --scrim: rgba(14, 18, 32, 0.55);
@@ -59,12 +61,22 @@
   --grade4-text: #464c59;
   --grade4-on: #15171c;
 
-  /* 뽑기 기계의 캡슐 5색: 등급 4색과 헷갈리지 않게 고른 색. 등급과 상관없이 무작위로 쓴다 */
+  /* 뽑기 기계의 캡슐 5색: 등급 4색과 헷갈리지 않게 고른 색. 등급과 상관없이 무작위로 쓴다. dark: 아래쪽 그늘 / soft: 비치는 뚜껑 */
   --capsule-1: #f4574d;
+  --capsule-1-dark: #c62c24;
+  --capsule-1-soft: #ffd6d2;
   --capsule-2: #4cc4ff;
+  --capsule-2-dark: #1479c4;
+  --capsule-2-soft: #cfefff;
   --capsule-3: #fff07a;
+  --capsule-3-dark: #ddbe1c;
+  --capsule-3-soft: #fffad0;
   --capsule-4: #ff8fc7;
+  --capsule-4-dark: #d23f87;
+  --capsule-4-soft: #ffe0ef;
   --capsule-5: #6fdcd6;
+  --capsule-5-dark: #1c938c;
+  --capsule-5-soft: #d5f9f6;
 
   /* 모양 */
   --radius-card: 16px;

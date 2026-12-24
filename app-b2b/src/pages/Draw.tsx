@@ -70,6 +70,7 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // 캡슐이 멈출 때까지 약 2초 / 상품은 기계 앞에 겹쳐서 / 멈춘 캡슐은 눌러서 열기 / 여는 데 약 2초 /
 // 한꺼번에 뽑으면 캡슐이 쏟아지고 하나씩 또는 '모두 열기'로 열기 / 연출을 건너뛰는 '빠르게 열기'는 두지 않기 /
 // 1등은 “대박!”이 먼저 나온 뒤 상품과 폭죽(약 4초) / 2~4등은 등급이 높을수록 화려하게 / '모두 열기'는 1등에서 멈춰 축하하고 이어서.
+// [확정 2026-12-24]: 비스듬히 본 기계 / 다른 화면과 같은 밝은 바탕, 1등의 “대박!” 1초만 어둡게 / 캡슐이 나오는 2초 동안 “두근두근 / 캡슐을 뽑고 있어요”.
 // 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
 // 저장하지 못한 결과는 보이지 않는다.
 export default function Draw() {
@@ -203,7 +204,16 @@ function Drawing({
   } as const
   const hint = () => {
     if (canOpen) return '캡슐이나 버튼을 눌러 열어 보세요.'
-    if (busy) return run.phase === 'running' ? '캡슐이 나오고 있어요.' : '캡슐을 열고 있어요.'
+    if (run?.phase === 'running') {
+      // 동작 줄이기에서는 캡슐이 곧바로 놓인다. 큰 글자가 잠깐 나왔다 사라져 번쩍이지 않게 한 줄로
+      if (run.still) return '캡슐을 뽑고 있어요.'
+      return (
+        <>
+          <strong className="draw-thump">두근두근</strong> <span>캡슐을 뽑고 있어요</span>
+        </>
+      )
+    }
+    if (busy) return '캡슐을 열고 있어요.'
     if (over) return '곧 뽑은 상품을 모아서 보여 드려요.'
     // 뽑을 수 없는 까닭은 버튼 위에 나온다
     return saveFailed ? '' : `레버를 누르면 캡슐이 나와요.${draws.length === 0 ? ' 모든 캡슐에 상품이 있어요.' : ''}`
@@ -228,6 +238,7 @@ function Drawing({
       <Head no={entry.no} left={left} />
 
       <div ref={machineRef} className="draw-machine">
+        <p className="draw-hint draw-hint--machine">{hint()}</p>
         <GachaMachine
           left={leftInBox}
           total={total}
@@ -250,7 +261,6 @@ function Drawing({
             )}
           </div>
         </GachaMachine>
-        <p className="draw-hint">{hint()}</p>
       </div>
 
       <div className="draw-folds">

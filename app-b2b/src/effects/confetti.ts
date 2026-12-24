@@ -8,7 +8,7 @@ import type { Grade } from '../domain/types'
 export const JACKPOT_GRADE: Grade = 1
 /** 어두운 화면에 “대박!”이 떠 있는 시간. 그 뒤 상품 카드가 나온다 [확정 2026-12-22 약 1초]. win.css 의 --cheer 와 같아야 한다 */
 export const CHEER_MS = 1000
-/** “대박!”부터 마지막 폭죽이 끝날 때까지. 캡슐이 갈라진 때부터 재면 약 4초다 [확정 2026-12-22] */
+/** “대박!”부터 마지막 폭죽이 끝날 때까지. 캡슐이 열린 때부터 재면 약 4초다 [확정 2026-12-22] */
 export const JACKPOT_MS = CHEER_MS + 2200
 
 export type Piece = {
@@ -103,7 +103,7 @@ function pop(
   })
 }
 
-/** 캡슐이 갈라진 때부터 재는, 캡슐 둘레의 이펙트. 1등은 화면 가득(JACKPOT_PIECES) 터진다 */
+/** 캡슐이 열린 때부터 재는, 캡슐 둘레의 이펙트. 1등은 화면 가득(JACKPOT_PIECES) 터진다 */
 export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
   4: ring('twinkle', 6, {
     near: 0.62,
@@ -111,7 +111,7 @@ export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
     size: 0.2,
     start: 150,
     last: 380,
-    colors: ['var(--grade4-soft)', 'var(--grade4)'],
+    colors: ['var(--paper-gray)', 'var(--paper-gray-dark)'],
   }),
   3: [
     ...ring('twinkle', 8, {
@@ -120,7 +120,7 @@ export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
       size: 0.22,
       start: 150,
       last: 500,
-      colors: ['var(--grade3-soft)', 'var(--grade3)'],
+      colors: ['var(--paper-green)', 'var(--grade3)'],
     }),
     ...ring('star', 8, {
       near: 1,
@@ -128,7 +128,7 @@ export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
       size: 0.19,
       start: 200,
       last: 330,
-      colors: ['var(--grade3)', 'var(--grade3-soft)'],
+      colors: ['var(--grade3)', 'var(--paper-green)'],
     }),
   ],
   2: [
@@ -138,7 +138,8 @@ export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
       size: 0.22,
       start: 150,
       last: 700,
-      colors: ['var(--grade2-soft)', 'var(--surface)'],
+      // 파란 기계 앞에서도 보이게 진한 보라를 섞는다
+      colors: ['var(--paper-violet)', 'var(--grade2-text)'],
     }),
     ...pop(22, {
       from: [0, 0],
@@ -147,7 +148,7 @@ export const WIN_PIECES: Record<Grade, readonly Piece[]> = {
       drop: 0.9,
       size: 0.1,
       start: 700,
-      colors: ['var(--grade2)', 'var(--grade2-soft)', 'var(--surface)'],
+      colors: ['var(--grade2)', 'var(--paper-violet)', 'var(--grade2-text)'],
     }),
   ],
   1: [],
@@ -171,8 +172,9 @@ function toEdge(piece: Piece): Piece {
   return { ...piece, to: [x * out, y * out] }
 }
 
+/** 어두워진 1초에 터지는 조각은 흰색과 금색, 다시 밝아진 뒤의 조각은 밝은 바탕에서도 보이는 색으로 */
 const GOLD = ['var(--grade1)', 'var(--grade1-soft)', 'var(--surface)']
-const FESTIVE = [...GOLD, 'var(--grade1)', 'var(--capsule-1)', 'var(--capsule-2)', 'var(--capsule-4)', 'var(--capsule-5)']
+const FESTIVE = ['var(--grade1)', 'var(--paper-gold)', 'var(--paper-blue)', 'var(--grade1)', 'var(--capsule-1)', 'var(--capsule-2)', 'var(--capsule-4)', 'var(--capsule-5)']
 
 /** 1등의 큰 폭죽 세 번: 가운데에서 “대박!”과 함께 → 상품 카드와 함께 양쪽 아래에서 → 다시 가운데에서 */
 export const JACKPOT_PIECES: readonly Piece[] = [

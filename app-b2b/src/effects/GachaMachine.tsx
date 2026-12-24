@@ -1,14 +1,12 @@
-import { memo } from 'react'
-import type { CSSProperties, MouseEvent, ReactNode } from 'react'
-import { ICONS_WHEN_FULL, MAX_ICONS, RADIUS, slot } from '../components/capsuleSlots'
+import type { MouseEvent, ReactNode } from 'react'
 import type { Grade } from '../domain/types'
 import { Capsule } from './Capsule'
-import { CAPSULE_COLORS } from './capsuleColors'
 import { Lever } from './Lever'
+import { MachineBody } from './MachineBody'
 import { WinEffect } from './WinEffect'
 import './gacha.css'
 
-// 볼러 앱(app/src/effects)의 기계를 복사해 왔다 (Task 14). 볼러 앱은 고치지 않는다.
+// 볼러 앱(app/src/effects)의 기계를 복사해 온 것에서 시작했고(Task 14), 그림은 2026-12-24에 바꿨다. 볼러 앱은 고치지 않는다.
 
 /** 레버를 누른 때부터 캡슐이 가운데에 멈출 때까지 [확정 2026-12-22 약 2초]. gacha.css 의 시간들과 함께 바꾼다 */
 export const CAPSULE_STOP_MS = 2000
@@ -28,7 +26,7 @@ export type GachaRun = {
 export type GachaPhase = 'ready' | 'running' | 'waiting' | 'opening' | 'shown'
 
 /**
- * 캡슐 기계 (B-07 연출). 캡슐통 아래에 레버와 배출구를 붙인 것.
+ * 캡슐 기계 (B-07 연출). 기계 그림(MachineBody) 위에 누르는 레버와 나온 캡슐을 겹친 것.
  * 연출만 맡는다: 무엇이 나올지는 누른 순간 이미 정해져 저장돼 있다.
  */
 export function GachaMachine({
@@ -71,17 +69,7 @@ export function GachaMachine({
   return (
     <div className={`gacha gacha--${phase}`}>
       <div className="gacha-machine" aria-hidden="true">
-        <MachineBody left={left} total={total}>
-          {run !== null && color !== null && !run.still && (
-            // 안쪽 svg 는 테두리 밖을 잘라 보여 준다: 캡슐이 배출구 위에서 떨어져 들어오는 모습
-            <svg x="100" y="186" width="36" height="52" viewBox="0 0 36 52">
-              <g key={run.id} className="gacha-drop">
-                <circle cx="18" cy="37" r="13" fill="var(--surface)" />
-                <path d="M5 37a13 13 0 0 1 26 0z" fill={`var(--capsule-${color})`} />
-              </g>
-            </svg>
-          )}
-        </MachineBody>
+        <MachineBody left={left} total={total} drop={run !== null && color !== null && !run.still ? { id: run.id, color } : null} />
         <Lever disabled={disabled} onPress={onPress} />
         {run !== null && color !== null && (
           <div key={run.id} className="gacha-capsule" {...press}>
@@ -101,51 +89,4 @@ export function GachaMachine({
       {children}
     </div>
   )
-}
-
-/** 레버를 뺀 기계 그림: 캡슐통, 받침, 배출구. 대기 화면의 기계(WelcomeMachine)도 함께 쓴다 */
-export function MachineBody({ left, total, children }: { left: number; total: number; children?: ReactNode }) {
-  // 1개라도 남았으면 보이게 올림
-  const icons = total > 0 ? Math.min(MAX_ICONS, Math.ceil((left * ICONS_WHEN_FULL) / total)) : 0
-  return (
-    <svg className="gacha-body" viewBox="0 0 150 256">
-      <g className="gacha-glass">
-        <rect className="jar-glass" x="6" y="20" width="138" height="146" rx="22" />
-        <Balls count={icons} />
-      </g>
-      <rect className="jar-lid" x="22" y="6" width="106" height="16" rx="6" />
-      <rect className="gacha-base" x="6" y="170" width="138" height="84" rx="14" />
-      <rect className="gacha-outlet" x="100" y="186" width="36" height="52" rx="9" />
-      {children}
-    </svg>
-  )
-}
-
-/** 통 안의 캡슐들 */
-const Balls = memo(function Balls({ count }: { count: number }) {
-  return Array.from({ length: count }, (_, i) => {
-    const { x, y } = slot(i)
-    const angle = i * 137.5
-    const reach = 2.6 + (i % 3) * 1.1
-    const hop = {
-      '--hop-x': `${(Math.cos(angle) * reach).toFixed(1)}px`,
-      '--hop-y': `${(-Math.abs(Math.sin(angle)) * reach).toFixed(1)}px`,
-      '--hop-delay': `${(i % 5) * 40}ms`,
-    } as CSSProperties
-    return (
-      <g key={i} transform={`translate(${x} ${y})`}>
-        <g className="gacha-ball" style={hop}>
-          <g transform={`rotate(${(i * 137) % 360})`}>
-            <circle className="jar-capsule" r={RADIUS - 0.5} />
-            <path d="M-8.5 0a8.5 8.5 0 0 1 17 0z" fill={`var(--capsule-${ballColor(i)})`} />
-          </g>
-        </g>
-      </g>
-    )
-  })
-})
-
-/** 이웃한 캡슐끼리 같은 색이 뭉치지 않게 고르게 섞은 색 (1부터) */
-function ballColor(i: number): number {
-  return ((i * 3 + Math.floor(i / 4)) % CAPSULE_COLORS) + 1
 }

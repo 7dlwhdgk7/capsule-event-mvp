@@ -1,16 +1,16 @@
-/* 캡슐 기계 (B-07 연출, Task 14. 여는 모습은 capsule.css, Task 15). 볼러 앱의 기계에서 복사해 왔다.
+/* 캡슐 기계 (B-07 연출, Task 14. 여는 모습은 capsule.css, Task 15). 그림은 MachineBody.tsx, 자리(%)는 그 그림(400×492) 안의 자리다.
    흐름: 0초 흔들림·레버 → 0.65초 배출구로 떨어짐 → 1.2초 기계 앞으로 굴러 나옴 → 2초 가운데에 멈춤.
-   끝나는 때(2초)는 GachaMachine.tsx 의 CAPSULE_STOP_MS 와 같아야 한다. 움직이는 것은 위치·크기·투명도만 */
+   끝나는 때(2초)는 GachaMachine.tsx 의 CAPSULE_STOP_MS 와 같아야 한다. 움직이는 것은 위치·크기·각도·투명도만 */
 
 /* 기계 높이: 처음 화면에서 접어 둔 두 칸과 아래 버튼까지 보이는 만큼.
    --machine-rest = 기계를 뺀 나머지 높이. svh: 주소창이 접히고 펴져도 값이 그대로라 화면이 움직이지 않는다 */
 .draw-machine {
-  --machine-rest: 454px;
+  --machine-rest: 492px;
   --screen: 100vh;
   /* 좁고 긴 화면(태블릿을 나눠 쓸 때)에서는 너비를 넘지 않는 만큼만 */
   --machine-height: min(
     clamp(150px, calc(var(--screen) - var(--machine-rest)), 720px),
-    calc((100vw - 2 * var(--page-pad)) * 256 / 150)
+    calc((100vw - 2 * var(--page-pad)) * 492 / 400)
   );
 }
 
@@ -23,14 +23,28 @@
 /* 짧은 휴대폰은 버튼 두 개가 나란하다 */
 @media (max-height: 680px) {
   .draw-machine {
-    --machine-rest: 396px;
+    --machine-rest: 424px;
   }
 }
 
 /* 넓으면 접어 둔 두 칸과 버튼 두 개가 나란하다 */
 @media (min-width: 768px) {
   .draw-machine {
-    --machine-rest: 344px;
+    --machine-rest: 380px;
+  }
+}
+
+/* 넓고 낮은 화면은 기계 위의 글자 자리도 작다 */
+@media (min-width: 768px) and (max-height: 680px) {
+  .draw-machine {
+    --machine-rest: 368px;
+  }
+}
+
+/* 크고 높으면 기계 위의 글자가 크다 (index.css 의 .draw-hint--machine) */
+@media (min-width: 768px) and (min-height: 900px) {
+  .draw-machine {
+    --machine-rest: 406px;
   }
 }
 
@@ -45,38 +59,26 @@
 .gacha-machine {
   position: relative;
   height: var(--machine-height);
-  aspect-ratio: 150 / 256;
+  aspect-ratio: 400 / 492;
 }
 
 .gacha-body {
-  /* 카운터 첫 화면의 캡슐통을 무대 색으로 */
-  --bg: var(--stage-surface);
-  --line-input: var(--stage-line);
-  --ink: var(--stage-line);
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.gacha-base {
-  fill: var(--stage-line);
-}
-
-.gacha-outlet {
-  fill: var(--stage-bg);
-}
-
-/* 멈춘 캡슐과 상품 카드 뒤의 캡슐통은 흐리게 */
+/* 멈춘 캡슐과 상품 카드 뒤의 캡슐들은 흐리게 */
 :is(.gacha--waiting, .gacha--opening, .gacha--shown) .gacha-glass {
-  opacity: 0.35;
+  opacity: 0.3;
 }
 
 /* ── 레버 ── 기계가 작아져도 누르기 쉽게, 보이는 레버 둘레까지 손가락을 받는다 */
 .gacha-lever {
   position: absolute;
-  top: 64.84%;
-  left: 2.67%;
-  width: 61.33%;
+  top: 59.35%;
+  left: 14.98%;
+  width: 25%;
   aspect-ratio: 1;
   border-radius: 50%;
   cursor: pointer;
@@ -90,7 +92,7 @@
 
 .gacha-lever::before {
   position: absolute;
-  inset: -8px;
+  inset: -12px;
   border-radius: 50%;
   content: '';
 }
@@ -113,25 +115,10 @@
   overflow: visible;
 }
 
-.lever-disc {
-  fill: var(--surface);
-  stroke: var(--line-input);
-  stroke-width: 2;
-}
-
-.lever-bar {
-  fill: var(--ink);
-}
-
-/* 손잡이 한쪽 끝의 점: 도는 것이 보이게 */
-.lever-dot {
-  fill: var(--surface);
-}
-
 .lever-arrow {
   fill: none;
-  stroke: var(--stage-text);
-  stroke-width: 3;
+  stroke: var(--draw-ink);
+  stroke-width: 4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -145,9 +132,9 @@
   position: absolute;
   /* 빛줄기(win.css)가 캡슐 뒤, 기계 앞에 놓이게 */
   isolation: isolate;
-  top: 19.92%;
-  left: 22%;
-  width: 56%;
+  top: 28%;
+  left: 32.5%;
+  width: 35%;
   pointer-events: none;
 }
 
@@ -157,7 +144,7 @@
   animation: none;
 }
 
-/* 멈춘 캡슐과 그 아래 안내는 눌러서 연다. 화면이 작아 캡슐이 작아져도 누르기 쉽게 둘레까지 받는다 */
+/* 멈춘 캡슐과 그 위의 안내는 눌러서 연다. 화면이 작아 캡슐이 작아져도 누르기 쉽게 둘레까지 받는다 */
 .gacha--waiting .gacha-capsule,
 .gacha-tap {
   cursor: pointer;
@@ -175,32 +162,43 @@
   content: '';
 }
 
-/* 캡슐과 레버 사이의 안내. 뒤의 캡슐들과 섞이지 않게 바탕을 깐다 */
+/* 캡슐 바로 위의 안내. 아래에 두면 낮은 화면에서 레버를 덮는다. 기계와 섞이지 않게 바탕을 깐다 */
 .gacha-tap {
   position: absolute;
-  top: 54%;
+  top: 28%;
   left: 50%;
-  translate: -50%;
-  padding: 0 10px;
+  margin: 0;
+  translate: -50% calc(-100% - 4px);
+  padding: 2px 12px;
   border-radius: var(--radius-pill);
-  background: var(--stage-bg);
-  color: var(--stage-text);
+  background: var(--draw-ink);
+  color: var(--surface);
   font-size: var(--fs-sub);
   font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
 }
 
-/* ── 상품 카드 ── 통 앞에 겹치고, 레버는 가리지 않는다 [확정 2026-12-22]: 64% = 레버가 시작하는 높이.
+/* ── 상품 카드 ── 통 앞에 겹치고, 레버는 가리지 않는다 [확정 2026-12-22]: 59% = 레버가 시작하는 높이.
    작은 화면에서 이름이 길어 이보다 커지면 레버 쪽이 아니라 위로 늘어난다 */
 .gacha-result {
   position: absolute;
-  bottom: 36%;
+  bottom: 41%;
   display: grid;
   align-items: center;
   width: min(100%, 440px);
-  min-height: 64%;
+  min-height: 59%;
   pointer-events: none;
+}
+
+/* 밝은 바탕과 기계에서 떠 보이게 */
+.gacha-result .draw-prize {
+  box-shadow: 0 4px 24px rgb(27 44 107 / 0.24);
+}
+
+/* 상품 카드가 나오면 젖혀진 뚜껑은 물러난다. 큰 화면에서 카드 위로 삐져나오지 않게 */
+.gacha--shown .capsule-lid {
+  opacity: 0;
 }
 
 /* 200% 확대처럼 좁은 화면에서는 배지 줄이 두 줄이 되어 카드가 남은 뽑기 장수를 가리지 않게 옆 여백을 줄인다 */
@@ -219,8 +217,11 @@
   .gacha-result .draw-prize-name--long {
     font-size: var(--fs-section);
   }
+}
 
-  /* 그래도 이름이 길어 카드가 자리보다 커지면, 위의 남은 뽑기 장수를 덮지 않고 기계를 그만큼 아래로 민다 */
+/* 휴대폰의 낮은 화면 */
+@media (max-height: 740px) {
+  /* 이름이 길어 카드가 자리보다 커지면, 위의 안내와 남은 뽑기 장수를 덮지 않고 기계를 그만큼 아래로 민다 */
   .gacha-machine,
   .gacha-result {
     grid-area: 1 / 1;
@@ -230,8 +231,8 @@
   .gacha-result {
     position: relative;
     bottom: auto;
-    min-height: calc(var(--machine-height) * 0.64);
-    margin-bottom: calc(var(--machine-height) * 0.36);
+    min-height: calc(var(--machine-height) * 0.59);
+    margin-bottom: calc(var(--machine-height) * 0.41);
   }
 }
 
@@ -280,6 +281,10 @@
     animation: gacha-nudge 1.4s 0.4s ease-in-out 3;
   }
 
+  .gacha--shown .capsule-lid {
+    transition: opacity 0.2s;
+  }
+
   .gacha-tap,
   .gacha-result .draw-prize {
     animation: gacha-card 0.25s ease-out;
@@ -300,14 +305,14 @@
 
 @keyframes gacha-dim {
   to {
-    opacity: 0.35;
+    opacity: 0.3;
   }
 }
 
 /* 배출구 위에서 떨어져 바닥에 한 번 튄다 */
 @keyframes gacha-drop {
   from {
-    transform: translateY(-52px);
+    transform: translateY(-56px);
     animation-timing-function: ease-in;
   }
   55% {
@@ -329,15 +334,15 @@
   }
 }
 
-/* 배출구(오른쪽 아래)에서 앞으로 굴러 나와 가운데로 커지며 올라온다 */
+/* 배출구에서 앞으로 굴러 나와 가운데로 커지며 올라온다 */
 @keyframes gacha-out {
   from {
     opacity: 1;
-    transform: translate(51.2%, 154.8%) scale(0.325);
+    transform: translate(-1.4%, 120%) scale(0.257);
     animation-timing-function: ease-in;
   }
   35% {
-    transform: translate(26%, 150%) scale(0.5);
+    transform: translate(-1.4%, 124%) scale(0.42);
     animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
   }
   82% {

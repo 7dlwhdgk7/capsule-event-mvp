@@ -80,6 +80,9 @@ function Stage({ play, onShow }: { play: Play | null; onShow: (grade: Grade) => 
         <h1 className="page-title">당첨 이펙트 보기</h1>
       </div>
       <div className="draw-machine demo-machine">
+        <p className="draw-hint draw-hint--machine">
+          {play === null ? '아래에서 등급을 고르면 캡슐이 열려요.' : '보기용 화면이에요. 앱의 기록과 확률은 바뀌지 않아요.'}
+        </p>
         <GachaMachine
           left={TOTAL}
           total={TOTAL}
@@ -94,9 +97,6 @@ function Stage({ play, onShow }: { play: Play | null; onShow: (grade: Grade) => 
             {shown && <PrizeCard draw={sample(play.grade)} order={1} />}
           </div>
         </GachaMachine>
-        <p className="draw-hint">
-          {play === null ? '아래에서 등급을 고르면 캡슐이 열려요.' : '보기용 화면이에요. 앱의 기록과 확률은 바뀌지 않아요.'}
-        </p>
       </div>
       <div className="action-bar draw-bar demo-grades">
         {GRADES.map((grade) => (

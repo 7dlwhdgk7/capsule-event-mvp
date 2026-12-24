@@ -19,6 +19,7 @@ import { TRAY_POUR_MS, TRAY_SPREAD_MS } from '../effects/CapsuleTray'
 import { CHEER_MS, JACKPOT_PIECES, TRAY_PIECES, WIN_PIECES } from '../effects/confetti'
 import type { Piece } from '../effects/confetti'
 import { CAPSULE_OPEN_MS, CAPSULE_STOP_MS } from '../effects/GachaMachine'
+import capsuleCss from '../effects/capsule.css?raw'
 import gachaCss from '../effects/gacha.css?raw'
 import trayCss from '../effects/tray.css?raw'
 import { TRAY_OPEN_MS } from '../effects/useTray'
@@ -143,7 +144,7 @@ const toResult = () => {
 const tray = () =>
   [...document.querySelectorAll('.tray-cell')].map((c) => c.querySelector('.tray-prize')?.textContent ?? '닫힘')
 /** 쏟아진 캡슐들의 색 */
-const trayColors = () => [...document.querySelectorAll('.tray-cell .capsule-top [fill]')].map((p) => p.getAttribute('fill'))
+const trayColors = () => [...document.querySelectorAll('.tray-cell .capsule-box')].map((c) => c.getAttribute('data-color'))
 /** 기계 앞 캡슐이 열릴 때의 빛 */
 const light = () => document.querySelector('.gacha-capsule .capsule-box')?.getAttribute('style')
 /** 화면 가득 나오는 1등 이펙트 */
@@ -153,7 +154,7 @@ const wins = () => [...document.querySelectorAll('[data-win]')].map((w) => w.get
 /** 다음에 나올 상품의 등급을 정한다. 남은 캡슐 중 몇 번째를 고를지가 무작위 값이다 */
 const nextGrade = (grade: 1 | 2 | 3 | 4) =>
   void vi.mocked(Math.random).mockImplementationOnce({ 1: pickFirst, 2: () => 0.05, 3: () => 0.1, 4: pickLast }[grade])
-/** 기계 아래나 쏟아진 캡슐 위의 안내 한 줄 */
+/** 기계나 쏟아진 캡슐 위의 안내 */
 const hint = () => document.querySelector('.draw-hint')?.textContent
 /** 화면 읽기 프로그램에 알리는 말 */
 const said = () => screen.getByRole('status').textContent
@@ -320,7 +321,9 @@ describe('캡슐 기계와 레버 (Task 14)', () => {
     expect(document.querySelector('.gacha-capsule')).toBeInTheDocument()
     // 누를 수 없는 동안에는 도는 방향 화살표를 감춘다
     expect(lever()).toHaveAttribute('data-disabled', 'true')
-    expect(screen.getByText('캡슐이 나오고 있어요.')).toBeInTheDocument()
+    // 캡슐이 나오는 동안의 말 [확정 2026-12-24]
+    expect(hint()).toBe('두근두근 캡슐을 뽑고 있어요')
+    expect(document.querySelector('.draw-hint--machine')!.compareDocumentPosition(machine())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(latest()).toBe('')
     wait(STOP - 100)
     expect(machine()).toHaveClass('gacha--running')
@@ -460,11 +463,15 @@ describe('캡슐 기계와 레버 (Task 14)', () => {
       vi.mocked(Math.random).mockReturnValue(random)
       const view = show(drawing(4))
       press(ONE)
-      const fill = document.querySelector('.gacha-capsule .capsule [fill]')?.getAttribute('fill')
+      const color = document.querySelector('.gacha-capsule .capsule-box')?.getAttribute('data-color')
+      // 뚜껑과 몸, 배출구로 떨어지는 작은 캡슐까지 모두 그 색이다
+      const stops = [...document.querySelectorAll('.gacha-capsule stop')].map((s) => s.getAttribute('stop-color') ?? '')
+      expect(new Set(stops.join().match(/--capsule-\d/g))).toEqual(new Set([`--capsule-${color}`]))
+      expect(document.querySelector('.gacha-drop path')?.getAttribute('fill')).toMatch(new RegExp(`color${color}\\)$`))
       view.unmount()
-      return fill
+      return color
     }
-    expect([0, 0.2, 0.4, 0.6, 0.999].map(colorOf)).toEqual([1, 2, 3, 4, 5].map((n) => `var(--capsule-${n})`))
+    expect([0, 0.2, 0.4, 0.6, 0.999].map(colorOf)).toEqual(['1', '2', '3', '4', '5'])
   })
 
   it('연출 중에는 레버와 버튼을 여러 번 눌러도 1장만 줄어든다. 상품이 나오고 0.5초가 지나면 다시 뽑는다', () => {
@@ -521,10 +528,10 @@ describe('캡슐 기계와 레버 (Task 14)', () => {
       return { ...state, box: { ...box, remaining } }
     }
     for (const [state, count] of [
-      [drawing(4), 50],
-      [remainingOf(250), 25],
+      [drawing(4), 30],
+      [remainingOf(250), 15],
       [remainingOf(1), 1],
-      [drawing(4, PRIZES_10), 50],
+      [drawing(4, PRIZES_10), 30],
     ] as const) {
       const view = show(state)
       expect(balls()).toBe(count)
@@ -582,6 +589,8 @@ describe('캡슐 기계와 레버 (Task 14)', () => {
     press(ONE)
     expect(document.querySelector('.gacha-drop')).toBeNull()
     expect(document.querySelector('.gacha-capsule')).toBeInTheDocument()
+    // 곧바로 사라질 큰 글자는 띄우지 않는다
+    expect(hint()).toBe('캡슐을 뽑고 있어요.')
     wait(400)
     expect(machine()).toHaveClass('gacha--running')
     wait(100)
@@ -600,12 +609,50 @@ describe('캡슐 기계와 레버 (Task 14)', () => {
     expect(100 - Number(bottom)).toBeLessThanOrEqual(Number(top))
   })
 
+  it('이펙트는 멈춘 캡슐의 자리와 크기에서 나온다', () => {
+    const num = (css: string, name: string, prop: string) => Number(css.match(new RegExp(`\\n${name} \\{[^}]*\\b${prop}: ([\\d.]+)%`))![1]) / 100
+    const [, w, h] = gachaCss.match(/\.gacha-machine \{[^}]*aspect-ratio: (\d+) \/ (\d+);/)!
+    // 캡슐의 지름과 가운데를 기계 높이로 잰 값
+    const size = (num(gachaCss, '\\.gacha-capsule', 'width') * Number(w)) / Number(h)
+    const middle = num(gachaCss, '\\.gacha-capsule', 'top') + size / 2
+    const [, unit, top] = winCss.match(/\.gacha > \.win \{\s*--unit: calc\(var\(--machine-height\) \* ([\d.]+)\);\s*top: calc\(var\(--machine-height\) \* ([\d.]+)\)/)!
+    expect(Number(unit)).toBeCloseTo(size, 2)
+    expect(Number(top)).toBeCloseTo(middle, 2)
+    // 낮은 화면에서는 아래에서 잰다. 기계를 아래로 미는 화면 높이와 같아야 한다 (gacha.css)
+    expect(winCss.match(/@media \(max-height: (\d+)px\) \{\s*\.gacha > \.win/)![1]).toBe(
+      gachaCss.match(/@media \(max-height: (\d+)px\) \{[^{]*\.gacha-machine,\s*\.gacha-result \{/)![1],
+    )
+    const [, bottom] = winCss.match(/bottom: calc\(var\(--machine-height\) \* ([\d.]+)\)/)!
+    expect(Number(top) + Number(bottom)).toBeCloseTo(1)
+  })
+
+  it('뽑기 화면도 밝고, 어두운 색은 1등의 “대박!” 1초에만 쓴다 [확정 2026-12-24]', () => {
+    for (const css of [indexCss, gachaCss, trayCss]) expect(css).not.toMatch(/--stage-|--cheer-bg/)
+    expect(winCss).toMatch(/\.jackpot-dim \{[^}]*background: var\(--cheer-bg\);/)
+    expect(winCss).toMatch(/\.jackpot-dim \{\s*animation: jackpot-dim calc\(var\(--cheer\) \+ 0\.35s\)/)
+    // “대박!”이 떠 있는 1초가 지나면 밝아지기 시작한다
+    const [, hold] = winCss.match(/@keyframes jackpot-dim \{[^}]*?([\d.]+)% \{/)!
+    expect((Number(hold) / 100) * (CHEER_MS + 350)).toBeCloseTo(CHEER_MS, -1)
+    expect(indexCss).not.toMatch(/\.app-frame--stage \{[^}]*background/)
+    // 두근거리는 글자는 동작 줄이기를 켜지 않았을 때만 움직인다
+    expect(indexCss.match(/animation: draw-thump/g)).toHaveLength(1)
+    expect(indexCss).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.draw-thump \{\s*animation: draw-thump/)
+  })
+
   it('캡슐이 멈추고 열리는 시간은 스타일에 적힌 시간과 같다', () => {
     const [, move, delay] = gachaCss.match(/gacha-out ([\d.]+)s ([\d.]+)s/)!
     expect((Number(move) + Number(delay)) * 1000).toBeCloseTo(CAPSULE_STOP_MS)
     const openOf = (css: string) => Number(css.match(/--open: ([\d.]+)s/)![1]) * 1000
     expect(openOf(gachaCss)).toBe(CAPSULE_OPEN_MS)
     expect(openOf(trayCss)).toBe(TRAY_OPEN_MS)
+    // 닫힌 그림이 사라지는 때와 열린 그림, 이펙트가 나오는 때가 같다
+    const handover = [
+      ...capsuleCss.matchAll(/animation: (?:capsule-shut|capsule-wait) calc\(var\(--open\) \* ([\d.]+)\)/g),
+      ...capsuleCss.matchAll(/animation: (?:capsule-lid|capsule-beam) .*calc\(var\(--open\) \* ([\d.]+)\) backwards/g),
+      ...winCss.matchAll(/--split: calc\(var\(--open\) \* ([\d.]+)\)/g),
+    ].map((m) => m[1])
+    expect(handover).toHaveLength(5)
+    expect(new Set(handover).size).toBe(1)
     // 가장 늦은 캡슐까지 다 놓인 뒤에 누를 수 있다
     expect(Number(trayCss.match(/tray-fall ([\d.]+)s/)![1]) * 1000 + TRAY_SPREAD_MS).toBeLessThanOrEqual(TRAY_POUR_MS)
   })
@@ -698,7 +745,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     expect(hint()).toBe('')
     expect(button('1번째 캡슐 열기')).toHaveAttribute('aria-disabled', 'true')
     // 색은 등급과 상관없이 무작위로 고른다 (이 테스트에서 무작위 값은 늘 마지막 것)
-    const colors = Array.from({ length: 4 }, () => 'var(--capsule-5)')
+    const colors = Array.from({ length: 4 }, () => '5')
     expect(trayColors()).toEqual(colors)
     // 기계와 접어 둔 칸 대신 캡슐만 보인다. 열기 전에는 상품도 빛의 색도 드러나지 않는다
     expect(machine()).toBeNull()
@@ -1004,7 +1051,7 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
     expect(wins()).toEqual([])
   })
 
-  it('1등은 “대박!”이 화면 가득 1초쯤 나온 뒤 상품이 나온다. 이펙트는 캡슐이 갈라진 때부터 약 4초다 [확정 2026-12-22]', () => {
+  it('1등은 “대박!”이 화면 가득 1초쯤 나온 뒤 상품이 나온다. 이펙트는 캡슐이 열린 때부터 약 4초다 [확정 2026-12-22]', () => {
     show(drawing(4))
     nextGrade(1)
     press(ONE)
@@ -1046,7 +1093,7 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
     wait(100)
     expect(jackpot()).toBeNull()
     expect(latest()).toContain(FIRST)
-    // 캡슐은 여는 시간의 58%에 갈라진다
+    // 캡슐은 여는 시간의 58%에 뚜껑이 열린다
     expect(CARD * 0.42 + CHEER + FIREWORKS).toBeCloseTo(4000, -2)
   })
 
