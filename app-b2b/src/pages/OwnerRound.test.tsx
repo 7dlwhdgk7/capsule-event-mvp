@@ -105,6 +105,7 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     show(OVER_ALL_DRAWN)
     await press(OPEN)
     expect(title()).toBe(SETUP.name)
+    await press('화면을 누르면 시작해요')
     expect(screen.getByRole('region', { name: '캡슐통' })).toHaveTextContent(/10\s*\/\s*10/)
   })
 

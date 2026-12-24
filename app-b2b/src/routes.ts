@@ -12,6 +12,7 @@ export type RouteInfo = {
 
 export const ROUTES = {
   home: { path: '/', title: '카운터 첫 화면', area: 'bowler' },
+  guide: { path: '/guide', title: '이벤트 안내', area: 'bowler' },
   join: { path: '/join', title: '미션 고르기', area: 'bowler' },
   draw: { path: '/draw', title: '캡슐 뽑기', area: 'bowler' },
   staff: { path: '/staff', title: '직원 화면', area: 'staff' },

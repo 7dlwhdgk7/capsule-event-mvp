@@ -6,6 +6,7 @@ import {
   capsulesLeft,
   drawAll,
   drawOne,
+  enterGuide,
   getNumber,
   goBowler,
   goStaff,
@@ -218,6 +219,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   out = []
   firstGrade = 0
   goBowler()
+  enterGuide()
   expect(screenText()).toContain('제2회차')
   checkHome()
   expect(prizeTable().get('1등')).toEqual([20, 20, '4.0%'])

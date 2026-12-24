@@ -1,10 +1,10 @@
-// Task 8 완료 확인: 카운터 첫 화면 (B-05). 처음에는 1등 "20/20 · 4.0%", 4번 뽑으면 남은 캡슐 496,
+// Task 8 완료 확인: 이벤트 안내 (B-05). 진행 중에는 대기 화면(Welcome.test)을 눌러야 나온다. 처음에는 1등 "20/20 · 4.0%", 4번 뽑으면 남은 캡슐 496,
 // 상태(준비 중 / 진행 중 / 잠시 멈춤 / 새 회차 준비 중)마다 안내가 다르고 '도전하기'는 진행 중에만 보인다.
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { MISSION_CATALOG } from '../data/missions'
@@ -21,7 +21,7 @@ const showHome = (state: AppState) => {
   saveState(state)
   return render(
     <StrictMode>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={['/guide']}>
         <AppRoutes />
       </MemoryRouter>
     </StrictMode>,
@@ -62,7 +62,6 @@ const challenge = () => screen.queryByRole('link', { name: '도전하기' })
 const notice = () => screen.queryByRole('region', { name: /잠시 멈췄어요|1등이 모두 나왔어요/ })
 /** 캡슐통 그림 속 등급별 캡슐 수 [1등, 2등, 3등, 4등] */
 const jarIcons = () => [1, 2, 3, 4].map((g) => document.querySelectorAll(`.capsule-jar .jar-cap--${g}`).length)
-const lead = () => screen.getByRole('heading', { level: 1 }).nextElementSibling?.textContent
 const rules = () => screen.getByRole('heading', { name: '이벤트 규칙' }).parentElement!
 const ruleValue = (term: string) => within(rules()).getByText(term).nextElementSibling?.textContent
 
@@ -229,18 +228,69 @@ describe('상태마다 다른 안내 (Task 8 완료 확인)', () => {
   })
 })
 
-describe('제목 아래 설명', () => {
-  it('고를 사이드 미션이 있으면 미션을 고르고 볼링을 친 뒤', () => {
+describe('참여하는 순서 [확정 2026-12-24]', () => {
+  const steps = () => {
+    const box = screen.getByRole('region', { name: '이렇게 진행해요' })
+    return within(box).getAllByRole('listitem').map((li) => li.textContent)
+  }
+
+  it('네 단계와 기준 점수, 참가비는 직원에게 묻는다는 안내를 보여 준다', () => {
     showHome(OPEN)
-    expect(lead()).toBe('미션을 고르고 볼링을 친 뒤, 받은 뽑기권만큼 캡슐을 뽑아요.')
+    expect(steps()).toEqual([
+      '미션 고르고 번호 받기',
+      '볼링 치기2게임 합계 1인당 350점 이상, 팀은 합계로 봐요',
+      '직원에게 확인받기',
+      '받은 뽑기권만큼 캡슐 뽑기',
+    ])
+    expect(screen.getByText('참가비가 있는지는 직원에게 물어봐 주세요.')).toBeInTheDocument()
   })
 
   it.each([
     ['미션이 없으면', []],
     ['히든 미션만 켰으면', SETUP.missions.filter((m) => m.kind !== 'personal')],
-  ])('%s 고르라는 말 없이 볼링을 친 뒤', (_, missions) => {
+  ])('%s 고르라는 말 없이 번호 받기부터', (_, missions) => {
     showHome(openEvent(EXAMPLE_PRIZES, { ...SETUP, missions }))
-    expect(lead()).toBe('볼링을 친 뒤, 받은 뽑기권만큼 캡슐을 뽑아요.')
+    expect(steps()[0]).toBe('번호 받기')
+  })
+
+  it('새 회차 준비 중에 사장님이 고치다 만 쓸 수 없는 점수는 순서에도 보이지 않는다', () => {
+    showHome({ ...AWAITING, setup: { ...AWAITING.setup, basePerPerson: 0 } })
+    expect(steps()[1]).toBe('볼링 치기')
+  })
+})
+
+describe('오래 그대로 두면 [제안 2026-12-24]', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const start = () => screen.queryByRole('button', { name: '화면을 누르면 시작해요' })
+
+  it('진행 중이면 1분 뒤 대기 화면으로. 읽느라 화면을 움직이면 처음부터 다시 센다', () => {
+    showHome(OPEN)
+    wait(59_000)
+    act(() => void window.dispatchEvent(new Event('scroll')))
+    wait(59_999)
+    expect(jar()).toBeInTheDocument()
+    wait(1)
+    expect(start()).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '캡슐통' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['잠시 멈춤', pauseEvent(OPEN)!],
+    ['새 회차 준비 중', AWAITING],
+  ])('%s이면 안내를 그대로 두고 맨 위로 올린다', (_, state) => {
+    showHome(state)
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    wait(60_000)
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    expect(notice()).toBeInTheDocument()
+    expect(start()).not.toBeInTheDocument()
   })
 })
 

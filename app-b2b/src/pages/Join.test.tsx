@@ -37,6 +37,8 @@ const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const press = (name: string | RegExp) => userEvent.click(button(name))
+/** 진행 중의 카운터 첫 화면(대기 화면)을 누르는 버튼. 이벤트 안내에는 없다 */
+const START = '화면을 누르면 시작해요'
 /** 고르기 화면의 미션 칸 (이름이 미션 이름뿐인 버튼) */
 const pick = (name: string) => press(name)
 const isOn = (name: string) => button(name).getAttribute('aria-pressed') === 'true'
@@ -50,6 +52,7 @@ const cards = () =>
 describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확인)', () => {
   it('첫 화면에서 도전하기를 누르고, 2명이 1개씩 고르면 번호와 고른 미션 2개가 보인다', async () => {
     show(OPEN, '/')
+    await press(START)
     await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     expect(screen.getAllByRole('button', { name: /^\d명$/ }).map((b) => b.textContent)).toEqual(['1명', '2명', '3명', '4명', '5명', '6명'])
@@ -155,8 +158,9 @@ describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
     await press('번호 받기')
     await settled()
     tap(button('처음으로'))
-    tap(screen.getByRole('link', { name: '도전하기' }), { detail: 2 })
-    expect(title()).toBe('연습 이벤트')
+    // 대기 화면은 어디를 눌러도 시작하므로, 이어진 누름이 다음 화면까지 넘기지 않아야 한다
+    tap(button(START), { detail: 2 })
+    expect(button(START)).toBeInTheDocument()
   })
 
   it('키보드로 이어서 누른 것은 버리지 않는다', async () => {
@@ -379,6 +383,7 @@ describe('이전과 그만두기', () => {
     await press('처음으로')
     expect(title()).toBe('연습 이벤트')
     expect(saved().entries).toEqual([])
+    await press(START)
     await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     expect(isOn('2명')).toBe(false)
@@ -486,6 +491,7 @@ describe('오래 그대로 두면 첫 화면으로', () => {
     wait(ASK_MS)
     expect(title()).toBe('연습 이벤트')
 
+    click(START)
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     click('1명')
     click('고르지 않고 넘어가기')

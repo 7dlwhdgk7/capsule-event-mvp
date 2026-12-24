@@ -66,8 +66,16 @@ export const goBowler = () => {
   wait(500)
 }
 
-/** 첫 화면의 상품 표: 이름 → [남은 수량, 처음 수량, 확률]. 등급 줄은 '1등'처럼 적힌다 */
+/** 대기 화면이면 눌러서 이벤트 안내로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
+export function enterGuide() {
+  if (!has('화면을 누르면 시작해요')) return
+  press('화면을 누르면 시작해요')
+  wait(500)
+}
+
+/** 이벤트 안내의 상품 표: 이름 → [남은 수량, 처음 수량, 확률]. 등급 줄은 '1등'처럼 적힌다 */
 export function prizeTable(): Map<string, [left: number, total: number, chance: string]> {
+  enterGuide()
   const rows = [...document.querySelectorAll('.prize-table tbody tr')]
   const toNumber = (text: string) => Number(text.replaceAll(',', ''))
   return new Map(
@@ -80,6 +88,7 @@ export function prizeTable(): Map<string, [left: number, total: number, chance: 
 }
 /** "제1회차 남은 캡슐 496/500" 에서 수만 */
 export const capsulesLeft = (): [left: number, total: number] => {
+  enterGuide()
   const found = /남은 캡슐\s*([\d,]+)\s*\/\s*([\d,]+)/.exec(screenText())
   if (!found) throw new Error(`남은 캡슐이 보이지 않는다: ${title()}`)
   return [Number(found[1].replaceAll(',', '')), Number(found[2].replaceAll(',', ''))]
@@ -110,6 +119,7 @@ export function pressIn(name: string, no: string) {
 
 /** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름 */
 export function getNumber(picks: readonly (readonly string[])[]): string {
+  enterGuide()
   press('도전하기')
   wait(500)
   press(`${picks.length}명`)

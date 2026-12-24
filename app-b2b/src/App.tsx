@@ -10,6 +10,7 @@ import OwnerRound from './pages/OwnerRound'
 import StaffCheck from './pages/StaffCheck'
 import StaffHome from './pages/StaffHome'
 import StaffPrizes from './pages/StaffPrizes'
+import Welcome from './pages/Welcome'
 import { ROUTES } from './routes'
 import { AppStateProvider } from './storage/AppStateProvider'
 import { WindowGuard } from './storage/WindowGuard'
@@ -20,7 +21,8 @@ export function AppRoutes() {
     <AppStateProvider>
       <Layout>
         <Routes>
-          <Route path={ROUTES.home.path} element={<CounterHome />} />
+          <Route path={ROUTES.home.path} element={<Welcome />} />
+          <Route path={ROUTES.guide.path} element={<CounterHome />} />
           <Route path={ROUTES.join.path} element={<Join />} />
           <Route path={ROUTES.draw.path} element={<Draw />} />
           <Route path={ROUTES.staff.path} element={<StaffHome />} />

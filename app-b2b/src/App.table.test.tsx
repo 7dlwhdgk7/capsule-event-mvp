@@ -7,6 +7,7 @@ import {
   barText,
   capsulesLeft,
   drawOne,
+  enterGuide,
   find,
   getNumber,
   goBowler,
@@ -156,6 +157,7 @@ describe('확률과 뽑기권', () => {
 describe('미션 고르기와 번호', () => {
   it('한 사람이 미션을 4개째 고르려 함: 더 고를 수 없음', () => {
     start()
+    enterGuide()
     press('도전하기')
     wait(500)
     press('1명')
@@ -171,6 +173,7 @@ describe('미션 고르기와 번호', () => {
 
   it('번호를 받은 뒤 미션을 바꾸려 함: 바꿀 수 없음', () => {
     start()
+    enterGuide()
     press('도전하기')
     wait(500)
     press('1명')
@@ -190,6 +193,8 @@ describe('미션 고르기와 번호', () => {
     press('처음으로')
     wait(500)
     // 볼러 첫 화면에는 받은 번호를 다시 여는 길이 없고, 직원의 접수와 성공 확인에도 고른 미션만 있다
+    expect(screenText()).not.toContain(no)
+    enterGuide()
     expect(screenText()).not.toContain(no)
     goStaff()
     pressIn('접수 대기', no)

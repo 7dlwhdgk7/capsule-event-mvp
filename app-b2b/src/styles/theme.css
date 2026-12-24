@@ -80,6 +80,7 @@
   /* 글자 */
   --font: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --fs-number: 72px;
+  --fs-welcome: 40px;
   --fs-count: 28px;
   --fs-hero: 24px;
   --fs-title: 20px;

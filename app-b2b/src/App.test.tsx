@@ -1,4 +1,4 @@
-// Task 1 완료 확인: 화면 8개가 열리고, '직원' 버튼은 2초 눌러야 열리며, 뒤로 가기로 직원 화면에 들어갈 수 없다.
+// Task 1 완료 확인: 화면이 모두 열리고, '직원' 버튼은 2초 눌러야 열리며, 뒤로 가기로 직원 화면에 들어갈 수 없다.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -23,15 +23,15 @@ function renderAt(...history: string[]) {
 }
 
 const heading = (name: string) => screen.queryByRole('heading', { level: 1, name })
-/** 카운터 첫 화면의 큰 제목은 이벤트 이름이고, 열기 전에는 준비 중 안내다 (Task 8) */
+/** 카운터 첫 화면과 이벤트 안내의 큰 제목은 이벤트 이름이고, 열기 전에는 준비 중 안내다 (Task 8) */
 const PREPARING = '이벤트를 준비하고 있어요'
-const titleOf = (route: RouteInfo) => (route.path === ROUTES.home.path ? PREPARING : route.title)
+const titleOf = ({ path, title }: RouteInfo) => (path === ROUTES.home.path || path === ROUTES.guide.path ? PREPARING : title)
 const staffButton = () => screen.getByRole('button', { name: /^직원/ })
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
 
 describe('화면 이동', () => {
-  it('화면은 계획서 1.3대로 10개다', () => {
-    expect(ROUTE_LIST).toHaveLength(10)
+  it('화면은 계획서 1.3대로 11개다', () => {
+    expect(ROUTE_LIST).toHaveLength(11)
   })
 
   it.each(ROUTE_LIST)('$title 화면이 열린다 ($path)', (route) => {
@@ -51,8 +51,8 @@ describe('화면 이동', () => {
     expect(heading(PREPARING)).toBeInTheDocument()
   })
 
-  // 미션 고르기는 볼러가 카운터 첫 화면의 '도전하기'로만, 성공 확인, 뽑기, 상품 지급은 직원이 번호를 눌러야 간다 (Staff.test, StaffPrizes.test)
-  const NOT_FROM_STAFF: string[] = [ROUTES.home, ROUTES.staff, ROUTES.join, ROUTES.check, ROUTES.draw, ROUTES.prizes].map((r) => r.path)
+  // 이벤트 안내는 볼러가 대기 화면을 눌러서만, 미션 고르기는 이벤트 안내의 '도전하기'로만, 성공 확인, 뽑기, 상품 지급은 직원이 번호를 눌러야 간다 (Staff.test, StaffPrizes.test)
+  const NOT_FROM_STAFF: string[] = [ROUTES.home, ROUTES.guide, ROUTES.staff, ROUTES.join, ROUTES.check, ROUTES.draw, ROUTES.prizes].map((r) => r.path)
   it.each(ROUTE_LIST.filter((r) => !NOT_FROM_STAFF.includes(r.path)))(
     '직원 화면에서 $title 화면으로 간다',
     async ({ title }) => {

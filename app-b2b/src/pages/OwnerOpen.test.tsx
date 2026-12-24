@@ -114,7 +114,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
 })
 
 describe('이벤트 열기', () => {
-  it('확인 창에서 열면 카운터 첫 화면에 이벤트 이름과 제1회차 500/500이 보이고, 상품 입력은 볼 수만 있다', async () => {
+  it('확인 창에서 열면 카운터 첫 화면에 이벤트 이름이, 누르면 제1회차 500/500이 보이고, 상품 입력은 볼 수만 있다', async () => {
     const view = startWith(READY)
     await press(OPEN)
     const check = dialog(CHECK)
@@ -126,6 +126,7 @@ describe('이벤트 열기', () => {
 
     await userEvent.click(within(check).getByRole('button', { name: OPEN }))
     expect(title()).toBe(READY.setup.name)
+    await press('화면을 누르면 시작해요')
     expect(card('캡슐통')).toHaveTextContent('제1회차 남은 캡슐500/500')
     expect(saved()).toMatchObject({ status: 'open', box: { round: 1 }, prizes: READY.prizes, setup: READY.setup })
 

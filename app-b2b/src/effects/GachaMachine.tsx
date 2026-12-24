@@ -60,8 +60,6 @@ export function GachaMachine({
   const color = run?.color ?? null
   // 열기 시작해야 드러나는 등급
   const opened = color !== null && (phase === 'opening' || phase === 'shown') ? grade : null
-  // 1개라도 남았으면 보이게 올림
-  const icons = total > 0 ? Math.min(MAX_ICONS, Math.ceil((left * ICONS_WHEN_FULL) / total)) : 0
   const press = {
     onClick: onOpen,
     // 오래 누르면 태블릿은 '누름'을 알려 주지 않고, 윈도우 터치 PC는 메뉴를 띄운다. 어느 쪽이든 누른 것으로 친다
@@ -73,14 +71,7 @@ export function GachaMachine({
   return (
     <div className={`gacha gacha--${phase}`}>
       <div className="gacha-machine" aria-hidden="true">
-        <svg className="gacha-body" viewBox="0 0 150 256">
-          <g className="gacha-glass">
-            <rect className="jar-glass" x="6" y="20" width="138" height="146" rx="22" />
-            <Balls count={icons} />
-          </g>
-          <rect className="jar-lid" x="22" y="6" width="106" height="16" rx="6" />
-          <rect className="gacha-base" x="6" y="170" width="138" height="84" rx="14" />
-          <rect className="gacha-outlet" x="100" y="186" width="36" height="52" rx="9" />
+        <MachineBody left={left} total={total}>
           {run !== null && color !== null && !run.still && (
             // 안쪽 svg 는 테두리 밖을 잘라 보여 준다: 캡슐이 배출구 위에서 떨어져 들어오는 모습
             <svg x="100" y="186" width="36" height="52" viewBox="0 0 36 52">
@@ -90,7 +81,7 @@ export function GachaMachine({
               </g>
             </svg>
           )}
-        </svg>
+        </MachineBody>
         <Lever disabled={disabled} onPress={onPress} />
         {run !== null && color !== null && (
           <div key={run.id} className="gacha-capsule" {...press}>
@@ -109,6 +100,24 @@ export function GachaMachine({
       {opened !== null && <WinEffect key={run?.id} grade={opened} />}
       {children}
     </div>
+  )
+}
+
+/** 레버를 뺀 기계 그림: 캡슐통, 받침, 배출구. 대기 화면의 기계(WelcomeMachine)도 함께 쓴다 */
+export function MachineBody({ left, total, children }: { left: number; total: number; children?: ReactNode }) {
+  // 1개라도 남았으면 보이게 올림
+  const icons = total > 0 ? Math.min(MAX_ICONS, Math.ceil((left * ICONS_WHEN_FULL) / total)) : 0
+  return (
+    <svg className="gacha-body" viewBox="0 0 150 256">
+      <g className="gacha-glass">
+        <rect className="jar-glass" x="6" y="20" width="138" height="146" rx="22" />
+        <Balls count={icons} />
+      </g>
+      <rect className="jar-lid" x="22" y="6" width="106" height="16" rx="6" />
+      <rect className="gacha-base" x="6" y="170" width="138" height="84" rx="14" />
+      <rect className="gacha-outlet" x="100" y="186" width="36" height="52" rx="9" />
+      {children}
+    </svg>
   )
 }
 

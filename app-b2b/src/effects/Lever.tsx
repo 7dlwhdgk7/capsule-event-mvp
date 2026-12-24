@@ -77,18 +77,25 @@ export function Lever({ disabled, onPress }: { disabled: boolean; onPress: () =>
       // 윈도우 터치 PC에서 오래 눌렀다 뗄 때 브라우저 메뉴가 기계를 가리지 않게
       onContextMenu={(e) => e.preventDefault()}
     >
-      <svg viewBox="-46 -46 92 92">
-        {/* 도는 방향 */}
-        <g className="lever-arrow">
-          <path d="M-34.2 -19.7a39.5 39.5 0 0 1 62.2 -8.3" />
-          <path d="M28 -37v9h-9" />
-        </g>
-        <g className="lever-spin">
-          <circle className="lever-disc" r="32" />
-          <rect className="lever-bar" x="-27" y="-9" width="54" height="18" rx="9" />
-          <circle className="lever-dot" cx="18" r="4" />
-        </g>
-      </svg>
+      <LeverPicture />
     </div>
+  )
+}
+
+/** 레버 그림. 대기 화면의 기계(WelcomeMachine)도 함께 쓴다 */
+export function LeverPicture() {
+  return (
+    <svg viewBox="-46 -46 92 92">
+      {/* 도는 방향 */}
+      <g className="lever-arrow">
+        <path d="M-34.2 -19.7a39.5 39.5 0 0 1 62.2 -8.3" />
+        <path d="M28 -37v9h-9" />
+      </g>
+      <g className="lever-spin">
+        <circle className="lever-disc" r="32" />
+        <rect className="lever-bar" x="-27" y="-9" width="54" height="18" rx="9" />
+        <circle className="lever-dot" cx="18" r="4" />
+      </g>
+    </svg>
   )
 }

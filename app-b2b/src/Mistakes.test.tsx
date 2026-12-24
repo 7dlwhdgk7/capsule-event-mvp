@@ -90,6 +90,7 @@ describe('새로고침', () => {
     getNumber('1명')
     wait(SETTLE_MS)
     press('처음으로')
+    press('화면을 누르면 시작해요')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     before.unmount()
@@ -212,6 +213,7 @@ describe('기기의 뒤로 가기', () => {
   it('여러 번 눌러도 고르던 화면과 고른 미션이 그대로 있고, 이어서 번호를 받는다', async () => {
     stop = stayInApp(true)
     show(OPEN, '/')
+    press('화면을 누르면 시작해요')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     press('2명')
     press('더블 스타트')
@@ -281,6 +283,7 @@ describe('기기의 뒤로 가기', () => {
     const push = vi.spyOn(window.history, 'pushState')
     stop = stayInApp()
     show(OPEN, '/')
+    press('화면을 누르면 시작해요')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(push).not.toHaveBeenCalled()
   })

@@ -1,17 +1,21 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { CapsuleJar } from '../components/CapsuleJar'
 import { ICONS_WHEN_FULL } from '../components/capsuleSlots'
 import { MissionList } from '../components/MissionList'
 import { PrizeTable } from '../components/PrizeTable'
 import { TeamScores } from '../components/TeamScores'
+import { useIdle } from '../components/useIdle'
 import { countAll, countByGrade, fullRemaining } from '../domain/capsule'
 import { hasOldSetup, isBeforeFirstDraw } from '../domain/entry'
 import { isValidScore } from '../domain/setup'
-import type { EventStatus } from '../domain/types'
+import type { EventSetup, EventStatus } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
+
+/** 아무도 누르거나 움직이지 않은 채 이만큼 지나면 다음 볼러를 위해 처음으로 돌아간다 [제안 2026-12-24] */
+const REST_MS = 60_000
 
 /** 진행 중이 아닐 때 맨 위에 두는 안내. 상품과 규칙은 그대로 보여 주고 '도전하기'만 숨긴다 [확정 2026-12-17] */
 const NOTICE: Record<Exclude<EventStatus, 'open' | 'preparing'>, { title: string; text: string }> = {
@@ -25,11 +29,20 @@ const NOTICE: Record<Exclude<EventStatus, 'open' | 'preparing'>, { title: string
   },
 }
 
-// 카운터 첫 화면 (B-05, Task 8): 볼러가 가입 없이 상품, 남은 수량, 지금 확률, 기준 점수, 미션을 본다.
+// 이벤트 안내 (B-05, Task 8): 볼러가 가입 없이 상품, 남은 수량, 지금 확률, 기준 점수, 미션을 본다.
 // 볼러 앱의 이벤트 상세 순서를 따른다 [확정 2026-12-17]: 이름 → 캡슐통 → 상품과 확률 → 규칙 → 미션 → '도전하기'
+// 이름 아래에 참여하는 순서 4단계와 참가비 안내를 둔다 [확정 2026-12-24].
+// 진행 중에는 대기 화면(Welcome)을 눌러야 나오고, 진행 중이 아니면 첫 화면에 바로 나온다.
 export default function CounterHome() {
   const { state } = useAppState()
+  const navigate = useNavigate()
   const { box, setup, status } = state
+
+  // 앞사람이 아래까지 읽고 가면 다음 볼러는 중간부터 보게 된다
+  useIdle(REST_MS, () => {
+    if (status === 'open') void navigate(ROUTES.home.path, { replace: true })
+    else window.scrollTo(0, 0)
+  })
 
   if (status === 'preparing' || box === null) {
     return (
@@ -65,12 +78,7 @@ export default function CounterHome() {
   return (
     <div className={open ? 'counter-page page-with-bar' : 'counter-page'}>
       <div className="page-stack">
-        <div>
-          <h1 className="page-title">{setup.name.trim() || '캡슐 이벤트'}</h1>
-          <p className="page-lead">
-            {canPick ? '미션을 고르고 볼링을 친 뒤, ' : '볼링을 친 뒤, '}받은 뽑기권만큼 캡슐을 뽑아요.
-          </p>
-        </div>
+        <h1 className="page-title guide-title">{setup.name.trim() || '캡슐 이벤트'}</h1>
 
         {notice && (
           <section className="card counter-notice" aria-labelledby="counter-notice-title">
@@ -78,6 +86,8 @@ export default function CounterHome() {
             <p>{notice.text}</p>
           </section>
         )}
+
+        <Steps setup={setup} canPick={canPick} scoreOk={scoreOk} />
 
         {/* 넓은 화면(1024px부터)은 왼쪽 캡슐통·상품, 오른쪽 규칙·미션 */}
         <div className="counter-grid">
@@ -175,5 +185,33 @@ export default function CounterHome() {
         </div>
       )}
     </div>
+  )
+}
+
+/** 참여하는 순서 [확정 2026-12-24]. 점수는 볼러가 가장 먼저 묻는 것이라 규칙까지 내리지 않아도 보이게 한다 */
+function Steps({ setup, canPick, scoreOk }: { setup: EventSetup; canPick: boolean; scoreOk: boolean }) {
+  const guide = setup.scoreGuide.trim()
+  return (
+    <section className="card" aria-labelledby="counter-steps-title">
+      <h2 id="counter-steps-title" className="section-title steps-title">
+        이렇게 진행해요
+      </h2>
+      <ol className="steps">
+        <li>{canPick ? '미션 고르고 번호 받기' : '번호 받기'}</li>
+        <li>
+          볼링 치기
+          {scoreOk && (
+            <span>
+              {/* 1인당 점수만 적으면 팀원 한 명씩 모두 넘겨야 하는 줄 안다 */}
+              {guide && `${guide} `}1인당 {count(setup.basePerPerson)}점 이상, <span>팀은 합계로 봐요</span>
+            </span>
+          )}
+        </li>
+        <li>직원에게 확인받기</li>
+        <li>받은 뽑기권만큼 캡슐 뽑기</li>
+      </ol>
+      {/* 앱은 결제를 다루지 않는다. 참가비가 있는 곳도 없는 곳도 맞는 말로 적는다 */}
+      <p className="card-note">참가비가 있는지는 직원에게 물어봐 주세요.</p>
+    </section>
   )
 }
