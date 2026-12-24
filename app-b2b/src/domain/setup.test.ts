@@ -4,7 +4,7 @@ import { MISSION_CATALOG } from '../data/missions'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { createInitialState } from '../storage/store'
 import { isAppState } from '../storage/validate'
-import { MAX_BASE_SCORE, MISSION_DRAWS, MISSION_LEVELS, findSetupProblems, orderMissions, teamScore } from './setup'
+import { MAX_BASE_SCORE, MISSION_LEVELS, findSetupProblems, orderMissions, teamScore } from './setup'
 import type { EventSetup, Mission } from './types'
 
 const SHEET_SETUP = createInitialState().setup
@@ -12,8 +12,7 @@ const mission = (id: string, name: string, kind: Mission['kind'] = 'personal'): 
   id,
   name,
   meaning: '',
-  level: '중급',
-  draws: 1,
+  level: '보통',
   kind,
 })
 const withSetup = (part: Partial<EventSetup>): EventSetup => ({ ...SHEET_SETUP, ...part })
@@ -130,15 +129,17 @@ describe('추천 미션 목록', () => {
     expect(names.slice(0, 3)).toEqual(['9/X', 'XXX', 'XXXXX'])
   })
 
-  it('id 와 이름이 겹치지 않고, 뜻이 있으며, 뽑기권은 1~2장이다', () => {
+  it('id 와 이름이 겹치지 않고, 뜻이 있으며, 난이도는 쉬움·보통·어려움 가운데 하나다 [확정 2026-12-24]', () => {
     expect(new Set(MISSION_CATALOG.map((m) => m.id)).size).toBe(MISSION_CATALOG.length)
     expect(new Set(names).size).toBe(MISSION_CATALOG.length)
     for (const m of MISSION_CATALOG) {
       expect(m.meaning.trim()).not.toBe('')
-      expect(MISSION_DRAWS).toContain(m.draws)
       expect(MISSION_LEVELS).toContain(m.level)
     }
-    expect(MISSION_CATALOG.filter((m) => m.draws === 2).map((m) => m.name)).toEqual(['1 1', '퍼펙트'])
+    expect(MISSION_LEVELS).toEqual(['쉬움', '보통', '어려움'])
+    // 예전에 '운'이던 미션
+    const levelOf = (name: string) => MISSION_CATALOG.find((m) => m.name === name)?.level
+    expect(['1 1', '스플릿 6', '끝자리 0'].map(levelOf)).toEqual(['어려움', '어려움', '보통'])
   })
 
   it('넣지 않기로 한 미션과 뜻·규칙이 정해지지 않은 미션은 없다', () => {

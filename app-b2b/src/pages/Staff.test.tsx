@@ -500,7 +500,16 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(entry(2)).toMatchObject({ status: 'done', passed: false, awarded: 0, players: [{ succeeded: [] }, { succeeded: [] }] })
   })
 
-  it('혼자 하는 히든 미션은 접혀 있고, 고르지 않은 볼러에게도 성공한 횟수만큼 준다. 2장짜리는 한 번만', async () => {
+  it('직원이 점수판과 견줘 볼 수 있게, 성공 확인에는 미션의 뜻이 바로 보인다', async () => {
+    const missions = BOWLING.setup.missions.map((m) => ({ ...m, meaning: `${m.name}의 뜻` }))
+    show({ ...BOWLING, setup: { ...BOWLING.setup, missions } }, '/staff/check?no=2')
+    await choose('통과')
+    expect(within(bowler(1)).getByText('더블 스타트의 뜻')).toBeVisible()
+    await press('볼러 2 히든 미션')
+    expect(within(bowler(2)).getByText('칠 텐의 뜻')).toBeVisible()
+  })
+
+  it('혼자 하는 히든 미션은 접혀 있고, 고르지 않은 볼러에게도 성공한 횟수만큼 1장씩 준다', async () => {
     show(BOWLING, '/staff/check?no=2')
     await choose('통과')
     expect(within(bowler(2)).getByRole('button', { name: '볼러 2 히든 미션' })).toHaveAttribute('aria-expanded', 'false')
@@ -509,14 +518,12 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     await pressIn(bowler(2), '칠 텐 늘리기')
     await pressIn(bowler(2), '칠 텐 늘리기')
     expect(bar()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
-    // 퍼펙트는 2장짜리라 횟수가 아니라 켜고 끈다
-    await pressIn(bowler(2), '퍼펙트')
-    expect(within(bowler(2)).queryByRole('button', { name: '퍼펙트 늘리기' })).not.toBeInTheDocument()
-    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 4 = 8장')
+    await pressIn(bowler(2), '퍼펙트 늘리기')
+    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 3 = 7장')
     // 다시 접어도 무엇을 눌렀는지 보인다
     await press('볼러 2 히든 미션')
-    expect(within(bowler(2)).getByText('칠 텐 2번, 퍼펙트')).toBeVisible()
-    await press('8장 뽑기 시작')
+    expect(within(bowler(2)).getByText('칠 텐 2번, 퍼펙트 1번')).toBeVisible()
+    await press('7장 뽑기 시작')
     expect(entry(2).players.map((p) => p.succeeded)).toEqual([[], ['seven-ten', 'seven-ten', 'perfect']])
   })
 
@@ -527,9 +534,9 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     await press('2인 480점 이상 늘리기')
     await press('2인 480점 이상 늘리기')
     await press('2인 480점 이상 줄이기')
-    await press('팀 퍼펙트')
-    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 3 = 7장')
-    await press('7장 뽑기 시작')
+    await press('팀 퍼펙트 늘리기')
+    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
+    await press('6장 뽑기 시작')
     expect(entry(2).teamSucceeded).toEqual(['two-480', 'team-perfect'])
   })
 

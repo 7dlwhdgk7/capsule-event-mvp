@@ -90,19 +90,19 @@ describe('뽑기권 계산', () => {
     })
   })
 
-  it('혼자 하는 히든 미션은 성공할 때마다 그 사람 몫으로 더한다. 칠 텐 2번이면 2장, 퍼펙트는 2장', () => {
+  it('혼자 하는 히든 미션은 성공할 때마다 그 사람 몫으로 더한다. 칠 텐 2번이면 2장, 퍼펙트도 1장', () => {
     expect(countAward(SETUP, { ...two, succeeded: [['double', 'seven-ten', 'seven-ten'], ['perfect']] })).toEqual({
       base: 4,
       personal: 1,
-      solo: 4,
+      solo: 3,
       team: 0,
-      total: 9,
+      total: 8,
     })
   })
 
-  it('미션마다 정한 장수를 더하고, 두 사람이 같은 미션을 성공하면 각각 센다', () => {
+  it('어떤 미션이든 1장씩 더하고 [확정 2026-12-24], 두 사람이 같은 미션을 성공하면 각각 센다', () => {
     const judged = { ...two, succeeded: [['double', 'one-one'], ['double']], teamSucceeded: ['two-480', 'team-perfect'] }
-    expect(countAward(SETUP, judged)).toEqual({ base: 4, personal: 4, solo: 0, team: 3, total: 11 })
+    expect(countAward(SETUP, judged)).toEqual({ base: 4, personal: 3, solo: 0, team: 2, total: 9 })
   })
 
   it('⑦ 달성 점수를 못 넘기면 미션을 눌러도 0장', () => {
@@ -286,21 +286,19 @@ describe('성공 확인', () => {
     ['고른 미션과 고르지 않은 사이드 미션을 함께', { passed: true, succeeded: [['double', 'turkey'], []], teamSucceeded: [] }],
     ['팀 미션을 한 사람 몫으로', { passed: true, succeeded: [['two-480'], []], teamSucceeded: [] }],
     ['없는 미션을 한 사람 몫으로', { passed: true, succeeded: [['nothing'], []], teamSucceeded: [] }],
-    ['뽑기권 2장짜리 히든 미션을 한 사람이 두 번', { passed: true, succeeded: [['perfect', 'perfect'], []], teamSucceeded: [] }],
     ['혼자 하는 히든 미션을 한 사람이 11번', { passed: true, succeeded: [Array<string>(11).fill('seven-ten'), []], teamSucceeded: [] }],
     ['사이드 미션을 팀 미션으로', { passed: true, succeeded: [[], []], teamSucceeded: ['double'] }],
     ['혼자 하는 히든 미션을 팀 미션으로', { passed: true, succeeded: [[], []], teamSucceeded: ['seven-ten'] }],
-    ['뽑기권 2장짜리 팀 미션을 두 번', { passed: true, succeeded: [[], []], teamSucceeded: ['team-perfect', 'team-perfect'] }],
     ['팀 미션을 11번', { passed: true, succeeded: [[], []], teamSucceeded: Array<string>(11).fill('two-480') }],
     ['팀 인원과 다른 수', { passed: true, succeeded: [[]], teamSucceeded: [] }],
   ])('%s 성공으로 누를 수 없다', (_name, judgement) => {
     expect(judgeEntry(bowling(), 1, judgement)).toBeNull()
   })
 
-  it('1장짜리 팀 미션은 10번까지 성공으로 누를 수 있고, 저장한 뒤 다시 불러와도 그대로다', () => {
+  it('팀 미션은 10번까지 성공으로 누를 수 있고, 저장한 뒤 다시 불러와도 그대로다', () => {
     const ten = Array<string>(10).fill('two-480')
     const judged = must(judgeEntry(bowling(), 1, { passed: true, succeeded: [[], []], teamSucceeded: [...ten, 'team-perfect'] }))
-    expect(entryOf(judged, 1)).toMatchObject({ teamSucceeded: [...ten, 'team-perfect'], awarded: 4 + 10 + 2 })
+    expect(entryOf(judged, 1)).toMatchObject({ teamSucceeded: [...ten, 'team-perfect'], awarded: 4 + 10 + 1 })
     expect(isAppState(JSON.parse(JSON.stringify(judged)))).toBe(true)
   })
 
@@ -312,13 +310,13 @@ describe('성공 확인', () => {
   it('혼자 하는 히든 미션은 고르지 않아도, 혼자 온 볼러도 인정한다 (BQ-14)', () => {
     const alone = join(openEvent(), [[]])
     const judged = must(judgeEntry(alone, 1, { passed: true, succeeded: [['seven-ten', 'seven-ten', 'perfect']], teamSucceeded: [] }))
-    expect(entryOf(judged, 1)).toMatchObject({ status: 'ready', awarded: 2 + 2 + 2 })
+    expect(entryOf(judged, 1)).toMatchObject({ status: 'ready', awarded: 2 + 2 + 1 })
     expect(isAppState(JSON.parse(JSON.stringify(judged)))).toBe(true)
   })
 
-  it('2장짜리 히든 미션은 사람마다 한 번씩이다. 두 사람이 각각 퍼펙트면 둘 다 받는다', () => {
-    const judged = must(judgeEntry(bowling(), 1, { passed: true, succeeded: [['perfect'], ['perfect']], teamSucceeded: [] }))
-    expect(entryOf(judged, 1)).toMatchObject({ awarded: 4 + 4 })
+  it('퍼펙트와 팀 퍼펙트도 성공할 때마다 1장씩 받는다 [확정 2026-12-24]', () => {
+    const twice = { passed: true, succeeded: [['perfect', 'perfect'], ['perfect']], teamSucceeded: ['team-perfect', 'team-perfect'] }
+    expect(entryOf(must(judgeEntry(bowling(), 1, twice)), 1)).toMatchObject({ awarded: 4 + 3 + 2 })
   })
 
   it('고른 미션 3개를 모두 성공하고 히든 미션을 더 성공해도 된다 (최대 개수에 넣지 않는다)', () => {
@@ -404,7 +402,7 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
     expect(judgeAndStart(must(addEntry(openEvent(), [['double'], []], NOW)), 1, PASSED)).toBeNull()
   })
 
-  it('같은 미션을 받을 수 있는 횟수는 사이드와 2장짜리 한 번, 그 밖의 히든은 10번', () => {
+  it('같은 미션을 받을 수 있는 횟수는 사이드 한 번, 히든 10번', () => {
     expect(Object.fromEntries(SETUP.missions.map((m) => [m.id, timesAllowed(m)]))).toEqual({
       double: 1,
       turkey: 1,
@@ -412,9 +410,9 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
       fifth: 1,
       'one-one': 1,
       'seven-ten': 10,
-      perfect: 1,
+      perfect: 10,
       'two-480': 10,
-      'team-perfect': 1,
+      'team-perfect': 10,
     })
   })
 })

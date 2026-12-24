@@ -23,6 +23,7 @@ import {
   timesAllowed,
 } from '../domain/entry'
 import type { Judgement } from '../domain/entry'
+import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, Entry, Mission } from '../domain/types'
 import { ROUTES, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
@@ -446,7 +447,7 @@ function SuccessCell({
         )}
       </div>
       <strong id={`${id}-draws`} className="check-draws">
-        {mission.draws}장
+        {DRAWS_PER_MISSION}장
       </strong>
     </li>
   )
@@ -474,7 +475,7 @@ function HiddenFold({
 }) {
   const done = missions
     .filter((m) => ids.includes(m.id))
-    .map((m) => (timesAllowed(m) === 1 ? nameOf(m) : `${nameOf(m)} ${timesOf(ids, m.id)}번`))
+    .map((m) => `${nameOf(m)} ${timesOf(ids, m.id)}번`)
   return (
     <Fold
       title={title}
@@ -486,30 +487,16 @@ function HiddenFold({
       <ul className="check-list">
         {missions.map((m) => {
           const times = timesOf(ids, m.id)
-          const max = timesAllowed(m)
-          if (max === 1) {
-            return (
-              <SuccessCell
-                key={m.id}
-                id={`${idPrefix}-${m.id}`}
-                mission={m}
-                on={times > 0}
-                locked={locked}
-                onLocked={onLocked}
-                onChange={(on) => onChange(m.id, on ? 1 : 0)}
-              />
-            )
-          }
           // 성공할 때마다 주는 미션은 횟수를 센다 [확정 2026-12-17]
           return (
             <li key={m.id} className={`mission-cell${times > 0 ? ' mission-cell--on' : ''}`}>
               <Stepper
                 id={`${idPrefix}-${m.id}`}
                 label={nameOf(m)}
-                notes={[meaningOf(m), `성공할 때마다 ${m.draws}장`].filter((note) => note !== null)}
+                notes={[meaningOf(m), `성공할 때마다 ${DRAWS_PER_MISSION}장`].filter((note) => note !== null)}
                 value={times}
                 min={0}
-                max={max}
+                max={timesAllowed(m)}
                 unit="번"
                 onChange={(next) => onChange(m.id, next)}
               />

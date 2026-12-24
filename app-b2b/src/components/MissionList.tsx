@@ -1,5 +1,7 @@
+import { useState } from 'react'
+import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { Mission } from '../domain/types'
-import { meaningOf } from './missionText'
+import { MissionInfoButton, MissionInfoSheet } from './MissionInfo'
 
 /** 고르지 않아도 되는 히든 미션 안내 (미션 고르기): 혼자 하는 것과 팀이 하는 것 */
 export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
@@ -11,8 +13,8 @@ export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
         <MissionGroup
           id="mission-solo"
           title="히든 미션 · 개인"
-          // 고르지 않아도 인정 [확정 2026-12-21], 성공할 때마다·2장짜리는 한 번 [확정 2026-12-17]
-          rule="고르지 않아도 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 사람에게 한 번만 줘요."
+          // 고르지 않아도 인정 [확정 2026-12-21], 성공할 때마다 [확정 2026-12-17], 1장씩 [확정 2026-12-24]
+          rule={`고르지 않아도 성공할 때마다 ${DRAWS_PER_MISSION}장씩 줘요.`}
           missions={solo}
           ticket="뽑기권"
         />
@@ -21,7 +23,7 @@ export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
         <MissionGroup
           id="mission-team"
           title="히든 미션 · 팀"
-          rule="고르지 않아도 2명 이상인 팀이 함께 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 번만 줘요."
+          rule={`고르지 않아도 2명 이상인 팀이 함께 성공할 때마다 팀에 ${DRAWS_PER_MISSION}장을 줘요.`}
           missions={team}
           // 팀 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다 [제안] (domain/entry.ts countAward, PRD_B2B 9장)
           ticket="팀에 뽑기권"
@@ -41,6 +43,7 @@ type GroupProps = {
 }
 
 function MissionGroup({ id, title, rule, missions, ticket }: GroupProps) {
+  const [info, setInfo] = useState<Mission | null>(null)
   return (
     <div role="group" className="counter-mission-group" aria-labelledby={`${id}-title`}>
       <div className="counter-mission-band">
@@ -51,16 +54,17 @@ function MissionGroup({ id, title, rule, missions, ticket }: GroupProps) {
         {missions.map((m) => (
           <li key={m.id} className="counter-mission">
             <p className="counter-mission-name">{m.name.trim() || '이름 없는 미션'}</p>
-            {meaningOf(m) && <p className="counter-mission-meaning">{meaningOf(m)}</p>}
+            <MissionInfoButton mission={m} onOpen={() => setInfo(m)} />
             <p className="counter-mission-foot">
               <span>{m.level}</span>
               <strong>
-                {ticket} {m.draws}장
+                {ticket} {DRAWS_PER_MISSION}장
               </strong>
             </p>
           </li>
         ))}
       </ul>
+      {info && <MissionInfoSheet mission={info} ticket={ticket} onClose={() => setInfo(null)} />}
     </div>
   )
 }

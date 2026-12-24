@@ -1,3 +1,4 @@
+import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { Mission, PlayerKind } from '../domain/types'
 import { KIND_NAME } from './kinds'
 import { meaningOf } from './missionText'
@@ -51,7 +52,7 @@ export function PickedCards({
                       {m.name.trim()}
                       {meaningOf(m) && <span className="picked-meaning">{meaningOf(m)}</span>}
                     </span>{' '}
-                    <strong>뽑기권 {m.draws}장</strong>
+                    <strong>뽑기권 {DRAWS_PER_MISSION}장</strong>
                   </li>
                 ))}
               </ul>

@@ -3,7 +3,7 @@
 
 import { drawCapsule } from './capsule'
 import { kindsToAsk, raisedScore } from './score'
-import { isSameRules } from './setup'
+import { DRAWS_PER_MISSION, isSameRules } from './setup'
 import type { AppState, DrawRecord, Entry, EventSetup, Mission, Player, PlayerKind } from './types'
 
 /** 번호 하나로 접수할 수 있는 팀 인원 [제안] */
@@ -35,7 +35,7 @@ export type Award = { base: number; personal: number; solo: number; team: number
 export function countAward(setup: EventSetup, { passed, succeeded, teamSucceeded }: Judgement): Award {
   if (!passed) return { base: 0, personal: 0, solo: 0, team: 0, total: 0 }
   const drawsOf = (ids: readonly string[], kind: Mission['kind']) =>
-    ids.reduce((sum, id) => sum + (missionOf(setup, id, kind)?.draws ?? 0), 0)
+    ids.filter((id) => missionOf(setup, id, kind) !== undefined).length * DRAWS_PER_MISSION
 
   const base = setup.baseDraws * succeeded.length
   const personal = drawsOf(succeeded.flat(), 'personal')
@@ -116,9 +116,8 @@ function arePersonal(setup: EventSetup, ids: readonly string[]): boolean {
   return new Set(ids).size === ids.length && ids.every((id) => missionOf(setup, id, 'personal') !== undefined)
 }
 
-/** 한 사람(팀 미션은 한 팀)이 같은 미션을 성공으로 받을 수 있는 횟수. 사이드 미션과 2장짜리는 한 번 [확정 2026-12-17] */
-export const timesAllowed = (mission: Mission): number =>
-  mission.kind === 'personal' || mission.draws >= 2 ? 1 : MAX_HIDDEN_REPEAT
+/** 한 사람(팀 미션은 한 팀)이 같은 미션을 성공으로 받을 수 있는 횟수. 사이드 미션은 한 번 [확정 2026-12-16] */
+export const timesAllowed = ({ kind }: Mission): number => (kind === 'personal' ? 1 : MAX_HIDDEN_REPEAT)
 
 /** 모두 그 칸의 히든 미션이고, 같은 미션은 받을 수 있는 횟수까지만 들어 있는지 */
 function areHidden(setup: EventSetup, ids: readonly string[], kind: 'solo' | 'team'): boolean {

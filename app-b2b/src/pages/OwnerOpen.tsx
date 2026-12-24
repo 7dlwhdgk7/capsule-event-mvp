@@ -292,9 +292,7 @@ export default function OwnerOpen() {
                     <h3 className="field-label">{KIND_TITLE[kind]}</h3>
                     <ul className="mission-chips">
                       {list.map((m) => (
-                        <li key={m.id}>
-                          {m.name.trim() || '이름 없는 미션'} <span className="mission-chip-draws">{m.draws}장</span>
-                        </li>
+                        <li key={m.id}>{m.name.trim() || '이름 없는 미션'}</li>
                       ))}
                     </ul>
                   </div>

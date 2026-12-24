@@ -1,7 +1,9 @@
 // 기기(브라우저) 저장과 불러오기 (Task 2)
+import { MISSION_CATALOG } from '../data/missions'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
+import { countAward, setupOf } from '../domain/entry'
 import { NO_SCORE_RULES } from '../domain/score'
-import type { AppState, ScoreRules } from '../domain/types'
+import type { AppState, Entry, Mission, ScoreRules } from '../domain/types'
 import { isAppState, isRec } from './validate'
 
 export const STORAGE_KEY = 'bowling-capsule-b2b:v1'
@@ -34,15 +36,38 @@ export function createInitialState(): AppState {
   }
 }
 
-/** 점수가 오르지 않고 핸디와 프로 점수도 없는 규칙 */
+/** 2026-12-24에 바꾼 난이도 이름. '운'은 추천 미션이면 새 추천 목록의 난이도를 따르고, 직접 추가한 미션이면 보통 */
+const NEW_LEVEL = new Map<unknown, Mission['level']>([
+  ['초보', '쉬움'],
+  ['중급', '보통'],
+  ['고급', '어려움'],
+])
+
+/** 2026-12-24 전에 저장한 미션: 난이도를 새 이름으로 바꾸고, 이제 모두 1장이라 쓰지 않는 장수를 뺀다 */
+function renewMission(mission: unknown): unknown {
+  if (!isRec(mission)) return mission
+  const { draws: _, ...rest } = mission
+  const level =
+    mission.level === '운'
+      ? (MISSION_CATALOG.find((m) => m.id === mission.id)?.level ?? '보통')
+      : (NEW_LEVEL.get(mission.level) ?? mission.level)
+  return { ...rest, level }
+}
+
 /**
  * 2026-12-24 전에 저장한 기록에는 점수 규칙과 이용 안내가 없다.
  * 아직 준비 중이면 시트 값으로, 이미 열었던 이벤트와 바뀌기 전 내용에는 없던 대로 채운다: 진행 중인 규칙이 저절로 바뀌지 않게
  */
-function fillRules(state: unknown): unknown {
+function renew(state: unknown): unknown {
   if (!isRec(state)) return state
   const fill = (setup: unknown, rules: { scoreRules: ScoreRules; notice: string }) =>
-    isRec(setup) && setup.scoreRules === undefined ? { ...setup, ...rules } : setup
+    isRec(setup)
+      ? {
+          ...setup,
+          ...(Array.isArray(setup.missions) && { missions: setup.missions.map(renewMission) }),
+          ...(setup.scoreRules === undefined && rules),
+        }
+      : setup
   const none = { scoreRules: NO_SCORE_RULES, notice: '' }
   const opened = state.status !== 'preparing'
   return {
@@ -50,7 +75,33 @@ function fillRules(state: unknown): unknown {
     ...(opened && isRec(state.setup) && state.setup.scoreRules === undefined && { noRules: true }),
     setup: fill(state.setup, opened ? none : { scoreRules: SHEET_SCORE_RULES, notice: SHEET_NOTICE }),
     ...(Array.isArray(state.pastSetups) && { pastSetups: state.pastSetups.map((past) => fill(past, none)) }),
-    ...(state.cleared !== undefined && { cleared: fillRules(state.cleared) }),
+    ...(state.cleared !== undefined && { cleared: renew(state.cleared) }),
+  }
+}
+
+/** 미션마다 장수를 정하던 때의 기록인지 (2026-12-24 전) */
+const hadDraws = (raw: string) => /"draws":\d/.test(raw)
+
+/**
+ * 그때 성공을 확인하고 아직 한 장도 뽑지 않은 번호는 받을 장수를 새 규칙(미션마다 1장)으로 다시 센다.
+ * 그대로 두면 직원 화면 목록에는 4장, 번호를 열면 3장으로 보인다. 한 장이라도 뽑은 번호는 바꾸지 않는다
+ */
+function recount(state: AppState): AppState {
+  const recounted = (e: Entry): Entry =>
+    (e.status === 'ready' || e.status === 'drawing') && e.drawn === 0 && e.voided === 0
+      ? {
+          ...e,
+          awarded: countAward(setupOf(state, e), {
+            passed: e.passed === true,
+            succeeded: e.players.map((p) => p.succeeded),
+            teamSucceeded: e.teamSucceeded,
+          }).total,
+        }
+      : e
+  return {
+    ...state,
+    entries: state.entries.map(recounted),
+    ...(state.cleared && { cleared: recount(state.cleared) }),
   }
 }
 
@@ -70,8 +121,9 @@ export function loadState(): LoadResult {
   }
   if (raw === null) return { kind: 'ok', state: createInitialState() }
   try {
-    const parsed = fillRules(JSON.parse(raw))
-    return isAppState(parsed) ? { kind: 'ok', state: parsed } : { kind: 'broken' }
+    const parsed = renew(JSON.parse(raw))
+    if (!isAppState(parsed)) return { kind: 'broken' }
+    return { kind: 'ok', state: hadDraws(raw) ? recount(parsed) : parsed }
   } catch {
     return { kind: 'broken' }
   }

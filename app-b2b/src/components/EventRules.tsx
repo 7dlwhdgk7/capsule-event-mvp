@@ -1,6 +1,6 @@
 import { MAX_PLAYERS } from '../domain/entry'
 import { handicapOf } from '../domain/score'
-import { noticeLines, teamScore } from '../domain/setup'
+import { DRAWS_PER_MISSION, noticeLines, teamScore } from '../domain/setup'
 import type { EventSetup } from '../domain/types'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -46,7 +46,10 @@ export function EventRules({ setup, raised }: { setup: EventSetup; raised: numbe
           <>
             <dt>미션 뽑기권</dt>
             {/* 달성 점수보다 낮으면 모든 미션이 실패 [확정 2026-12-16] */}
-            <dd>달성 점수 이상이어야 성공한 미션의 뽑기권도 받아요</dd>
+            <dd>
+              성공한 미션마다 {DRAWS_PER_MISSION}장
+              <span className="rule-sub">달성 점수 이상이어야 받아요</span>
+            </dd>
           </>
         )}
         {/* 그날까지만 [확정 2026-12-21]. 자정을 넘겨 여는 볼링장도 있어 날짜가 아니라 영업으로 적는다 */}

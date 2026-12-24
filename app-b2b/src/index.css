@@ -912,7 +912,7 @@ nav a {
 }
 
 /* 아주 좁으면(200% 확대 포함) 1칸 */
-@media (max-width: 319px) {
+@media (max-width: 339px) {
   .mission-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -984,15 +984,6 @@ nav a {
   min-width: 0;
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-
-.mission-draws {
-  flex: none;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--on-ink);
-  font-size: var(--fs-sub);
 }
 
 .card .mission-meaning {
@@ -1332,12 +1323,6 @@ a.button {
   font-weight: 700;
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-
-.mission-chip-draws {
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-  font-weight: 400;
 }
 
 .open-clear .section-title {
@@ -1904,7 +1889,7 @@ a.button {
 }
 
 /* 아주 좁으면(200% 확대 포함) 1칸 */
-@media (max-width: 319px) {
+@media (max-width: 339px) {
   .counter-mission-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1918,6 +1903,7 @@ a.button {
 }
 
 .counter-mission {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1931,11 +1917,6 @@ a.button {
   line-height: 1.4;
 }
 
-.counter-mission-meaning {
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-}
-
 .counter-mission-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1946,7 +1927,7 @@ a.button {
   font-size: var(--fs-sub);
 }
 
-/* '뽑기권 2장'은 줄 중간에서 끊지 않는다 */
+/* '뽑기권 1장'은 줄 중간에서 끊지 않는다 */
 .counter-mission-foot strong {
   white-space: nowrap;
 }
@@ -2047,9 +2028,65 @@ a.button {
   }
 }
 
-.pick-grid .mission-meaning {
+/* 미션 상자 오른쪽 위의 i. 그림은 24px, 누르는 곳은 44px. 상자 전체를 덮는 고르기 버튼보다 앞에 있다 */
+.mission-info {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--touch-icon);
+  height: var(--touch-icon);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
   color: var(--text-sub);
-  font-size: var(--fs-sub);
+  cursor: pointer;
+}
+
+.mission-info svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+/* 이름이 길어도 i 아래로 들어가지 않는다 */
+.pick-grid .mission-cell:has(.mission-info) .mission-toggle,
+.counter-mission:has(.mission-info) .counter-mission-name {
+  padding-right: 26px;
+}
+
+/* 이름이 두 줄이어도 동그라미와 i 는 첫 줄에 맞춘다 */
+.pick-grid .mission-toggle {
+  align-items: flex-start;
+}
+
+.pick-grid .mission-mark {
+  margin-top: 2px;
+}
+
+/* 미션 설명 창 */
+.sheet .mission-info-text {
+  margin: 8px 0 16px;
+  color: var(--text);
+  font-size: var(--fs-section);
+}
+
+.sheet .mission-info-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mission-info-close {
+  width: 100%;
+  min-height: var(--touch-main);
 }
 
 /* 모두 골라 더 고를 수 없는 칸 */

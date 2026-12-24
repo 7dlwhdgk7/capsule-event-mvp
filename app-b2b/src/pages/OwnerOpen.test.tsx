@@ -82,23 +82,22 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
     expect(button(OPEN)).not.toHaveAccessibleDescription()
   })
 
-  it('켠 미션은 칸별로 이름과 뽑기권 수가 보인다', () => {
-    const mission = (id: string, name: string, kind: Mission['kind'], draws = 1): Mission => ({
+  it('켠 미션은 칸별로 이름이 보인다', () => {
+    const mission = (id: string, name: string, kind: Mission['kind']): Mission => ({
       id,
       name,
       meaning: '',
-      level: '중급',
-      draws,
+      level: '보통',
       kind,
     })
-    startWith({ ...READY, setup: { ...READY.setup, missions: [mission('a', '9/X', 'personal'), mission('b', '1 1', 'personal', 2), mission('d', '퍼펙트', 'solo', 2), mission('c', '2인 480점 이상', 'team')] } })
+    startWith({ ...READY, setup: { ...READY.setup, missions: [mission('a', '9/X', 'personal'), mission('b', '1 1', 'personal'), mission('d', '퍼펙트', 'solo'), mission('c', '2인 480점 이상', 'team')] } })
     const missions = card('미션')
     expect(missions).toHaveTextContent('4개 · 사이드 2 · 히든 2')
     expect(within(missions).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '9/X 1장',
-      '1 1 2장',
-      '퍼펙트 2장',
-      '2인 480점 이상 1장',
+      '9/X',
+      '1 1',
+      '퍼펙트',
+      '2인 480점 이상',
     ])
   })
 
@@ -169,7 +168,7 @@ describe('이벤트 열기', () => {
     expect(link('이벤트 내용 고치기')).toHaveFocus()
     view.unmount()
 
-    const twin = (id: string): Mission => ({ id, name: '9/X', meaning: '', level: '중급', draws: 1, kind: 'personal' })
+    const twin = (id: string): Mission => ({ id, name: '9/X', meaning: '', level: '보통', kind: 'personal' })
     startWith({ ...READY, setup: { ...READY.setup, missions: [twin('a'), twin('b')] } })
     expect(button(OPEN)).toHaveAccessibleDescription('이름이 같은 미션이 있어요.')
     await press(OPEN)

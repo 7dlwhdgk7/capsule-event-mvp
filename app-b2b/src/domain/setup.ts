@@ -12,10 +12,10 @@ export const BASE_DRAWS_RANGE = { min: 0, max: 5 } as const
 /** 한 사람이 고를 수 있는 사이드 미션 수. 처음 값 3개 [확정 2026-12-16], 고를 수 있는 범위는 [제안] */
 export const MAX_PICKS_RANGE = { min: 1, max: 5 } as const
 
-/** 미션 하나를 성공하면 받는 뽑기권 수 [확정 2026-12-16] */
-export const MISSION_DRAWS = [1, 2] as const
+/** 미션 하나를 성공하면 받는 뽑기권 수. 어떤 미션이든 같고, 사장님도 바꾸지 않는다 [확정 2026-12-24] */
+export const DRAWS_PER_MISSION = 1
 
-export const MISSION_LEVELS = ['초보', '중급', '고급', '운'] as const satisfies readonly Mission['level'][]
+export const MISSION_LEVELS = ['쉬움', '보통', '어려움'] as const satisfies readonly Mission['level'][]
 
 export type SetupProblem =
   /** 이벤트 이름이 비었음 */

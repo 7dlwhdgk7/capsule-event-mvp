@@ -1,6 +1,6 @@
 // 저장값이 망가지지 않았는지 검사한다. 하나라도 어긋나면 고치지 않고 '망가짐'으로 본다.
 import { isRoundOver } from '../domain/capsule'
-import { BAD_PRO } from '../domain/setup'
+import { BAD_PRO, MISSION_LEVELS } from '../domain/setup'
 import type { AppState, CapsuleBox, DrawRecord, Entry, EventSetup, Mission, Player, Prize, ScoreRules } from '../domain/types'
 
 type Rec = Record<string, unknown>
@@ -23,8 +23,7 @@ const isMission = (v: unknown): v is Mission =>
   isText(v.id) &&
   isText(v.name) &&
   isText(v.meaning) &&
-  isOneOf(v.level, ['초보', '중급', '고급', '운']) &&
-  isCount(v.draws) &&
+  isOneOf(v.level, MISSION_LEVELS) &&
   isOneOf(v.kind, ['personal', 'solo', 'team'])
 
 const isScoreRules = (v: unknown): v is ScoreRules =>

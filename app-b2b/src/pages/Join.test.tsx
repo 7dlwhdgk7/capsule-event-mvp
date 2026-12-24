@@ -179,9 +179,8 @@ describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
 })
 
 describe('미션 고르기', () => {
-  it('켠 사이드 미션만 뜻·난이도·뽑기권과 함께 고를 수 있고, 히든 미션은 안내만 보인다', async () => {
-    const [double] = SETUP.missions
-    show(withSetup({ missions: [{ ...double, meaning: '1·2프레임 모두 스트라이크' }, ...SETUP.missions.slice(1)] }))
+  it('켠 사이드 미션만 난이도·뽑기권과 함께 고를 수 있고, 히든 미션은 안내만 보인다', async () => {
+    show()
     await press('2명')
     expect(screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed')).map((b) => b.textContent)).toEqual([
       '더블 스타트',
@@ -190,12 +189,55 @@ describe('미션 고르기', () => {
       '5프레임 X',
       '1 1',
     ])
-    expect(button('더블 스타트')).toHaveAccessibleDescription('1·2프레임 모두 스트라이크 중급 뽑기권 1장')
-    expect(button('1 1')).toHaveAccessibleDescription('중급 뽑기권 2장')
+    expect(button('더블 스타트')).toHaveAccessibleDescription('보통 뽑기권 1장')
+    expect(button('1 1')).toHaveAccessibleDescription('보통 뽑기권 1장')
     const info = screen.getByRole('region', { name: '고르지 않아도 되는 미션' })
-    expect(within(info).queryByRole('button')).not.toBeInTheDocument()
+    // 히든 미션은 고르는 곳이 아니다 (설명을 보는 i 만 있다)
+    expect(info.querySelector('[aria-pressed]')).toBeNull()
     expect(within(info).getByRole('group', { name: '히든 미션 · 개인' })).toHaveTextContent('칠 텐')
     expect(within(info).getByRole('group', { name: '히든 미션 · 팀' })).toHaveTextContent('2인 480점 이상')
+  })
+
+  it('미션의 뜻은 상자에 적지 않고, 오른쪽 위 i 를 누르면 창으로 보여 준다 [확정 2026-12-24]', async () => {
+    const WHAT = '1·2프레임 모두 스트라이크'
+    const HARD = '7번과 10번 핀만 남은 스플릿을 스페어로 처리'
+    const missions = SETUP.missions.map((m) =>
+      m.id === 'double' ? { ...m, meaning: WHAT } : m.id === 'seven-ten' ? { ...m, meaning: HARD, level: '어려움' as const } : m,
+    )
+    show(withSetup({ missions, maxPicks: 1 }))
+    await press('2명')
+    expect(screen.queryByText(WHAT)).not.toBeInTheDocument()
+    expect(screen.queryByText(HARD)).not.toBeInTheDocument()
+    // 뜻을 적지 않은 미션에는 i 가 없다
+    expect(screen.getAllByRole('button', { name: /설명 보기$/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      '더블 스타트 설명 보기',
+      '칠 텐 설명 보기',
+    ])
+
+    // 설명을 봐도 고른 것이 되지 않는다
+    await press('더블 스타트 설명 보기')
+    expect(within(screen.getByRole('dialog', { name: '더블 스타트' })).getByText(WHAT)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveTextContent('보통 뽑기권 1장')
+    await press('닫기')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(isOn('더블 스타트')).toBe(false)
+
+    // 다 골라 더 고를 수 없는 미션과 히든 미션도 설명은 볼 수 있다
+    await pick('터키')
+    await press('더블 스타트 설명 보기')
+    expect(screen.getByRole('dialog', { name: '더블 스타트' })).toBeInTheDocument()
+    expect(status()).not.toContain('바꾸려면')
+    await press('닫기')
+    await press('칠 텐 설명 보기')
+    expect(screen.getByRole('dialog', { name: '칠 텐' })).toHaveTextContent(`${HARD}어려움 뽑기권 1장`)
+    await press('닫기')
+
+    // 확인 화면에는 고른 미션의 뜻을 그대로 적는다
+    await pick('터키')
+    await pick('더블 스타트')
+    await press('볼러 2 고르기')
+    await press('고르지 않고 넘어가기')
+    expect(within(screen.getByRole('list', { name: '고른 미션' })).getByText(WHAT)).toBeInTheDocument()
   })
 
   it('히든 미션은 주는 규칙, 난이도, 뽑기권을 함께 안내하고, 이름을 비운 미션은 뺀다', async () => {
@@ -204,12 +246,12 @@ describe('미션 고르기', () => {
     await press('2명')
     const group = (name: string) => screen.getByRole('group', { name })
     expect(group('히든 미션 · 개인')).toHaveTextContent(
-      '고르지 않아도 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 사람에게 한 번만 줘요.',
+      '고르지 않아도 성공할 때마다 1장씩 줘요.',
     )
-    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트중급뽑기권 2장/)
-    expect(group('히든 미션 · 팀')).toHaveTextContent('고르지 않아도 2명 이상인 팀이 함께 성공하면 줘요.')
+    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트보통뽑기권 1장/)
+    expect(group('히든 미션 · 팀')).toHaveTextContent('고르지 않아도 2명 이상인 팀이 함께 성공할 때마다 팀에 1장을 줘요.')
     // 히든(팀) 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다
-    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트중급팀에 뽑기권 2장$/)
+    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트보통팀에 뽑기권 1장$/)
     expect(screen.queryByText('이름 없는 미션')).not.toBeInTheDocument()
     expect(screen.getByText('모든 미션은 한 게임 안에서 판정해요.')).toBeInTheDocument()
   })
@@ -232,7 +274,7 @@ describe('미션 고르기', () => {
     await pick('1 1')
     await press('고른 내용 확인')
     // 고른 순서가 아니라 화면에 보이던 순서
-    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장끝자리 0 뽑기권 1장1 1 뽑기권 2장'])
+    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장끝자리 0 뽑기권 1장1 1 뽑기권 1장'])
   })
 
   it('앞사람에게 보인 안내는 다음 볼러 화면에 남지 않는다', async () => {
@@ -267,7 +309,7 @@ describe('미션 고르기', () => {
     await press('고르지 않고 넘어가기')
     await pick('1 1')
     await press('고른 내용 확인')
-    expect(cards()).toEqual(['볼러 1고른 미션 없음', '볼러 21 1 뽑기권 2장'])
+    expect(cards()).toEqual(['볼러 1고른 미션 없음', '볼러 21 1 뽑기권 1장'])
   })
 
   it('혼자면 볼러 번호 대신 미션 고르기라고 보이고, 팀 미션 안내는 없다', async () => {
@@ -375,7 +417,7 @@ describe('확인 화면', () => {
     await press('고른 내용 확인')
     expect(cards()).toEqual([
       '볼러 1더블 스타트 뽑기권 1장',
-      '볼러 2터키 뽑기권 1장1 1 뽑기권 2장',
+      '볼러 2터키 뽑기권 1장1 1 뽑기권 1장',
       '볼러 3끝자리 0 뽑기권 1장',
     ])
   })

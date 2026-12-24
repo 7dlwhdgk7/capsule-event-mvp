@@ -131,8 +131,14 @@ function play(start: AppState, random: () => number, stop: (s: AppState, teams: 
 const opened = () => must(openEvent(readyState()), '이벤트 열기')
 /** 10팀이 뽑은 상태 */
 const running = () => play(opened(), seeded(20261218), (_, teams) => teams >= 10)
-/** 1등이 모두 나올 때까지 뽑은 상태 */
-const roundOver = () => play(opened(), seeded(20261219), () => false)
+/**
+ * 1등이 모두 나올 때까지 뽑은 상태. 새 회차에서 이어 뽑는 모습을 보여 주는 장면이라 남은 뽑기권이 있어야 한다.
+ * 미션 규칙이 바뀌면 뽑는 순서도 달라진다. 여기서 멈추면 뽑기권이 남는 숫자로 바꾸고, 대본(docs/Demo_B2B.md ⑬)의 번호도 고친다.
+ */
+const roundOver = () => {
+  const s = play(opened(), seeded(20261226), () => false)
+  return must(leftoverTickets(s) > 0 ? s : null, '뽑기권을 남긴 채 1등을 모두 뽑기')
+}
 
 // ── 장면 ─────────────────────────────────────────────
 

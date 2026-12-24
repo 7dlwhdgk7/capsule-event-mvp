@@ -4,12 +4,11 @@ import type { AppState, EventSetup, Mission, Prize } from '../../src/domain/type
 import { NO_SCORE_RULES } from '../../src/domain/score'
 import { PRIZES_500 } from './capsule'
 
-const mission = (id: string, name: string, kind: Mission['kind'], draws = 1): Mission => ({
+const mission = (id: string, name: string, kind: Mission['kind']): Mission => ({
   id,
   name,
   meaning: name,
-  level: '중급',
-  draws,
+  level: '보통',
   kind,
 })
 
@@ -24,11 +23,11 @@ export const SETUP: EventSetup = {
     mission('turkey', '터키', 'personal'),
     mission('zero', '끝자리 0', 'personal'),
     mission('fifth', '5프레임 X', 'personal'),
-    mission('one-one', '1 1', 'personal', 2),
+    mission('one-one', '1 1', 'personal'),
     mission('seven-ten', '칠 텐', 'solo'),
-    mission('perfect', '퍼펙트', 'solo', 2),
+    mission('perfect', '퍼펙트', 'solo'),
     mission('two-480', '2인 480점 이상', 'team'),
-    mission('team-perfect', '팀 퍼펙트', 'team', 2),
+    mission('team-perfect', '팀 퍼펙트', 'team'),
   ],
   // 점수가 오르지 않고 구분도 묻지 않는 이벤트. 점수 규칙은 src/domain/score.test.ts 와 화면 테스트에서 따로 켠다
   scoreRules: NO_SCORE_RULES,

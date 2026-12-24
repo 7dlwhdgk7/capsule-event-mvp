@@ -498,8 +498,8 @@ describe('열린 동안 고칠 수 있는 것', () => {
       baseDraws: 5,
       maxPicks: 1,
       missions: [
-        { ...first, name: '더블', meaning: '1·2프레임 스트라이크', draws: 2, kind: 'team' as const, level: '운' as const },
-        { id: 'new', name: '새 미션', meaning: '', level: '중급' as const, draws: 1, kind: 'personal' as const },
+        { ...first, name: '더블', meaning: '1·2프레임 스트라이크', kind: 'team' as const, level: '어려움' as const },
+        { id: 'new', name: '새 미션', meaning: '', level: '보통' as const, kind: 'personal' as const },
       ],
     }
     expect(keepStructure(SETUP, edited)).toEqual({

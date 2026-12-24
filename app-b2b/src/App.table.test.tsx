@@ -1,6 +1,6 @@
 // Task 18: 기획서(PRD_B2B) 9장 '검증용 예시 데이터' 표를 한 줄씩 실제 화면에서 확인한다.
 // 표의 순서와 이름을 그대로 따른다. 볼링장을 나누는 마지막 줄(B-01)은 이 시험판에 없어 21줄이다.
-// 회원1은 볼러 1, 회원2는 볼러 2. 기본 뽑기권은 1인당 2장, 미션은 1장(퍼펙트는 2장)이다.
+// 회원1은 볼러 1, 회원2는 볼러 2. 기본 뽑기권은 1인당 2장, 미션은 모두 1장이다.
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -129,16 +129,16 @@ describe('확률과 뽑기권', () => {
     startsWith(5)
   })
 
-  it('회원2가 고르지 않은 칠 텐(1장)을 2번, 퍼펙트(2장)를 1번 성공: 2 × 2 + 2 + 2 = 8장', () => {
+  it('회원2가 고르지 않은 칠 텐을 2번, 퍼펙트를 1번 성공: 2 × 2 + 2 + 1 = 7장', () => {
     start()
     pairAtCheck()
     press('통과')
     press(/^볼러 2 히든 미션/)
     press('칠 텐 늘리기')
     press('칠 텐 늘리기')
-    press('퍼펙트')
-    expect(barText()).toContain('= 8장')
-    startsWith(8)
+    press('퍼펙트 늘리기')
+    expect(barText()).toContain('= 7장')
+    startsWith(7)
   })
 
   it('달성 점수를 못 넘겼고 회원1은 고른 미션을 해냄: 모든 미션 실패, 0장', () => {

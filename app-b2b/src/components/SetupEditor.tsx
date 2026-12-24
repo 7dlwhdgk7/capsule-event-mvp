@@ -8,7 +8,7 @@ import {
   BASE_DRAWS_RANGE,
   MAX_BASE_SCORE,
   MAX_PICKS_RANGE,
-  MISSION_DRAWS,
+  DRAWS_PER_MISSION,
   MISSION_LEVELS,
   BAD_PRO,
   findSetupProblems,
@@ -44,19 +44,19 @@ const SECTIONS: readonly { kind: Kind; title: string; note: string; add: string 
   {
     kind: 'personal',
     title: '사이드 미션',
-    note: '볼러가 미리 고른 미션만 인정해요. 같은 미션은 한 번만 줘요.',
+    note: `볼러가 미리 고른 미션만 인정해요. 성공하면 ${DRAWS_PER_MISSION}장을 주고, 같은 미션은 한 번만 줘요.`,
     add: '사이드 미션 직접 추가',
   },
   {
     kind: 'solo',
     title: '히든 미션 · 개인',
-    note: '고르지 않아도 성공한 볼러에게 줘요. 성공할 때마다 주고, 2장짜리는 한 사람에게 한 번만 줘요.',
+    note: `고르지 않아도 성공한 볼러에게 줘요. 성공할 때마다 ${DRAWS_PER_MISSION}장씩 줘요.`,
     add: '히든 미션(개인) 직접 추가',
   },
   {
     kind: 'team',
     title: '히든 미션 · 팀',
-    note: '고르지 않아도 팀이 함께 성공하면 줘요. 성공할 때마다 주고, 2장짜리는 한 번만 줘요.',
+    note: `고르지 않아도 팀이 함께 성공하면 줘요. 성공할 때마다 팀에 ${DRAWS_PER_MISSION}장을 줘요.`,
     add: '히든 미션(팀) 직접 추가',
   },
 ]
@@ -185,7 +185,7 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
     )
   }
   const addCustom = (kind: Kind) => {
-    const mission: Mission = { id: newId(), name: '', meaning: '', level: '중급', draws: 1, kind }
+    const mission: Mission = { id: newId(), name: '', meaning: '', level: '보통', kind }
     change([...missions, mission])
     setEditTarget({ id: mission.id, fresh: true, before: mission })
   }
@@ -476,12 +476,6 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
                   <>
                     <span className="mission-mark" aria-hidden="true" />
                     <span className="mission-name">{label}</span>
-                    {m.draws !== 1 && (
-                      <>
-                        {' '}
-                        <span className="mission-draws">{m.draws}장</span>
-                      </>
-                    )}
                   </>
                 )
                 return (
@@ -602,7 +596,7 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
   )
 }
 
-/** 미션 하나의 이름, 뜻, 뽑기권 수, 칸, 난이도. 고치는 대로 저장한다 */
+/** 미션 하나의 이름, 뜻, 칸, 난이도. 고치는 대로 저장한다 */
 function MissionForm({
   mission,
   locked,
@@ -664,19 +658,12 @@ function MissionForm({
       </div>
       {locked ? (
         <p className="sheet-text mission-fixed">
-          뽑기권 {mission.draws}장 · {KIND_LABEL[mission.kind]} · {mission.level}
+          {KIND_LABEL[mission.kind]} · {mission.level}
           <br />
           이벤트가 열린 동안에는 바꿀 수 없어요. 다음 회차에 바꿀 수 있어요.
         </p>
       ) : (
         <>
-          <Choices
-            legend="성공하면 받는 뽑기권"
-            name="mission-draws"
-            options={MISSION_DRAWS.map((n) => ({ value: n, label: `${n}장` }))}
-            value={mission.draws}
-            onChange={(draws) => onChange({ draws })}
-          />
           <Choices
             legend="시트의 칸"
             name="mission-kind"

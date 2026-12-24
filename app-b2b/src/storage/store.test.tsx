@@ -24,8 +24,8 @@ const RUNNING: AppState = {
     baseDraws: 2,
     maxPicks: 3,
     missions: [
-      { id: 'm1', name: '더블 스타트', meaning: '1·2프레임 스트라이크', level: '중급', draws: 1, kind: 'personal' },
-      { id: 'm2', name: '2인 480점', meaning: '2명 합계 480점 이상', level: '고급', draws: 2, kind: 'team' },
+      { id: 'm1', name: '더블 스타트', meaning: '1·2프레임 스트라이크', level: '보통', kind: 'personal' },
+      { id: 'm2', name: '2인 480점', meaning: '2명 합계 480점 이상', level: '어려움', kind: 'team' },
     ],
     scoreRules: NO_SCORE_RULES,
     notice: '',
@@ -172,6 +172,52 @@ describe('저장과 불러오기', () => {
     expect(old(withPast)).toEqual({ ...withPast, noRules: true })
     expect(saveState(old(RUNNING))).toBe(true)
     expect(loadState()).toEqual({ kind: 'ok', state: { ...RUNNING, noRules: true } })
+  })
+
+  it('2026-12-24 전에 저장한 난이도와 장수는 새 규칙으로 바꿔 연다', () => {
+    const old = (id: string, level: string, draws = 1) => ({ id, name: id, meaning: '', level, draws, kind: 'personal' })
+    const missions = [
+      old('a', '초보'),
+      old('b', '중급', 2),
+      old('c', '고급'),
+      // '운'은 추천 미션이면 새 목록의 난이도, 직접 추가한 미션이면 보통
+      old('side-1-1', '운', 2),
+      old('side-ends-0', '운'),
+      old('d', '운'),
+    ]
+    const setup = { ...RUNNING.setup, missions }
+    put({ ...RUNNING, setup, pastSetups: [setup], cleared: { ...RUNNING, setup } })
+    const loaded = loadState()
+    if (loaded.kind !== 'ok') throw new Error(loaded.kind)
+    for (const now of [loaded.state.setup, loaded.state.pastSetups![0], loaded.state.cleared!.setup]) {
+      expect(now.missions.map((m) => m.level)).toEqual(['쉬움', '보통', '어려움', '어려움', '보통', '보통'])
+      expect(now.missions[1]).toEqual({ id: 'b', name: 'b', meaning: '', level: '보통', kind: 'personal' })
+    }
+    // 모르는 난이도는 고치지 않고 망가진 기록으로 본다
+    put({ ...RUNNING, setup: { ...setup, missions: [old('a', '최고')] } })
+    expect(loadState()).toEqual({ kind: 'broken' })
+  })
+
+  it('2장짜리 미션으로 받은 번호는 아직 뽑지 않았으면 1장으로 다시 세고, 뽑기 시작했으면 그대로 둔다', () => {
+    const setup = { ...RUNNING.setup, missions: RUNNING.setup.missions.map((m) => ({ ...m, level: '운', draws: 2 })) }
+    const [entry] = RUNNING.entries
+    const old = {
+      ...RUNNING,
+      setup,
+      entries: [
+        { ...entry, awarded: 6 },
+        { ...entry, no: 2, status: 'ready', awarded: 6, drawn: 0 },
+        { ...entry, no: 3, status: 'done', awarded: 6, drawn: 0, voided: 6 },
+      ],
+    }
+    put({ ...old, cleared: old })
+    const loaded = loadState()
+    if (loaded.kind !== 'ok') throw new Error(loaded.kind)
+    expect(loaded.state.entries.map((e) => e.awarded)).toEqual([6, 5, 6])
+    expect(loaded.state.cleared!.entries.map((e) => e.awarded)).toEqual([6, 5, 6])
+    // 새 규칙으로 저장한 뒤에는 다시 세지 않는다
+    expect(saveState(loaded.state)).toBe(true)
+    expect(loadState()).toEqual(loaded)
   })
 
   it('멈춘 이벤트도 그대로 다시 열린다', () => {
