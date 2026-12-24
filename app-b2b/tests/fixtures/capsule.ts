@@ -1,7 +1,7 @@
 // 캡슐통 테스트 데이터
 import type { Prize } from '../../src/domain/types'
 
-/** PRD_B2B 9장의 18종 500개 구성: 1등 20 / 2등 18 / 3등 154 / 4등 308 */
+/** PRD_B2B 9장의 18종 500개 구성: 1등 11 / 2등 18 / 3등 154 / 4등 317 */
 export { EXAMPLE_PRIZES as PRIZES_500 } from '../../src/data/examplePrizes'
 
 /** 작은 구성 10개: 1등 2종 3개, 4등 7개 (테스트용으로 지어낸 값) */

@@ -2,8 +2,9 @@
 // 모든 함수는 받은 상태를 바꾸지 않는다. 할 수 없는 일이면 null 을 돌려준다.
 
 import { drawCapsule } from './capsule'
+import { kindsToAsk, raisedScore } from './score'
 import { isSameRules } from './setup'
-import type { AppState, DrawRecord, Entry, EventSetup, Mission, Player } from './types'
+import type { AppState, DrawRecord, Entry, EventSetup, Mission, Player, PlayerKind } from './types'
 
 /** 번호 하나로 접수할 수 있는 팀 인원 [제안] */
 export const MAX_PLAYERS = 6
@@ -15,7 +16,7 @@ export const MAX_HIDDEN_REPEAT = 10
 
 /** 직원이 점수판을 보고 누른 결과 */
 export type Judgement = {
-  /** 팀 합계가 기준 점수를 통과했는지 */
+  /** 팀 합계가 달성 점수를 통과했는지 */
   passed: boolean
   /** 볼러마다 성공한 사이드 미션과 혼자 하는 히든 미션 id. 볼러 1, 볼러 2 순서. 히든은 성공한 횟수만큼 넣는다 */
   succeeded: readonly (readonly string[])[]
@@ -27,7 +28,7 @@ export type Judgement = {
 export type Award = { base: number; personal: number; solo: number; team: number; total: number }
 
 /**
- * 기준 점수를 통과하면 기본 뽑기권(1인당)을 주고, 성공한 미션의 뽑기권을 더한다.
+ * 달성 점수를 통과하면 기본 뽑기권(1인당)을 주고, 성공한 미션의 뽑기권을 더한다.
  * 히든 미션은 성공할 때마다 준다 [확정 2026-12-17]. 혼자 하는 것은 그 사람에게, 팀 미션은 인원과 관계없이 팀에 준다 [제안].
  * 통과하지 못하면 모든 미션이 실패이므로 0장 [확정 2026-12-16].
  */
@@ -46,11 +47,11 @@ export function countAward(setup: EventSetup, { passed, succeeded, teamSucceeded
 const missionOf = (setup: EventSetup, id: string, kind: Mission['kind']) =>
   setup.missions.find((m) => m.id === id && m.kind === kind)
 
-/** 이 번호의 미션과 기준 점수. 번호를 받은 뒤에 바뀌었어도 받을 때의 내용이다 [확정 2026-12-22] */
+/** 이 번호의 미션과 달성 점수. 번호를 받은 뒤에 바뀌었어도 받을 때의 내용이다 [확정 2026-12-22] */
 export const setupOf = (state: AppState, { pastSetup }: Entry): EventSetup =>
   (pastSetup === undefined ? undefined : state.pastSetups?.[pastSetup]) ?? state.setup
 
-/** 이 번호를 받은 뒤에 미션이나 기준 점수가 바뀌었는지. 이벤트 이름이나 고를 수 있는 미션 수만 바뀐 것은 세지 않는다 */
+/** 이 번호를 받은 뒤에 미션이나 달성 점수가 바뀌었는지. 이벤트 이름이나 고를 수 있는 미션 수만 바뀐 것은 세지 않는다 */
 export const hasOldSetup = (state: AppState, entry: Entry): boolean => !isSameRules(setupOf(state, entry), state.setup)
 
 /** 번호를 받고 아직 첫 뽑기를 하지 않은 팀. 끝났거나 취소한 번호는 아니다 */
@@ -66,21 +67,31 @@ export function ticketsLeft(entry: Entry): number {
 /**
  * 팀을 등록하고 다음 번호를 붙인다. 이벤트가 진행 중일 때만 할 수 있다.
  * 번호를 받으면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 바꾸는 함수를 두지 않는다.
+ * 달성 점수도 받을 때의 점수로 정해진다 [확정 2026-12-24].
  * @param picks 볼러마다 고른 사이드 미션 id. 하나도 안 고른 사람은 빈 목록
+ * @param kinds 볼러마다 고른 구분. 구분을 묻지 않는 이벤트(kindsToAsk)면 빈 목록
  */
-export function addEntry(state: AppState, picks: readonly (readonly string[])[], now: string): AppState | null {
+export function addEntry(
+  state: AppState,
+  picks: readonly (readonly string[])[],
+  now: string,
+  kinds: readonly PlayerKind[] = [],
+): AppState | null {
   if (state.status !== 'open' || !arePicksAllowed(state.setup, picks)) return null
+  if (!areKindsAllowed(state.setup, kinds, picks.length)) return null
+  const raised = raisedScore(state, Date.parse(now))
   const entry: Entry = {
     // 취소한 번호도 다시 쓰지 않는다
     no: Math.max(0, ...state.entries.map((e) => e.no)) + 1,
     status: 'waiting',
-    players: toPlayers(picks),
+    players: picks.map((ids, i) => ({ picks: [...ids], succeeded: [], ...(kinds.length > 0 && { kind: kinds[i] }) })),
     passed: null,
     teamSucceeded: [],
     awarded: 0,
     drawn: 0,
     voided: 0,
     createdAt: now,
+    ...(raised > 0 && { raised }),
   }
   return { ...state, entries: [...state.entries, entry] }
 }
@@ -92,6 +103,12 @@ function arePicksAllowed(setup: EventSetup, picks: readonly (readonly string[])[
     picks.length <= MAX_PLAYERS &&
     picks.every((ids) => ids.length <= setup.maxPicks && arePersonal(setup, ids))
   )
+}
+
+/** 구분을 묻는 이벤트에서는 사람마다 하나씩, 묻지 않는 이벤트에서는 없어야 한다 */
+function areKindsAllowed({ scoreRules }: EventSetup, kinds: readonly PlayerKind[], people: number): boolean {
+  const asked = kindsToAsk(scoreRules)
+  return kinds.length === (asked.length > 0 ? people : 0) && kinds.every((kind) => asked.includes(kind))
 }
 
 /** 모두 사이드 미션이고, 같은 미션이 두 번 들어 있지 않은지 */
@@ -118,9 +135,6 @@ function isPlayerSuccess(setup: EventSetup, { picks }: Player, ids: readonly str
     areHidden(setup, ids.filter((id) => !picks.includes(id)), 'solo')
   )
 }
-
-const toPlayers = (picks: readonly (readonly string[])[]): Player[] =>
-  picks.map((ids) => ({ picks: [...ids], succeeded: [] }))
 
 // ── 직원: 접수와 성공 확인 ───────────────────────────
 
@@ -154,7 +168,7 @@ export function judgeEntry(state: AppState, no: number, judgement: Judgement): A
     return {
       status: awarded > 0 ? 'ready' : 'done',
       passed,
-      // 기준 점수를 못 넘기면 성공으로 눌러 둔 미션도 모두 실패로 남긴다
+      // 달성 점수를 못 넘기면 성공으로 눌러 둔 미션도 모두 실패로 남긴다
       players: entry.players.map((p, i) => ({ ...p, succeeded: passed ? [...succeeded[i]] : [] })),
       teamSucceeded: passed ? [...teamSucceeded] : [],
       awarded,

@@ -1,20 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { EventRules } from '../components/EventRules'
+import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
 import { PickedCards } from '../components/PickedCards'
 import { Sheet } from '../components/Sheet'
+import { TeamTarget } from '../components/TeamTarget'
+import { kindId } from '../components/kinds'
 import { isFirstPress } from '../components/press'
 import { useIdle } from '../components/useIdle'
+import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { MAX_PLAYERS, addEntry } from '../domain/entry'
-import { teamScore } from '../domain/setup'
-import type { AppState, EventSetup, Mission } from '../domain/types'
+import { kindsToAsk, raisedScore } from '../domain/score'
+import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
+const isChosen = (kind: PlayerKind | null) => kind !== null
 
 /** 아무도 누르지 않은 채 이만큼 지나면 계속할지 묻는다 [제안] */
 export const ASK_MS = 90_000
@@ -22,13 +28,17 @@ export const ASK_MS = 90_000
 export const LEAVE_MS = 20_000
 
 type Step =
+  | { at: 'rules' }
   | { at: 'people' }
-  /** player 는 0부터. fixing 이면 확인 화면의 '고치기'로 온 것이라 다시 확인 화면으로 돌아간다 */
+  /** fixing 이면 확인 화면의 '점수 고치기'로 온 것이라 다시 확인 화면으로 돌아간다 */
+  | { at: 'kinds'; fixing?: boolean }
+  /** player 는 0부터. fixing 은 위와 같다 */
   | { at: 'pick'; player: number; fixing?: boolean }
   | { at: 'check' }
   | { at: 'done'; no: number }
 
-// 미션 먼저 고르기 (B-16, Task 9-1): 인원 → 볼러별 미션 → 고른 내용 확인 → 번호.
+// 미션 먼저 고르기 (B-16, Task 9-1): 규칙 확인 → 인원 → 남자·여자·프로 → 볼러별 미션 → 고른 내용 확인 → 번호.
+// 규칙은 '확인했어요'를 눌러야 넘어가고, 남자·여자·프로는 볼러가 고르면 앱이 팀의 달성 점수를 계산한다 [확정 2026-12-24].
 // 한 사람씩 차례로 고르고, 인원은 숫자 버튼 하나로 고르며, 하나도 안 골라도 넘어간다 [확정 2026-12-21].
 // 번호를 받으면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 받기 전에 한 번 더 보여 준다.
 // 이름과 연락처는 묻지 않는다. 번호를 받기 전에 나가면 고른 것은 남지 않는다.
@@ -37,9 +47,11 @@ export default function Join() {
   const { state, update } = useAppState()
   const navigate = useNavigate()
   const given = numberGiven(state, useLocation().state)
-  const [step, setStep] = useState<Step>(given ? { at: 'done', no: given.no } : { at: 'people' })
+  const [step, setStep] = useState<Step>(given ? { at: 'done', no: given.no } : { at: 'rules' })
   /** 볼러마다 고른 미션 id. 길이가 인원 */
   const [picks, setPicks] = useState<string[][]>(given?.players.map((p) => p.picks) ?? [])
+  /** 볼러마다 고른 구분. 아직이면 null. 구분을 묻지 않는 이벤트에서는 쓰지 않는다 */
+  const [kinds, setKinds] = useState<(PlayerKind | null)[]>(given?.players.map((p) => p.kind ?? null) ?? [])
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
 
@@ -66,6 +78,10 @@ export default function Join() {
 
   const { setup, status } = state
   const people = picks.length
+  const asked = kindsToAsk(setup.scoreRules)
+  const raised = raisedScore(state, useNow())
+  /** 점수를 계산할 때 쓰는 구분. 묻지 않은 팀은 undefined 가 인원만큼 */
+  const known = kinds.map((kind) => kind ?? undefined)
   const side = setup.missions.filter((m) => m.kind === 'personal' && m.name.trim())
   // 혼자 온 볼러는 팀 미션을 할 수 없으므로 보여 주지 않는다 (2명 이상인 팀만 [제안], domain/entry.ts judgeEntry)
   const hidden = setup.missions.filter(
@@ -87,16 +103,23 @@ export default function Join() {
     )
   }
 
+  /** 번호를 받기 전에 확인할 것: 볼러가 고른 것만 */
+  const toCheck =
+    side.length > 0 ? `${asked.length > 0 ? '달성 점수와 ' : ''}고른 미션이` : asked.length > 0 ? '달성 점수가' : '인원이'
+  const afterKinds: Step = limit > 0 ? { at: 'pick', player: 0 } : { at: 'check' }
+  /** 미션 고르기 바로 앞 단계 */
+  const beforePicks: Step = asked.length > 0 ? { at: 'kinds' } : { at: 'people' }
   const choosePeople = (n: number) => {
     // 이전으로 돌아와 인원을 바꿔도 먼저 고른 사람의 미션은 남긴다
     setPicks(Array.from({ length: n }, (_, i) => picks[i] ?? []))
-    go(limit > 0 ? { at: 'pick', player: 0 } : { at: 'check' })
+    setKinds(Array.from({ length: n }, (_, i) => kinds[i] ?? null))
+    go(asked.length > 0 ? { at: 'kinds' } : afterKinds)
   }
 
   const getNumber = () => {
     let no: number | null = null
     const saved = update((s) => {
-      const next = addEntry(s, picks, new Date().toISOString())
+      const next = addEntry(s, picks, new Date().toISOString(), asked.length > 0 ? kinds.filter(isChosen) : [])
       no = next?.entries.at(-1)?.no ?? null
       return next ?? s
     })
@@ -115,6 +138,26 @@ export default function Join() {
 
   return (
     <>
+      {step.at === 'rules' && (
+        <section className="join-page rules-page page-with-bar">
+          <div className="page-stack">
+            <Head titleRef={titleRef} title="도전하기 전에 확인해 주세요" side={leave}>
+              규칙은 바뀔 수 있어요. 지난번에 왔더라도 한 번 더 봐 주세요.
+            </Head>
+            <EventRules setup={setup} raised={raised} />
+          </div>
+          <div className="action-bar join-bar join-bar--one">
+            <button
+              type="button"
+              className="button button--accent action-next"
+              onClick={(e) => isFirstPress(e) && go({ at: 'people' })}
+            >
+              확인했어요
+            </button>
+          </div>
+        </section>
+      )}
+
       {step.at === 'people' && (
         <section className="page-stack join-page">
           <Head titleRef={titleRef} title="몇 명이 함께 도전하나요?" side={leave}>
@@ -136,7 +179,27 @@ export default function Join() {
               </li>
             ))}
           </ul>
+          <div>
+            <button type="button" className="button button--line" onClick={(e) => isFirstPress(e) && go({ at: 'rules' })}>
+              규칙 다시 보기
+            </button>
+          </div>
         </section>
+      )}
+
+      {step.at === 'kinds' && (
+        <KindStep
+          titleRef={titleRef}
+          leave={leave}
+          setup={setup}
+          raised={raised}
+          options={asked}
+          kinds={kinds}
+          onChange={(player, kind) => setKinds(kinds.map((k, i) => (i === player ? kind : k)))}
+          onBack={step.fixing ? null : () => go({ at: 'people' })}
+          onNext={() => go(step.fixing ? { at: 'check' } : afterKinds)}
+          nextLabel={step.fixing ? '고른 내용 확인' : '다음'}
+        />
       )}
 
       {step.at === 'pick' && (
@@ -152,7 +215,7 @@ export default function Join() {
           picked={picks[step.player]}
           onChange={(next) => setPicks(picks.map((ids, i) => (i === step.player ? next : ids)))}
           onBack={
-            step.fixing ? null : () => go(step.player === 0 ? { at: 'people' } : { at: 'pick', player: step.player - 1 })
+            step.fixing ? null : () => go(step.player === 0 ? beforePicks : { at: 'pick', player: step.player - 1 })
           }
           onNext={() =>
             go(step.fixing || step.player === people - 1 ? { at: 'check' } : { at: 'pick', player: step.player + 1 })
@@ -165,24 +228,25 @@ export default function Join() {
         <section className="join-page page-with-bar">
           <div className="page-stack">
             <Head titleRef={titleRef} title="이대로 번호를 받을까요?" side={leave}>
-              {side.length > 0 ? (
-                <>
-                  고른 미션이 맞는지 봐 주세요.
-                  <br />
-                  번호를 받으면 바꿀 수 없어요.
-                </>
-              ) : (
-                '이번 이벤트에는 미리 고를 미션이 없어요.'
-              )}
+              {toCheck} 맞는지 봐 주세요.
+              <br />
+              번호를 받으면 바꿀 수 없어요.
             </Head>
             {side.length > 0 && (
               <PickedCards
                 picks={picks}
+                kinds={known}
                 side={side}
                 onFix={(player) => go({ at: 'pick', player, fixing: true })}
               />
             )}
-            <TeamRules setup={setup} people={people} hasMissions={side.length + hidden.length > 0} />
+            <TeamRules
+              setup={setup}
+              kinds={known}
+              raised={raised}
+              hasMissions={side.length + hidden.length > 0}
+              onFix={asked.length > 0 ? () => go({ at: 'kinds', fixing: true }) : null}
+            />
           </div>
           <div className="action-bar join-bar">
             {failed && (
@@ -193,7 +257,7 @@ export default function Join() {
             <button
               type="button"
               className="button button--line"
-              onClick={(e) => isFirstPress(e) && go(limit > 0 ? { at: 'pick', player: people - 1 } : { at: 'people' })}
+              onClick={(e) => isFirstPress(e) && go(limit > 0 ? { at: 'pick', player: people - 1 } : beforePicks)}
             >
               이전
             </button>
@@ -205,7 +269,17 @@ export default function Join() {
       )}
 
       {step.at === 'done' && (
-        <NumberStep titleRef={titleRef} no={step.no} picks={picks} side={side} onLeave={goHome} />
+        <NumberStep
+          titleRef={titleRef}
+          no={step.no}
+          picks={picks}
+          kinds={known}
+          side={side}
+          target={
+            <TeamTarget setup={setup} kinds={known} raised={state.entries.find((e) => e.no === step.no)?.raised ?? 0} fixed />
+          }
+          onLeave={goHome}
+        />
       )}
 
       {asking && (
@@ -249,13 +323,18 @@ function NumberStep({
   titleRef,
   no,
   picks,
+  kinds,
   side,
+  target,
   onLeave,
 }: {
   titleRef: Ref<HTMLHeadingElement>
   no: number
   picks: string[][]
+  kinds: readonly (PlayerKind | undefined)[]
   side: readonly Mission[]
+  /** 이 번호로 넘어야 하는 점수 */
+  target: ReactNode
   onLeave: () => void
 }) {
   const { settled, waitAgain } = useSettled(SETTLE_MS)
@@ -270,7 +349,13 @@ function NumberStep({
           <p className="join-keep">볼링을 친 뒤 이 번호로 결과를 확인해요. 꼭 기억해 주세요.</p>
           <p className="join-keep">뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요.</p>
         </div>
-        {side.length > 0 && <PickedCards picks={picks} side={side} />}
+        <section className="card" aria-label="우리 팀 달성 점수">
+          <dl className="rule-list">
+            <dt>달성 점수</dt>
+            <dd>{target}</dd>
+          </dl>
+        </section>
+        {side.length > 0 && <PickedCards picks={picks} kinds={kinds} side={side} />}
       </div>
       <div className="action-bar join-bar join-bar--one">
         <button
@@ -412,34 +497,126 @@ function PickStep({
   )
 }
 
-/** 이 팀이 채울 점수와 받을 기본 뽑기권 */
-function TeamRules({ setup, people, hasMissions }: { setup: EventSetup; people: number; hasMissions: boolean }) {
-  const guide = setup.scoreGuide.trim()
-  const each = `${guide && `${guide} `}1인당 ${count(setup.basePerPerson)}점`
+/** 볼러마다 남자·여자·프로를 고르는 차례. 모두 고르면 막대에 팀의 달성 점수가 나온다 */
+function KindStep({
+  titleRef,
+  leave,
+  setup,
+  raised,
+  options,
+  kinds,
+  onChange,
+  onBack,
+  onNext,
+  nextLabel,
+}: {
+  titleRef: Ref<HTMLHeadingElement>
+  leave: ReactNode
+  setup: EventSetup
+  raised: number
+  options: readonly PlayerKind[]
+  kinds: readonly (PlayerKind | null)[]
+  onChange: (player: number, kind: PlayerKind) => void
+  onBack: (() => void) | null
+  onNext: () => void
+  nextLabel: string
+}) {
+  /** 다 고르지 않고 '다음'을 눌렀는지. 하나를 고르면 사라진다 */
+  const [blocked, setBlocked] = useState(false)
+  const people = kinds.length
+  const chosen = kinds.filter(isChosen)
+  const missing = kinds.indexOf(null)
+  const next = () => {
+    if (missing < 0) return onNext()
+    setBlocked(true)
+    const first = document.getElementById(kindId(missing))
+    first?.focus({ preventScroll: true })
+    first?.closest('li')?.scrollIntoView({ block: 'center' })
+  }
+  return (
+    <section className="join-page page-with-bar">
+      <div className="page-stack">
+        <Head titleRef={titleRef} title={people === 1 ? '달성 점수를 정할게요' : '볼러마다 점수를 정할게요'} side={leave}>
+          해당하는 것을 눌러 주세요.
+          <br />
+          점수를 계산할 때만 써요.
+        </Head>
+        <KindPicker
+          setup={setup}
+          raised={raised}
+          options={options}
+          kinds={kinds}
+          onChange={(player, kind) => {
+            setBlocked(false)
+            onChange(player, kind)
+          }}
+        />
+      </div>
+      <div className="action-bar join-bar">
+        <div className="join-status" role="status">
+          <p className="action-total">
+            {missing < 0 ? (
+              <TeamTarget setup={setup} kinds={chosen} raised={raised} />
+            ) : people === 1 ? (
+              '하나를 골라 주세요.'
+            ) : (
+              `${people}명 중 ${chosen.length}명 골랐어요.`
+            )}
+          </p>
+          {blocked && <p className="join-blocked">{people === 1 ? '하나를 먼저 골라 주세요.' : `볼러 ${missing + 1} 칸에서 하나를 눌러 주세요.`}</p>}
+        </div>
+        {onBack && (
+          <button type="button" className="button button--line" onClick={(e) => isFirstPress(e) && onBack()}>
+            이전
+          </button>
+        )}
+        <button
+          type="button"
+          className={`button ${missing < 0 ? 'button--accent' : 'button--ink'} action-next`}
+          onClick={(e) => isFirstPress(e) && next()}
+        >
+          {nextLabel}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** 이 팀이 넘을 점수와 받을 기본 뽑기권 */
+function TeamRules({
+  setup,
+  kinds,
+  raised,
+  hasMissions,
+  onFix,
+}: {
+  setup: EventSetup
+  kinds: readonly (PlayerKind | undefined)[]
+  raised: number
+  hasMissions: boolean
+  /** 남자·여자·프로를 다시 고르러 간다. 묻지 않은 이벤트면 null */
+  onFix: (() => void) | null
+}) {
   return (
     <section className="card" aria-label="우리 팀 규칙">
       <dl className="rule-list">
-        <dt>기준 점수</dt>
+        <dt>달성 점수</dt>
         <dd>
-          {people === 1 ? (
-            `${each} 이상`
-          ) : (
-            <>
-              팀 합계 {count(teamScore(setup.basePerPerson, people))}점 이상
-              <span className="rule-sub">
-                {each} × {people}명
-              </span>
-            </>
+          <TeamTarget setup={setup} kinds={kinds} raised={raised} />
+          {onFix && (
+            <button type="button" className="button button--line target-fix" onClick={(e) => isFirstPress(e) && onFix()}>
+              점수 고치기
+            </button>
           )}
         </dd>
         {setup.baseDraws > 0 && (
           <>
             <dt>기본 뽑기권</dt>
-            <dd>기준 점수 이상이면 {count(setup.baseDraws * people)}장</dd>
+            <dd>달성 점수 이상이면 {count(setup.baseDraws * kinds.length)}장</dd>
           </>
         )}
       </dl>
-      {hasMissions && <p className="card-note">기준 점수 이상이어야 성공한 미션의 뽑기권도 받아요.</p>}
+      {hasMissions && <p className="card-note">달성 점수 이상이어야 성공한 미션의 뽑기권도 받아요.</p>}
     </section>
   )
 }

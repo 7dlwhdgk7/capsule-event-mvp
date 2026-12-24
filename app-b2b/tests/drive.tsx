@@ -66,14 +66,14 @@ export const goBowler = () => {
   wait(500)
 }
 
-/** 대기 화면이면 눌러서 이벤트 안내로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
+/** 대기 화면이면 눌러서 상품과 확률로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
 export function enterGuide() {
   if (!has('화면을 누르면 시작해요')) return
   press('화면을 누르면 시작해요')
   wait(500)
 }
 
-/** 이벤트 안내의 상품 표: 이름 → [남은 수량, 처음 수량, 확률]. 등급 줄은 '1등'처럼 적힌다 */
+/** 상품과 확률 화면의 표: 이름 → [남은 수량, 처음 수량, 확률]. 등급 줄은 '1등'처럼 적힌다 */
 export function prizeTable(): Map<string, [left: number, total: number, chance: string]> {
   enterGuide()
   const rows = [...document.querySelectorAll('.prize-table tbody tr')]
@@ -117,13 +117,23 @@ export function pressIn(name: string, no: string) {
   wait(500)
 }
 
-/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름 */
-export function getNumber(picks: readonly (readonly string[])[]): string {
+/** 규칙을 확인하고 인원과 볼러 구분을 고른다. 구분을 묻지 않는 이벤트면 인원까지만. 미션 고르기 앞에서 멈춘다 */
+export function startJoin(people: number, kinds: readonly string[] = Array.from({ length: people }, () => '남자')) {
   enterGuide()
   press('도전하기')
   wait(500)
-  press(`${picks.length}명`)
+  press('확인했어요')
   wait(500)
+  press(`${people}명`)
+  wait(500)
+  if (!/점수를 정할게요$/.test(title())) return
+  kinds.forEach((kind, i) => press(new RegExp(`^${kind} ?[\\d,]+점$`), `[aria-label="${people > 1 ? `볼러 ${i + 1} 구분` : '볼러 구분'}"]`))
+  press('다음')
+  wait(500)
+}
+/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름, kinds 는 볼러마다 고른 구분 */
+export function getNumber(picks: readonly (readonly string[])[], kinds?: readonly string[]): string {
+  startJoin(picks.length, kinds)
   picks.forEach((names, i) => {
     for (const name of names) press(name)
     press(names.length === 0 ? '고르지 않고 넘어가기' : i + 1 < picks.length ? `볼러 ${i + 2} 고르기` : '고른 내용 확인')

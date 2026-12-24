@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { BoxSummary } from '../components/BoxSummary'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { PrizeEditor } from '../components/PrizeEditor'
+import { NoticeSummary, ScoreRulesSummary } from '../components/ScoreRulesFields'
 import { isFirstPress } from '../components/press'
 import { boxProblemText, setupProblemText } from '../components/problemText'
 import { countAll, countByGrade, findBoxProblems, fullRemaining } from '../domain/capsule'
@@ -19,7 +20,7 @@ const SAVE_FIRST = '저장하지 못해 새 회차를 열 수 없어요. 화면 
 
 // 새 회차 열기 (Task 13, B-10): 1등이 모두 나온 뒤 사장님이 상품을 확인하고 다음 회차를 연다.
 // 사용자가 정한 것 [확정 2026-12-22]: 지난 회차와 같은 구성을 먼저 보여 주고 '이대로 열기' 한 번으로 열기 /
-// 미션과 기준 점수도 바꿀 수 있음(먼저 받은 번호는 받을 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
+// 미션과 달성 점수도 바꿀 수 있음(먼저 받은 번호는 받을 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
 export default function OwnerRound() {
   const { status, box } = useAppState().state
   const [params] = useSearchParams()
@@ -194,14 +195,14 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
           <section className="card open-card" aria-labelledby="round-setup-title">
             <div className="open-card-head">
               <h2 id="round-setup-title" className="section-title">
-                미션과 기준 점수
+                미션과 달성 점수
               </h2>
               <Link
                 id="round-edit-setup"
                 to={ROUTES.missions.path}
                 replace
                 className="button button--line open-edit"
-                aria-label="미션과 기준 점수 고치기"
+                aria-label="미션과 달성 점수 고치기"
                 aria-describedby={setupReason ? 'round-setup-error' : undefined}
               >
                 고치기
@@ -214,13 +215,14 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
             )}
             <dl className="summary-list">
               <div>
-                <dt>기준 점수</dt>
+                <dt>시작 점수</dt>
                 <dd>
                   {isValidScore(setup.basePerPerson)
                     ? `${setup.scoreGuide.trim()} 1인당 ${count(setup.basePerPerson)}점 이상`.trim()
                     : '고쳐야 해요'}
                 </dd>
               </div>
+              <ScoreRulesSummary rules={setup.scoreRules} />
               <div>
                 <dt>기본 뽑기권</dt>
                 <dd>1인당 {count(setup.baseDraws)}장</dd>
@@ -236,10 +238,11 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
                   )}
                 </dd>
               </div>
+              <NoticeSummary notice={setup.notice} />
             </dl>
             {inProgress > 0 && (
               <p className="card-note">
-                아직 뽑지 않은 번호 {count(inProgress)}개는 미션을 바꿔도 받을 때의 미션과 기준 점수로 확인해요.
+                아직 뽑지 않은 번호 {count(inProgress)}개는 미션을 바꿔도 받을 때의 미션과 달성 점수로 확인해요.
               </p>
             )}
           </section>

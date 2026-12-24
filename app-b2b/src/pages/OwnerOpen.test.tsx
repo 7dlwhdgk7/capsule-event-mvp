@@ -49,7 +49,7 @@ const dialog = (name: string) => screen.getByRole('dialog', { name })
 const OPEN = '이벤트 열기'
 const CHECK = '준비한 상품 수량이 맞나요?'
 
-/** 번호 1번이 기준 점수를 넘고 뽑기를 시작한 상태. draws 만큼 뽑았다 */
+/** 번호 1번이 달성 점수를 넘고 뽑기를 시작한 상태. draws 만큼 뽑았다 */
 const withTeam = (state: AppState, draws = 0) => {
   const joined = acceptEntry(addEntry(state, [[]], NOW)!, 1)!
   let next = startDrawing(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, 1)!
@@ -64,14 +64,14 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
 
     const prizes = card('상품')
     expect(prizes).toHaveTextContent('18종 · 캡슐 500개')
-    expect(within(prizes).getByRole('group', { name: '1등' })).toHaveTextContent('20개 · 첫 뽑기 확률 4.0%')
-    expect(within(prizes).getByText('지정볼').parentElement).toHaveTextContent('지정볼16개')
+    expect(within(prizes).getByRole('group', { name: '1등' })).toHaveTextContent('11개 · 첫 뽑기 확률 2.2%')
+    expect(within(prizes).getByText('지정볼').parentElement).toHaveTextContent('지정볼7개')
 
     const setup = card('이벤트 내용')
     expect(setup).toHaveTextContent('이벤트 이름캡슐 이벤트')
     expect(setup).toHaveTextContent('2게임 합계 1인당 350점 이상')
     expect(setup).toHaveTextContent('2명 700점 · 3명 1,050점 · 4명 1,400점')
-    expect(setup).toHaveTextContent('기준 점수 이상이면 1인당 2장')
+    expect(setup).toHaveTextContent('달성 점수 이상이면 1인당 2장')
     expect(setup).toHaveTextContent('고를 수 있는 사이드 미션1인당 3개')
 
     expect(card('미션')).toHaveTextContent('0개 · 사이드 0 · 히든 0')
@@ -109,7 +109,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
     view.unmount()
     openAt('/owner/open')
     await userEvent.click(link('미션 고치기'))
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 })
 
@@ -127,7 +127,7 @@ describe('이벤트 열기', () => {
     await userEvent.click(within(check).getByRole('button', { name: OPEN }))
     expect(title()).toBe(READY.setup.name)
     await press('화면을 누르면 시작해요')
-    expect(card('캡슐통')).toHaveTextContent('제1회차 남은 캡슐500/500')
+    expect(screen.getByText(/^제1회차 남은 캡슐/)).toHaveTextContent('제1회차 남은 캡슐 500/500개')
     expect(saved()).toMatchObject({ status: 'open', box: { round: 1 }, prizes: READY.prizes, setup: READY.setup })
 
     view.unmount()
@@ -295,7 +295,7 @@ describe('지운 기록 되돌리기 [확정 2026-12-22]', () => {
 
   it.each<[string, (s: AppState) => Partial<AppState>]>([
     ['상품을', (s) => ({ prizes: s.prizes.slice(1) })],
-    ['기준 점수만', (s) => ({ setup: { ...s.setup, basePerPerson: 300 } })],
+    ['달성 점수만', (s) => ({ setup: { ...s.setup, basePerPerson: 300 } })],
   ])('지운 뒤 %s 고쳤으면 고친 것도 되돌아간다고 알린다', async (_, change) => {
     const view = startWith(withTeam(openEvent(), 1))
     await clear()
@@ -408,9 +408,9 @@ describe('검토 뒤 고친 것', () => {
     )
   })
 
-  it('범위 밖 기준 점수는 적은 숫자를 보여 준다', () => {
+  it('범위 밖 시작 점수는 적은 숫자를 보여 준다', () => {
     startWith({ ...READY, setup: { ...READY.setup, basePerPerson: 3001 } })
-    expect(card('이벤트 내용')).toHaveTextContent('기준 점수1인당 3,001점 (쓸 수 없는 점수예요)')
+    expect(card('이벤트 내용')).toHaveTextContent('시작 점수1인당 3,001점 (쓸 수 없는 점수예요)')
     expect(card('이벤트 내용')).not.toHaveTextContent('적지 않았어요')
   })
 
@@ -454,6 +454,23 @@ describe('검토 뒤 고친 것', () => {
     openAt('/owner/box')
     expect(screen.getByText(/수량이 틀렸다면 새 회차 열기에서 열기를 취소하고/)).toBeInTheDocument()
     expect(link('새 회차 열기로 가기')).toHaveAttribute('href', '/owner/round')
+  })
+
+  it('1등이 나온 만큼 오른 점수를 알리고, 1등이 모두 나온 뒤에는 다음 회차가 시작 점수부터라 말하지 않는다', () => {
+    const opened = openEvent(EXAMPLE_PRIZES, { ...READY.setup })
+    const now = new Date().toISOString()
+    const firsts = EXAMPLE_PRIZES.filter((p) => p.grade === 1)
+    const draws = firsts.map((p, i) => ({
+      id: `d${i}`, entryNo: 1, prizeId: p.id, prizeName: p.name, grade: 1 as const, round: 1, drawnAt: now, givenAt: null,
+    }))
+    const line = `지금 달성 점수는 ${firsts.length * 5}점 올라 1인당 ${350 + firsts.length * 5}점이에요.`
+    const remaining = { ...opened.box!.remaining, ...Object.fromEntries(firsts.map((p) => [p.id, 0])) }
+    const partly = { ...opened, box: { ...opened.box!, remaining: { ...remaining, [firsts[0].id]: 1 } }, draws }
+    const view = startWith(partly)
+    expect(card('이벤트 내용')).toHaveTextContent(line)
+    view.unmount()
+    startWith({ ...partly, status: 'awaiting-round', box: { ...opened.box!, remaining } })
+    expect(card('이벤트 내용')).not.toHaveTextContent('지금 달성 점수는')
   })
 
   it('팀 합계 점수는 한 사람 몫씩 묶여 줄 중간에서 끊기지 않는다', () => {

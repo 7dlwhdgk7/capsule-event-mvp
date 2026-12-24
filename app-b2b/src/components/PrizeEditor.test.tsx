@@ -65,13 +65,13 @@ describe('예시 불러오기', () => {
     expect(saved()).toEqual(EXAMPLE_PRIZES)
     expect(screen.getByText(/^합계/)).toHaveTextContent('합계 500개 / 최대 1,000개')
     expect(GRADES.map((g) => section(g).querySelector('p')?.textContent)).toEqual([
-      '20개 · 첫 뽑기 확률 4.0%',
+      '11개 · 첫 뽑기 확률 2.2%',
       '18개 · 첫 뽑기 확률 3.6%',
       '154개 · 첫 뽑기 확률 30.8%',
-      '308개 · 첫 뽑기 확률 61.6%',
+      '317개 · 첫 뽑기 확률 63.4%',
     ])
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 
   it('상품이 하나라도 있으면 버튼이 보이지 않는다', () => {
@@ -104,7 +104,7 @@ describe('적기', () => {
     expect(savedBriefly()).toEqual(EXAMPLE_PRIZES.map((p) => [p.grade, p.name, p.quantity]))
     expect(new Set(saved().map((p) => p.id)).size).toBe(18)
     await user.click(button(NEXT))
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 
   it('적는 동안 합계와 확률이 바로 바뀌고, 껐다 켜도 그대로 남는다', async () => {
@@ -188,7 +188,7 @@ it('다음으로 간 뒤 뒤로 가기를 눌러도 상품 입력으로 돌아�
   )
   await press(NEXT)
   await act(async () => void navigate?.(-1))
-  expect(title()).toBe('미션·기준 점수')
+  expect(title()).toBe('미션·달성 점수')
 })
 
 describe('고칠 점 안내', () => {
@@ -226,7 +226,7 @@ describe('고칠 점 안내', () => {
     expect(box('스낵 수량')).toHaveFocus()
     await userEvent.keyboard('68')
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 
   it('같은 이름은 등급이 달라도 두 줄 모두 알리고, 고치면 바로 사라진다', async () => {
@@ -242,7 +242,7 @@ describe('고칠 점 안내', () => {
     await userEvent.type(box('4등 1번째 상품 이름'), ' 큰 것')
     expect(screen.queryByText(same)).not.toBeInTheDocument()
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 
   it.each(['0', '1.5', '-3', '많이'])('수량 %j 는 적은 글자를 남겨 두고 고칠 방법을 알린다', async (text) => {
@@ -293,7 +293,7 @@ describe('고칠 점 안내', () => {
     expect(screen.getByText(/^합계/)).toHaveFocus()
     await press('볼타올 지우기')
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 })
 

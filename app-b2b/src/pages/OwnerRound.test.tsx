@@ -83,7 +83,7 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     expect(prizes).toHaveTextContent('18종 · 캡슐 500개')
     const emptied = countAll(OVER.box!.prizes, OVER.box!.remaining)
     expect(prizes).toHaveTextContent(`지난 회차와 같은 구성이에요. 지난 회차에 남은 캡슐 ${emptied}개는 비우고 새로 채워요.`)
-    expect(within(prizes).getByRole('group', { name: '1등' })).toHaveTextContent('20개 · 첫 뽑기 확률 4.0%')
+    expect(within(prizes).getByRole('group', { name: '1등' })).toHaveTextContent('11개 · 첫 뽑기 확률 2.2%')
     expect(screen.queryByRole('button', { name: '지난 구성으로 되돌리기' })).not.toBeInTheDocument()
 
     await press(OPEN)
@@ -106,7 +106,7 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     await press(OPEN)
     expect(title()).toBe(SETUP.name)
     await press('화면을 누르면 시작해요')
-    expect(screen.getByRole('region', { name: '캡슐통' })).toHaveTextContent(/10\s*\/\s*10/)
+    expect(screen.getByText(/^제2회차 남은 캡슐/)).toHaveTextContent('10/10개')
   })
 
   it('저장하지 못하면 열지 않고 까닭을 알린다. 다시 저장하면 열 수 있다', async () => {
@@ -223,7 +223,7 @@ describe('상품·수량을 고쳐 열기', () => {
   })
 })
 
-describe('미션과 기준 점수 바꾸기 [확정 2026-12-22]', () => {
+describe('미션과 달성 점수 바꾸기 [확정 2026-12-22]', () => {
   /** 2번은 볼링 중, 3번은 접수 대기인데 1등이 모두 나왔다 */
   const WITH_TEAMS = (() => {
     const joined = [[['turkey']], [['double'], []]].reduce((s, picks) => addEntry(s, picks, NOW)!, team(openEvent(PRIZES_10), 3, 0))
@@ -234,22 +234,26 @@ describe('미션과 기준 점수 바꾸기 [확정 2026-12-22]', () => {
 
   it('지금 내용을 보여 주고, 고치고 나면 새 회차 열기로 돌아온다. 먼저 받은 번호에는 받을 때의 내용이 남는다', async () => {
     show(WITH_TEAMS)
-    const setup = card('미션과 기준 점수')
-    expect(setup).toHaveTextContent('기준 점수2게임 합산 1인당 350점 이상 1인당 350점 이상')
+    const setup = card('미션과 달성 점수')
+    expect(setup).toHaveTextContent('시작 점수2게임 합산 1인당 350점 이상 1인당 350점 이상')
     expect(setup).toHaveTextContent('기본 뽑기권1인당 3장')
     expect(setup).toHaveTextContent('미션9개사이드 5 · 히든 4')
-    expect(setup).toHaveTextContent('아직 뽑지 않은 번호 2개는 미션을 바꿔도 받을 때의 미션과 기준 점수로 확인해요.')
+    // 쓰지 않는 규칙도 적어, 꺼진 채 여는 것을 알 수 있게 한다
+    expect(setup).toHaveTextContent('1등이 나올 때마다점수가 오르지 않아요')
+    expect(setup).toHaveTextContent('여자 핸디없어요프로 점수쓰지 않아요')
+    expect(setup).toHaveTextContent('이용 안내없어요')
+    expect(setup).toHaveTextContent('아직 뽑지 않은 번호 2개는 미션을 바꿔도 받을 때의 미션과 달성 점수로 확인해요.')
 
-    await follow('미션과 기준 점수 고치기')
-    expect(title()).toBe('미션·기준 점수')
-    expect(screen.getByText(/^아직 뽑지 않은 번호 2개는 받을 때의 미션과 기준 점수로 확인해요/)).toBeInTheDocument()
-    const score = screen.getByRole('textbox', { name: '1인당 기준 점수' })
+    await follow('미션과 달성 점수 고치기')
+    expect(title()).toBe('미션·달성 점수')
+    expect(screen.getByText(/^아직 뽑지 않은 번호 2개는 받을 때의 미션과 달성 점수로 확인해요/)).toBeInTheDocument()
+    const score = screen.getByRole('textbox', { name: '1인당 시작 점수' })
     await userEvent.clear(score)
     await userEvent.type(score, '400')
     await press('새 회차 확인하기')
 
     expect(title()).toBe('새 회차 열기')
-    expect(card('미션과 기준 점수')).toHaveTextContent('400점 이상')
+    expect(card('미션과 달성 점수')).toHaveTextContent('400점 이상')
     expect(saved().setup.basePerPerson).toBe(400)
     expect(saved().pastSetups).toEqual([WITH_TEAMS.setup])
     expect(saved().entries.map((e) => e.pastSetup)).toEqual([0, 0, 0])
@@ -267,12 +271,12 @@ describe('미션과 기준 점수 바꾸기 [확정 2026-12-22]', () => {
     expect(screen.queryByText(/아직 뽑지 않은 번호/)).not.toBeInTheDocument()
   })
 
-  it('기준 점수를 비워 두었으면 열지 않고 미션 고치기로 데려간다', async () => {
+  it('달성 점수를 비워 두었으면 열지 않고 미션 고치기로 데려간다', async () => {
     show({ ...OVER_ALL_DRAWN, setup: { ...SETUP, basePerPerson: 0 } })
-    expect(card('미션과 기준 점수')).toHaveTextContent('기준 점수고쳐야 해요')
+    expect(card('미션과 달성 점수')).toHaveTextContent('시작 점수고쳐야 해요')
     await press(OPEN)
     expect(saved().status).toBe('awaiting-round')
-    expect(link('미션과 기준 점수 고치기')).toHaveFocus()
+    expect(link('미션과 달성 점수 고치기')).toHaveFocus()
   })
 })
 
@@ -281,7 +285,7 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
     const second = openNextRound(OVER)!
     show(second)
     const status = card('제2회차가 열려 있어요')
-    expect(status).toHaveTextContent('남은 1등 20 / 20개')
+    expect(status).toHaveTextContent('남은 1등 11 / 11개')
     expect(screen.getByText('1등이 모두 나오면 이 화면에서 제3회차를 열 수 있어요.')).toBeInTheDocument()
     await press('열기 취소')
     const ask = screen.getByRole('dialog', { name: '제2회차 열기를 취소할까요?' })
@@ -346,7 +350,7 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
 
   it('제1회차는 여기서 취소하지 않는다 (연 자리인 최종 확인에서 취소한다)', () => {
     show(openEvent())
-    expect(card('제1회차가 열려 있어요')).toHaveTextContent('남은 1등 20 / 20개')
+    expect(card('제1회차가 열려 있어요')).toHaveTextContent('남은 1등 11 / 11개')
     expect(screen.getByText('1등이 모두 나오면 이 화면에서 제2회차를 열 수 있어요.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
   })

@@ -1,10 +1,11 @@
 // 저장값이 망가지지 않았는지 검사한다. 하나라도 어긋나면 고치지 않고 '망가짐'으로 본다.
 import { isRoundOver } from '../domain/capsule'
-import type { AppState, CapsuleBox, DrawRecord, Entry, EventSetup, Mission, Player, Prize } from '../domain/types'
+import { BAD_PRO } from '../domain/setup'
+import type { AppState, CapsuleBox, DrawRecord, Entry, EventSetup, Mission, Player, Prize, ScoreRules } from '../domain/types'
 
 type Rec = Record<string, unknown>
 
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v: unknown): v is string => typeof v === 'string'
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
 const isOneOf = (v: unknown, values: readonly unknown[]) => values.includes(v)
@@ -26,6 +27,13 @@ const isMission = (v: unknown): v is Mission =>
   isCount(v.draws) &&
   isOneOf(v.kind, ['personal', 'solo', 'team'])
 
+const isScoreRules = (v: unknown): v is ScoreRules =>
+  isRec(v) &&
+  isCount(v.rise) &&
+  isCount(v.womanHandicap) &&
+  isCount(v.games) &&
+  [v.proMan, v.proWoman].every((n) => isCount(n) || n === BAD_PRO)
+
 const isSetup = (v: unknown): v is EventSetup =>
   isRec(v) &&
   isText(v.name) &&
@@ -34,7 +42,9 @@ const isSetup = (v: unknown): v is EventSetup =>
   isCount(v.baseDraws) &&
   isCount(v.maxPicks) &&
   isListOf(v.missions, isMission) &&
-  isUnique(v.missions.map((m) => m.id))
+  isUnique(v.missions.map((m) => m.id)) &&
+  isScoreRules(v.scoreRules) &&
+  isText(v.notice)
 
 function isBox(v: unknown): v is CapsuleBox {
   if (!isRec(v) || !isCount(v.round) || v.round < 1 || !isPrizeList(v.prizes) || !isRec(v.remaining)) return false
@@ -60,7 +70,8 @@ const isPlayer = (v: unknown): v is Player =>
   isListOf(v.succeeded, isText) &&
   isUnique(v.picks) &&
   // 고른 사이드 미션은 한 번만 성공한다. 혼자 하는 히든 미션은 고르지 않아도 성공할 때마다 들어 있다 [확정 2026-12-21]
-  isUnique(v.succeeded.filter((id) => (v.picks as string[]).includes(id)))
+  isUnique(v.succeeded.filter((id) => (v.picks as string[]).includes(id))) &&
+  isOneOf(v.kind, [undefined, 'man', 'woman', 'pro-man', 'pro-woman'])
 
 const isEntry = (v: unknown): v is Entry =>
   isRec(v) &&
@@ -77,6 +88,7 @@ const isEntry = (v: unknown): v is Entry =>
   isCount(v.voided) &&
   v.drawn + v.voided <= v.awarded &&
   isText(v.createdAt) &&
+  (v.raised === undefined || isCount(v.raised)) &&
   (v.pastSetup === undefined || isCount(v.pastSetup))
 
 const isDraw = (v: unknown): v is DrawRecord =>
@@ -117,6 +129,7 @@ export function isAppState(v: unknown): v is AppState {
     (v.pastSetups === undefined || isListOf(v.pastSetups, isSetup)) &&
     // Task 17 전에 저장한 기록에는 없다. 지운 기록 안에 또 지운 기록이 들어 있지는 않다
     (v.cleared === undefined || (isRec(v.cleared) && v.cleared.cleared === undefined && isAppState(v.cleared))) &&
+    (v.noRules === undefined || v.noRules === true) &&
     hasPastSetups(v.entries, v.pastSetups?.length ?? 0)
   )
 }

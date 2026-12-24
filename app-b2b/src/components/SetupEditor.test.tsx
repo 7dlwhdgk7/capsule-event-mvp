@@ -1,4 +1,4 @@
-// Task 6 완료 확인: 미션·기준 점수 화면 (B-04 미션 고르기, B-05 안내에 쓰는 이벤트 내용)
+// Task 6 완료 확인: 미션·달성 점수 화면 (B-04 미션 고르기, B-05 안내에 쓰는 이벤트 내용)
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
@@ -6,9 +6,11 @@ import { MemoryRouter, useNavigate } from 'react-router-dom'
 import type { NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
+import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { MISSION_CATALOG } from '../data/missions'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeEntry, startDrawing, voidTickets } from '../domain/entry'
-import { cancelOpen } from '../domain/event'
+import { canOpen, cancelOpen } from '../domain/event'
+import { BAD_PRO } from '../domain/setup'
 import type { EventSetup, Mission } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
@@ -65,10 +67,10 @@ const NEXT = '최종 확인하기'
 describe('처음 값', () => {
   it('처음 값이 채워져 있고, 시트의 미션은 모두 꺼진(○) 채로 보인다', () => {
     open()
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
     expect(box('이벤트 이름')).toHaveValue('캡슐 이벤트')
     expect(box('점수를 보는 방법')).toHaveValue('2게임 합계')
-    expect(box('1인당 기준 점수')).toHaveValue('350')
+    expect(box('1인당 시작 점수')).toHaveValue('350')
     expect(screen.getByText(/^팀은 합계로 봐요/)).toHaveTextContent('2명 700점 · 3명 1,050점 · 4명 1,400점')
     expect(document.getElementById('setup-base-draws')).toHaveTextContent('2장')
     expect(document.getElementById('setup-max-picks')).toHaveTextContent('3개')
@@ -96,7 +98,7 @@ describe('처음 값', () => {
   it('한 번이라도 고친 기록은 그대로 보여 준다', () => {
     startWith({ name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 2, maxPicks: 3, missions: [] })
     expect(box('이벤트 이름')).toHaveValue('')
-    expect(box('1인당 기준 점수')).toHaveValue('')
+    expect(box('1인당 시작 점수')).toHaveValue('')
   })
 })
 
@@ -290,7 +292,7 @@ describe('미션 고치기', () => {
 })
 
 describe('넘어갈 조건', () => {
-  it('이벤트 이름과 기준 점수만 있으면 미션이 없어도 최종 확인으로 간다', async () => {
+  it('이벤트 이름과 달성 점수만 있으면 미션이 없어도 최종 확인으로 간다', async () => {
     open()
     expect(button(NEXT)).not.toHaveAccessibleDescription()
     await press(NEXT)
@@ -320,24 +322,24 @@ describe('넘어갈 조건', () => {
     expect(screen.queryByText('이벤트 이름을 적어 주세요.', { selector: '.field-error' })).not.toBeInTheDocument()
     expect(button(NEXT)).toHaveAccessibleDescription('이벤트 이름을 적어 주세요.')
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
     expect(box('이벤트 이름')).toHaveFocus()
     expect(box('이벤트 이름')).toHaveAccessibleDescription('이벤트 이름을 적어 주세요.')
   })
 
-  it('기준 점수를 지우면 다음을 누른 뒤 알리고, 잘못 적으면 바로 알린다', async () => {
+  it('달성 점수를 지우면 다음을 누른 뒤 알리고, 잘못 적으면 바로 알린다', async () => {
     open()
-    const score = box('1인당 기준 점수')
+    const score = box('1인당 시작 점수')
     await userEvent.clear(score)
     expect(screen.queryByText(/^팀은 합계로 봐요/)).not.toBeInTheDocument()
     expect(score).not.toHaveAccessibleDescription()
     await press(NEXT)
     expect(score).toHaveFocus()
-    expect(score).toHaveAccessibleDescription('1인당 기준 점수를 적어 주세요.')
+    expect(score).toHaveAccessibleDescription('1인당 시작 점수를 적어 주세요.')
 
     await userEvent.type(score, '3001')
-    expect(score).toHaveAccessibleDescription('기준 점수는 1부터 3,000까지 숫자로 적어 주세요.')
-    expect(button(NEXT)).toHaveAccessibleDescription('기준 점수는 1부터 3,000까지 숫자로 적어 주세요.')
+    expect(score).toHaveAccessibleDescription('시작 점수는 1부터 3,000까지 숫자로 적어 주세요.')
+    expect(button(NEXT)).toHaveAccessibleDescription('시작 점수는 1부터 3,000까지 숫자로 적어 주세요.')
     expect(saved().basePerPerson).toBe(3001)
 
     await userEvent.clear(score)
@@ -347,15 +349,15 @@ describe('넘어갈 조건', () => {
     expect(saved().basePerPerson).toBe(400)
   })
 
-  it.each(['0', '350.5', '많이'])('기준 점수 %j 는 적은 글자를 남겨 두고 고칠 방법을 알린다', async (text) => {
+  it.each(['0', '350.5', '많이'])('달성 점수 %j 는 적은 글자를 남겨 두고 고칠 방법을 알린다', async (text) => {
     open()
-    const score = box('1인당 기준 점수')
+    const score = box('1인당 시작 점수')
     await userEvent.clear(score)
     await userEvent.type(score, text)
     expect(score).toHaveValue(text)
-    expect(score).toHaveAccessibleDescription('기준 점수는 1부터 3,000까지 숫자로 적어 주세요.')
+    expect(score).toHaveAccessibleDescription('시작 점수는 1부터 3,000까지 숫자로 적어 주세요.')
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
   })
 
   it('같은 이름의 미션은 바로 알리고, 다음을 누르면 화면에서 먼저 보이는 미션의 고치기로 데려간다', async () => {
@@ -368,7 +370,7 @@ describe('넘어갈 조건', () => {
     await userEvent.click(inDialog().getByRole('button', { name: '완료' }))
     expect(button(NEXT)).toHaveAccessibleDescription('이름이 같은 미션이 있어요.')
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
     const edit = within(section('사이드 미션')).getByRole('button', { name: '9/X 고치기' })
     expect(edit).toHaveFocus()
     expect(edit).toHaveAccessibleDescription('같은 이름의 미션이 있어요. 이름을 바꾸거나 하나를 빼 주세요.')
@@ -405,9 +407,9 @@ describe('넘어갈 조건', () => {
 
   it('다음을 누른 뒤에 직접 추가한 미션은 이름을 적기도 전에 잘못됐다고 하지 않는다', async () => {
     open()
-    await userEvent.clear(box('1인당 기준 점수'))
+    await userEvent.clear(box('1인당 시작 점수'))
     await press(NEXT)
-    await userEvent.type(box('1인당 기준 점수'), '350')
+    await userEvent.type(box('1인당 시작 점수'), '350')
     await press('사이드 미션 직접 추가')
     const name = inDialog().getByRole('textbox', { name: '미션 이름' })
     expect(name).toHaveFocus()
@@ -429,22 +431,22 @@ describe('넘어갈 조건', () => {
 
   it('고칠 점이 여러 가지면 보이는 이유와 키보드 위치가 같은 것을 가리킨다', async () => {
     startWith({ missions: [catalog('9/X'), { ...catalog('XXX'), name: '9/X' }] })
-    await userEvent.clear(box('1인당 기준 점수'))
+    await userEvent.clear(box('1인당 시작 점수'))
     await press(NEXT)
-    expect(button(NEXT)).toHaveAccessibleDescription('1인당 기준 점수를 적어 주세요.')
-    expect(box('1인당 기준 점수')).toHaveFocus()
+    expect(button(NEXT)).toHaveAccessibleDescription('1인당 시작 점수를 적어 주세요.')
+    expect(box('1인당 시작 점수')).toHaveFocus()
   })
 })
 
 describe('기본 뽑기권과 고를 수 있는 미션 수', () => {
   it('− + 로 바꾸고, 끝에 닿으면 더 바뀌지 않는다', async () => {
     open()
-    const more = button('기준 점수 이상이면 1인당 뽑기권 늘리기')
+    const more = button('달성 점수 이상이면 1인당 뽑기권 늘리기')
     for (let i = 0; i < 4; i += 1) await userEvent.click(more)
     expect(document.getElementById('setup-base-draws')).toHaveTextContent('5장')
     expect(more).toHaveAttribute('aria-disabled', 'true')
     expect(more).toHaveFocus()
-    for (let i = 0; i < 6; i += 1) await press('기준 점수 이상이면 1인당 뽑기권 줄이기')
+    for (let i = 0; i < 6; i += 1) await press('달성 점수 이상이면 1인당 뽑기권 줄이기')
     expect(document.getElementById('setup-base-draws')).toHaveTextContent('0장')
     await press('1인당 고를 수 있는 사이드 미션 늘리기')
     expect(saved()).toMatchObject({ baseDraws: 0, maxPicks: 4 })
@@ -453,14 +455,104 @@ describe('기본 뽑기권과 고를 수 있는 미션 수', () => {
   })
 })
 
+describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
+  const amount = (label: string) => screen.getByRole('group', { name: label }).querySelector('output')?.textContent
+
+  it('시트 값이 채워져 있고, 고치면 바로 저장된다', async () => {
+    open()
+    expect(amount('1등이 나올 때마다 오르는 점수')).toBe('5점')
+    expect(screen.getByText('1인당 점수예요. 월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.')).toBeInTheDocument()
+    expect(amount('여자 핸디 (게임당)')).toBe('15점')
+    expect(amount('핸디를 주는 게임 수')).toBe('2게임')
+    expect(screen.getByText('1인당 모두 30점이에요.')).toBeInTheDocument()
+    expect(box('프로 남자')).toHaveValue('410')
+    expect(box('프로 여자')).toHaveValue('400')
+
+    await press('1등이 나올 때마다 오르는 점수 늘리기')
+    await press('핸디를 주는 게임 수 늘리기')
+    await userEvent.clear(box('프로 여자'))
+    await userEvent.type(box('프로 여자'), '395')
+    expect(saved().scoreRules).toEqual({ rise: 6, womanHandicap: 15, games: 3, proMan: 410, proWoman: 395 })
+  })
+
+  it('쓰지 않는 규칙의 칸은 숨기고, 프로 점수를 비우면 쓰지 않는다', async () => {
+    startWith({ scoreRules: { ...SHEET.scoreRules, rise: 0, womanHandicap: 0 } })
+    expect(screen.queryByRole('group', { name: '핸디를 주는 게임 수' })).not.toBeInTheDocument()
+    await userEvent.clear(box('프로 남자'))
+    expect(box('프로 남자')).not.toHaveAccessibleDescription()
+    expect(saved().scoreRules.proMan).toBe(0)
+    await press(NEXT)
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('프로 점수에 숫자가 아닌 글자를 적으면 알리고, 다음을 누르면 그 칸으로 데려간다', async () => {
+    open()
+    await userEvent.clear(box('프로 여자'))
+    await userEvent.type(box('프로 여자'), '사백')
+    const error = '프로 점수는 1부터 3,000까지 숫자로 적거나 비워 주세요.'
+    expect(box('프로 여자')).toHaveAccessibleDescription(error)
+    expect(button(NEXT)).toHaveAccessibleDescription(error)
+    await press(NEXT)
+    expect(title()).toBe('미션·달성 점수')
+    expect(box('프로 여자')).toHaveFocus()
+  })
+
+  it('프로 점수를 잘못 적은 채 다른 길로 나가도 이벤트를 열 수 없고, 돌아오면 고칠 칸이 보인다', async () => {
+    const view = open()
+    await userEvent.clear(box('프로 남자'))
+    await userEvent.type(box('프로 남자'), '410점')
+    expect(saved().scoreRules.proMan).toBe(BAD_PRO)
+    const state = loadState()
+    expect(state.kind === 'ok' && canOpen({ ...state.state, prizes: [...EXAMPLE_PRIZES] })).toBe(false)
+    view.unmount()
+    open()
+    expect(box('프로 남자')).toHaveValue('?')
+    expect(box('프로 남자')).toHaveAccessibleDescription(/^프로 점수는 1부터/)
+    await userEvent.clear(box('프로 남자'))
+    await userEvent.type(box('프로 남자'), '410')
+    expect(saved().scoreRules.proMan).toBe(410)
+  })
+
+  it('핸디가 시작 점수보다 크면 넘어가지 않고 점수 규칙으로 데려간다', async () => {
+    startWith({ basePerPerson: 30 })
+    expect(screen.getByText('여자 핸디가 시작 점수보다 작아야 해요.', { selector: '.field-error' })).toBeInTheDocument()
+    await press(NEXT)
+    expect(screen.getByRole('heading', { name: '점수 규칙' })).toHaveFocus()
+  })
+
+  it('이용 안내는 여러 줄로 고치고, Enter 를 눌러도 다음 칸으로 가지 않는다', async () => {
+    open()
+    const notice = box('참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)')
+    await userEvent.clear(notice)
+    await userEvent.type(notice, '첫 줄{Enter}둘째 줄')
+    expect(notice).toHaveFocus()
+    expect(saved().notice).toBe('첫 줄\n둘째 줄')
+  })
+
+  it('열린 동안에는 점수 규칙은 볼 수만 있고, 이용 안내는 고칠 수 있다', async () => {
+    const state = openEvent(undefined, { ...SHEET, missions: [] })
+    saveState(state)
+    open()
+    const rules = screen.getByRole('region', { name: '점수 규칙' })
+    expect(within(rules).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(rules).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(rules).toHaveTextContent('1등이 나올 때마다1인당 5점씩 올라요월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.')
+    expect(rules).toHaveTextContent('여자 핸디게임당 15점 × 2게임 = 30점')
+    expect(rules).toHaveTextContent('프로 점수남자 410점 · 여자 400점')
+    await userEvent.type(box('참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)'), '!')
+    expect(saved().notice).toBe(`${state.setup.notice}!`)
+    expect(saved().scoreRules).toEqual(state.setup.scoreRules)
+  })
+})
+
 describe('키보드', () => {
-  it('Enter 로 이름 → 점수를 보는 방법 → 1인당 기준 점수로 간다', async () => {
+  it('Enter 로 이름 → 점수를 보는 방법 → 1인당 시작 점수로 간다', async () => {
     open()
     await userEvent.click(box('이벤트 이름'))
     await userEvent.keyboard('{Enter}')
     expect(box('점수를 보는 방법')).toHaveFocus()
     await userEvent.keyboard('{Enter}')
-    expect(box('1인당 기준 점수')).toHaveFocus()
+    expect(box('1인당 시작 점수')).toHaveFocus()
   })
 
   it('한글을 조합하는 중에 누른 Enter 로는 다음 칸으로 넘어가지 않는다', () => {
@@ -522,11 +614,11 @@ describe('저장하지 못했을 때', () => {
     await press('XXX')
     expect(saved().missions).toEqual([])
     await press(NEXT)
-    expect(title()).toBe('미션·기준 점수')
+    expect(title()).toBe('미션·달성 점수')
     expect(button(NEXT)).toHaveAccessibleDescription(/아직 저장하지 못했어요/)
 
     await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    await userEvent.click(screen.getByRole('link', { name: '미션·기준 점수' }))
+    await userEvent.click(screen.getByRole('link', { name: '미션·달성 점수' }))
     expect(isOn('XXX')).toBe(true)
     full.mockRestore()
     await press('다시 저장하기')
@@ -567,17 +659,17 @@ it('미션을 고쳐도 상품과 접수·뽑기 기록은 그대로다', async 
 describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]', () => {
   const pressedButtons = () => screen.queryAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'))
 
-  it('기준 점수·뽑기권 수는 글자로만 보이고, 켠 미션만 보이며 켜고 끄거나 더할 수 없다', () => {
+  it('달성 점수·뽑기권 수는 글자로만 보이고, 켠 미션만 보이며 켜고 끄거나 더할 수 없다', () => {
     const state = openEvent()
     saveState(state)
     open()
     expect(screen.getByText(/^이벤트가 열려 있어 글자만 고칠 수 있어요/)).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: '1인당 기준 점수' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '1인당 시작 점수' })).not.toBeInTheDocument()
     const fixed = (label: string) => screen.getByText(label).parentElement?.textContent
-    expect(fixed('1인당 기준 점수')).toBe('1인당 기준 점수350점 이상')
-    expect(fixed('기준 점수 이상이면 1인당 뽑기권')).toBe('기준 점수 이상이면 1인당 뽑기권2장')
+    expect(fixed('1인당 시작 점수')).toBe('1인당 시작 점수350점 이상')
+    expect(fixed('달성 점수 이상이면 1인당 뽑기권')).toBe('달성 점수 이상이면 1인당 뽑기권2장')
     expect(fixed('1인당 고를 수 있는 사이드 미션')).toBe('1인당 고를 수 있는 사이드 미션3개')
-    expect(screen.queryByRole('button', { name: /^기준 점수 이상이면/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^달성 점수 이상이면/ })).not.toBeInTheDocument()
     expect(pressedButtons()).toEqual([])
     expect(screen.queryByRole('button', { name: /추가$/ })).not.toBeInTheDocument()
     const names = (name: '사이드 미션' | '히든 미션 · 개인' | '히든 미션 · 팀') =>
@@ -637,7 +729,7 @@ describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]'
     saveState(cancelOpen(before)!)
     const view = open()
     expect(
-      screen.getByText('아직 뽑지 않은 번호 1개는 받을 때의 미션과 기준 점수로 확인해요. 여기서 바꾼 내용은 새로 받는 번호부터 써요.'),
+      screen.getByText('아직 뽑지 않은 번호 1개는 받을 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 받는 번호부터 써요.'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/글자만 고칠 수 있어요/)).not.toBeInTheDocument()
     // 화면을 열기만 해서는 아무것도 남기지 않는다

@@ -23,21 +23,25 @@ afterEach(() => {
 const OPEN = openEvent(PRIZES_500, { ...SETUP, scoreGuide: '2게임 합계' })
 const withSetup = (part: Partial<EventSetup>): AppState => ({ ...OPEN, setup: { ...OPEN.setup, ...part } })
 
+/** 화면을 연다. '/join' 이면 규칙을 확인하고 인원 고르기부터 시작한다 */
 const show = (state: AppState = OPEN, path = '/join') => {
   expect(saveState(state)).toBe(true)
-  return render(
+  const view = render(
     <StrictMode>
       <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
       </MemoryRouter>
     </StrictMode>,
   )
+  const ok = screen.queryByRole('button', { name: '확인했어요' })
+  if (ok) fireEvent.click(ok)
+  return view
 }
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const press = (name: string | RegExp) => userEvent.click(button(name))
-/** 진행 중의 카운터 첫 화면(대기 화면)을 누르는 버튼. 이벤트 안내에는 없다 */
+/** 진행 중의 카운터 첫 화면(대기 화면)을 누르는 버튼. 상품과 확률에는 없다 */
 const START = '화면을 누르면 시작해요'
 /** 고르기 화면의 미션 칸 (이름이 미션 이름뿐인 버튼) */
 const pick = (name: string) => press(name)
@@ -47,13 +51,15 @@ const status = () => screen.getByRole('status').textContent
 const settled = () => waitFor(() => expect(button('처음으로')).not.toHaveAttribute('aria-disabled'), { timeout: SETTLE_MS + 1000 })
 /** 볼러마다 고른 미션 카드의 글자 */
 const cards = () =>
-  [...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent?.replace('고치기', ''))
+  [...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent?.replace('미션 고치기', ''))
 
 describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확인)', () => {
   it('첫 화면에서 도전하기를 누르고, 2명이 1개씩 고르면 번호와 고른 미션 2개가 보인다', async () => {
     show(OPEN, '/')
     await press(START)
     await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
+    await press('확인했어요')
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     expect(screen.getAllByRole('button', { name: /^\d명$/ }).map((b) => b.textContent)).toEqual(['1명', '2명', '3명', '4명', '5명', '6명'])
 
@@ -269,7 +275,7 @@ describe('미션 고르기', () => {
     show(withSetup({ missions }))
     await press('3명')
     expect(title()).toBe('이대로 번호를 받을까요?')
-    expect(screen.getByText('이번 이벤트에는 미리 고를 미션이 없어요.')).toBeInTheDocument()
+    expect(screen.getByText(/^인원이 맞는지 봐 주세요/)).toHaveTextContent('번호를 받으면 바꿀 수 없어요.')
     expect(screen.queryByRole('list', { name: '고른 미션' })).not.toBeInTheDocument()
     await press('이전')
     expect(title()).toBe('몇 명이 함께 도전하나요?')
@@ -287,16 +293,15 @@ describe('확인 화면', () => {
     show()
     await press('3명')
     for (let i = 0; i < 3; i++) await press('고르지 않고 넘어가기')
-    expect(rules()).toHaveTextContent('팀 합계 1,050점 이상')
-    expect(rules()).toHaveTextContent('2게임 합계 1인당 350점 × 3명')
-    expect(rules()).toHaveTextContent('기준 점수 이상이면 6장')
+    expect(rules()).toHaveTextContent('2게임 합계 1,050점 이상팀 합계예요. 1인당 350점 × 3명')
+    expect(rules()).toHaveTextContent('달성 점수 이상이면 6장')
   })
 
   it('혼자면 팀 합계 없이 1인당 점수만, 기본 뽑기권이 0장이면 그 줄은 없다', async () => {
     show(withSetup({ baseDraws: 0 }))
     await press('1명')
     await press('고르지 않고 넘어가기')
-    expect(rules()).toHaveTextContent('2게임 합계 1인당 350점 이상')
+    expect(rules()).toHaveTextContent('2게임 합계 350점 이상')
     expect(rules()).not.toHaveTextContent('팀 합계')
     expect(rules()).not.toHaveTextContent('기본 뽑기권')
   })
@@ -307,7 +312,7 @@ describe('확인 화면', () => {
     expect(rules()).not.toHaveTextContent('성공한 미션')
     await press('이전')
     await press('2명')
-    expect(rules()).toHaveTextContent('기준 점수 이상이어야 성공한 미션의 뽑기권도 받아요.')
+    expect(rules()).toHaveTextContent('달성 점수 이상이어야 성공한 미션의 뽑기권도 받아요.')
   })
 
   it('고치기를 누르면 그 볼러만 고치고 바로 확인으로 돌아온다', async () => {
@@ -385,8 +390,21 @@ describe('이전과 그만두기', () => {
     expect(saved().entries).toEqual([])
     await press(START)
     await userEvent.click(screen.getByRole('link', { name: '도전하기' }))
-    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
+    await press('확인했어요')
     expect(isOn('2명')).toBe(false)
+  })
+})
+
+describe('규칙 다시 보기', () => {
+  it('인원 화면에서 규칙으로 돌아갈 수 있고, 다시 확인해야 넘어간다', async () => {
+    show()
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    await press('규칙 다시 보기')
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
+    expect(screen.queryByRole('button', { name: '2명' })).not.toBeInTheDocument()
+    await press('확인했어요')
+    expect(title()).toBe('몇 명이 함께 도전하나요?')
   })
 })
 
@@ -493,6 +511,13 @@ describe('오래 그대로 두면 첫 화면으로', () => {
 
     click(START)
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    wait(ASK_MS)
+    // 규칙만 읽다 간 뒤에도 묻지 않고 돌아간다
+    expect(title()).toBe('연습 이벤트')
+
+    click(START)
+    fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    click('확인했어요')
     click('1명')
     click('고르지 않고 넘어가기')
     click('번호 받기')

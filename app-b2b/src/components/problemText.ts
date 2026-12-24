@@ -1,4 +1,4 @@
-// 다음으로 갈 수 없는 이유 (상품 입력, 미션·기준 점수, 최종 확인에서 함께 쓴다). 여러 가지면 먼저 풀어야 할 것 하나만
+// 다음으로 갈 수 없는 이유 (상품 입력, 미션·달성 점수, 최종 확인에서 함께 쓴다). 여러 가지면 먼저 풀어야 할 것 하나만
 import { MAX_CAPSULES } from '../domain/capsule'
 import type { BoxProblem } from '../domain/capsule'
 import { MAX_BASE_SCORE } from '../domain/setup'
@@ -18,12 +18,17 @@ export function boxProblemText(problems: readonly BoxProblem[], goal = '다음�
   return left > 0 ? `이름이나 수량을 적어야 할 상품이 ${left}개 있어요.` : null
 }
 
-/** 이벤트 내용의 문제. scoreBlank: 기준 점수 칸이 비었는지 (비었으면 적어 달라고, 아니면 범위를 알린다) */
+/** 프로 점수를 잘못 적었을 때. 칸 아래에도 같은 말을 적는다 */
+export const PRO_ERROR = `프로 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적거나 비워 주세요.`
+
+/** 이벤트 내용의 문제. scoreBlank: 달성 점수 칸이 비었는지 (비었으면 적어 달라고, 아니면 범위를 알린다) */
 export function setupProblemText(problems: readonly SetupProblem[], scoreBlank: boolean): string | null {
   if (problems.some((p) => p.kind === 'no-name')) return '이벤트 이름을 적어 주세요.'
   if (problems.some((p) => p.kind === 'bad-score')) {
-    return scoreBlank ? '1인당 기준 점수를 적어 주세요.' : `기준 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적어 주세요.`
+    return scoreBlank ? '1인당 시작 점수를 적어 주세요.' : `시작 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적어 주세요.`
   }
+  if (problems.some((p) => p.kind === 'big-handicap')) return '여자 핸디가 시작 점수보다 작아야 해요.'
+  if (problems.some((p) => p.kind === 'bad-pro')) return PRO_ERROR
   const missing = problems.filter((p) => p.kind === 'mission-no-name').length
   if (missing > 0) return `이름을 적어야 할 미션이 ${missing}개 있어요.`
   if (problems.some((p) => p.kind === 'mission-same-name')) return '이름이 같은 미션이 있어요.'

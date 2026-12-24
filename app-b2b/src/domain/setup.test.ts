@@ -1,6 +1,7 @@
-// Task 6: 미션·기준 점수 규칙과 추천 미션 목록
+// Task 6: 미션·달성 점수 규칙과 추천 미션 목록
 import { describe, expect, it } from 'vitest'
 import { MISSION_CATALOG } from '../data/missions'
+import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { createInitialState } from '../storage/store'
 import { isAppState } from '../storage/validate'
 import { MAX_BASE_SCORE, MISSION_DRAWS, MISSION_LEVELS, findSetupProblems, orderMissions, teamScore } from './setup'
@@ -18,7 +19,7 @@ const mission = (id: string, name: string, kind: Mission['kind'] = 'personal'): 
 const withSetup = (part: Partial<EventSetup>): EventSetup => ({ ...SHEET_SETUP, ...part })
 
 describe('처음 값', () => {
-  it('처음 값(2게임 합계 1인당 350점, 기본 뽑기권 2장)과 정해 둔 미션 최대 3개로 채워 둔다', () => {
+  it('처음 값(2게임 합계 1인당 350점, 기본 뽑기권 2장, 시트의 점수 규칙과 이용 안내)과 정해 둔 미션 최대 3개로 채워 둔다', () => {
     expect(SHEET_SETUP).toEqual({
       name: '캡슐 이벤트',
       scoreGuide: '2게임 합계',
@@ -26,13 +27,18 @@ describe('처음 값', () => {
       baseDraws: 2,
       maxPicks: 3,
       missions: [],
+      scoreRules: SHEET_SCORE_RULES,
+      notice: SHEET_NOTICE,
     })
+    expect(SHEET_SCORE_RULES).toEqual({ rise: 5, womanHandicap: 15, games: 2, proMan: 410, proWoman: 400 })
+    // 사용자가 뺀 규칙 [확정 2026-12-24]
+    expect(SHEET_NOTICE).not.toMatch(/실패|퍼펙트/)
     expect(findSetupProblems(SHEET_SETUP)).toEqual([])
   })
 })
 
 describe('넘어갈 수 있는지', () => {
-  it('이벤트 이름과 기준 점수만 있으면 미션이 없어도 된다', () => {
+  it('이벤트 이름과 달성 점수만 있으면 미션이 없어도 된다', () => {
     expect(findSetupProblems(withSetup({ missions: [] }))).toEqual([])
   })
 
@@ -40,13 +46,28 @@ describe('넘어갈 수 있는지', () => {
     expect(findSetupProblems(withSetup({ name: '  ' }))).toEqual([{ kind: 'no-name' }])
   })
 
-  it.each([0, MAX_BASE_SCORE + 1, 350.5, -1])('1인당 기준 점수가 %s 이면 안 된다', (basePerPerson) => {
+  it.each([0, MAX_BASE_SCORE + 1, 350.5, -1])('1인당 시작 점수가 %s 이면 안 된다', (basePerPerson) => {
     expect(findSetupProblems(withSetup({ basePerPerson }))).toEqual([{ kind: 'bad-score' }])
   })
 
-  it(`기준 점수는 1부터 ${MAX_BASE_SCORE}까지 된다`, () => {
-    expect(findSetupProblems(withSetup({ basePerPerson: 1 }))).toEqual([])
+  it(`시작 점수는 1부터 ${MAX_BASE_SCORE}까지 된다`, () => {
+    const noHandicap = { ...SHEET_SCORE_RULES, womanHandicap: 0 }
+    expect(findSetupProblems(withSetup({ basePerPerson: 1, scoreRules: noHandicap }))).toEqual([])
     expect(findSetupProblems(withSetup({ basePerPerson: MAX_BASE_SCORE }))).toEqual([])
+  })
+
+  it('여자 핸디가 시작 점수 이상이면 안 된다', () => {
+    expect(findSetupProblems(withSetup({ basePerPerson: 30 }))).toEqual([{ kind: 'big-handicap' }])
+    expect(findSetupProblems(withSetup({ basePerPerson: 31 }))).toEqual([])
+  })
+
+  it('프로 점수는 0(쓰지 않음)이거나 시작 점수와 같은 범위여야 한다', () => {
+    const withPro = (proMan: number, proWoman: number) =>
+      findSetupProblems(withSetup({ scoreRules: { ...SHEET_SCORE_RULES, proMan, proWoman } }))
+    expect(withPro(0, 0)).toEqual([])
+    expect(withPro(MAX_BASE_SCORE, 0)).toEqual([])
+    expect(withPro(MAX_BASE_SCORE + 1, 0)).toEqual([{ kind: 'bad-pro' }])
+    expect(withPro(0, 1.5)).toEqual([{ kind: 'bad-pro' }])
   })
 
   it('이름이 없는 미션과, 앞뒤 띄어쓰기를 빼고 이름이 같은 미션을 하나씩 알린다', () => {
@@ -68,8 +89,8 @@ describe('넘어갈 수 있는지', () => {
   })
 })
 
-describe('팀 기준 점수', () => {
-  it('1인당 기준 점수 × 인원. 1인당 350점이면 2명 700점, 3명 1,050점', () => {
+describe('팀 달성 점수', () => {
+  it('1인당 시작 점수 × 인원. 1인당 350점이면 2명 700점, 3명 1,050점', () => {
     expect([1, 2, 3, 6].map((n) => teamScore(350, n))).toEqual([350, 700, 1050, 2100])
   })
 })

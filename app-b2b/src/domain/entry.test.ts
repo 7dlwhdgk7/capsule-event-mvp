@@ -105,7 +105,7 @@ describe('뽑기권 계산', () => {
     expect(countAward(SETUP, judged)).toEqual({ base: 4, personal: 4, solo: 0, team: 3, total: 11 })
   })
 
-  it('⑦ 기준 점수를 못 넘기면 미션을 눌러도 0장', () => {
+  it('⑦ 달성 점수를 못 넘기면 미션을 눌러도 0장', () => {
     const judged = { passed: false, succeeded: [['double', 'perfect'], ['turkey']], teamSucceeded: ['team-perfect'] }
     expect(countAward(SETUP, judged)).toEqual({ base: 0, personal: 0, solo: 0, team: 0, total: 0 })
   })
@@ -223,7 +223,7 @@ describe('성공 확인', () => {
     })
   })
 
-  it('기준 점수를 못 넘기면 눌러 둔 미션도 실패로 남고, 0장으로 끝난다', () => {
+  it('달성 점수를 못 넘기면 눌러 둔 미션도 실패로 남고, 0장으로 끝난다', () => {
     const judged = must(judgeEntry(bowling(), 1, { passed: false, succeeded: [['double'], ['turkey']], teamSucceeded: ['two-480'] }))
     expect(entryOf(judged, 1)).toMatchObject({ status: 'done', passed: false, teamSucceeded: [], awarded: 0 })
     expect(entryOf(judged, 1).players.map((p) => p.succeeded)).toEqual([[], []])

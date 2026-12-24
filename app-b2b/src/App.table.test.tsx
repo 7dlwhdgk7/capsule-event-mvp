@@ -18,6 +18,7 @@ import {
   press,
   pressIn,
   prizeTable,
+  startJoin,
   screenText,
   title,
   wait,
@@ -36,7 +37,7 @@ function nearEnd(): AppState {
   const remaining = { ...box.remaining }
   const first = box.prizes.filter((p) => p.grade === 1)
   first.forEach((p, i) => (remaining[p.id] = i === 0 ? 1 : 0))
-  let extra = 480 - 200
+  let extra = 489 - 200
   for (const p of box.prizes.filter((each) => each.grade !== 1)) {
     const cut = Math.min(extra, remaining[p.id])
     remaining[p.id] -= cut
@@ -95,13 +96,13 @@ afterEach(() => {
 })
 
 describe('확률과 뽑기권', () => {
-  it('첫 뽑기의 1등 확률: 20/500 = 4.0%', () => {
+  it('첫 뽑기의 1등 확률: 11/500 = 2.2%', () => {
     start()
-    expect(prizeTable().get('1등')).toEqual([20, 20, '4.0%'])
+    expect(prizeTable().get('1등')).toEqual([11, 11, '2.2%'])
     expect(capsulesLeft()).toEqual([500, 500])
   })
 
-  it('기준 점수를 달성하고 회원1만 미션 성공: 2 × 2 + 1 = 5장', () => {
+  it('달성 점수를 달성하고 회원1만 미션 성공: 2 × 2 + 1 = 5장', () => {
     start()
     pairAtCheck()
     press('통과')
@@ -110,7 +111,7 @@ describe('확률과 뽑기권', () => {
     startsWith(5)
   })
 
-  it('기준 점수를 달성했지만 성공한 미션이 없음: 기본 뽑기권만 4장', () => {
+  it('달성 점수를 달성했지만 성공한 미션이 없음: 기본 뽑기권만 4장', () => {
     start()
     pairAtCheck()
     press('통과')
@@ -118,7 +119,7 @@ describe('확률과 뽑기권', () => {
     startsWith(4)
   })
 
-  it('기준 점수를 달성하고 팀 미션(1장)을 성공: 인원만큼 곱하지 않고 5장', () => {
+  it('달성 점수를 달성하고 팀 미션(1장)을 성공: 인원만큼 곱하지 않고 5장', () => {
     start()
     pairAtCheck()
     press('통과')
@@ -140,14 +141,14 @@ describe('확률과 뽑기권', () => {
     startsWith(8)
   })
 
-  it('기준 점수를 못 넘겼고 회원1은 고른 미션을 해냄: 모든 미션 실패, 0장', () => {
+  it('달성 점수를 못 넘겼고 회원1은 고른 미션을 해냄: 모든 미션 실패, 0장', () => {
     start()
     const no = pairAtCheck()
     press('통과')
     press('더블 스타트')
     press('못 채움')
     expect(barText()).toBe('0장')
-    expect(screenText()).toContain('기준 점수보다 낮으면 모든 미션이 실패예요.')
+    expect(screenText()).toContain('달성 점수보다 낮으면 모든 미션이 실패예요.')
     press('0장으로 끝내기')
     wait(500)
     for (const name of ['접수 대기', '볼링 중', '뽑기 대기', '상품 지급']) expect(group(name).has(no)).toBe(false)
@@ -157,11 +158,7 @@ describe('확률과 뽑기권', () => {
 describe('미션 고르기와 번호', () => {
   it('한 사람이 미션을 4개째 고르려 함: 더 고를 수 없음', () => {
     start()
-    enterGuide()
-    press('도전하기')
-    wait(500)
-    press('1명')
-    wait(500)
+    startJoin(1)
     const picked = () => document.querySelectorAll('.mission-toggle[aria-pressed="true"]').length
     for (const name of ['더블 스타트', '터키', '끝자리 0']) press(name)
     expect(picked()).toBe(3)
@@ -173,11 +170,7 @@ describe('미션 고르기와 번호', () => {
 
   it('번호를 받은 뒤 미션을 바꾸려 함: 바꿀 수 없음', () => {
     start()
-    enterGuide()
-    press('도전하기')
-    wait(500)
-    press('1명')
-    wait(500)
+    startJoin(1)
     press('더블 스타트')
     press('고른 내용 확인')
     wait(500)
@@ -261,7 +254,7 @@ describe('미션 고르기와 번호', () => {
     expect([...group('볼링 중').keys()]).toEqual(['1번', '2번'])
     expect(group('뽑기 대기').size).toBe(0)
     pressIn('볼링 중', '2번')
-    expect(barText()).toBe('기준 점수부터 눌러 주세요.')
+    expect(barText()).toBe('달성 점수부터 눌러 주세요.')
   })
 })
 
@@ -347,21 +340,21 @@ describe('회차가 끝날 때', () => {
     return no
   }
 
-  it('1등 20개가 모두 나옴: 뽑기를 멈추고 사장님에게 새 회차 확인 요청', () => {
+  it('1등 11개가 모두 나옴: 뽑기를 멈추고 사장님에게 새 회차 확인 요청', () => {
     const no = lastFirstPrize()
     expect(title()).toBe(`1등이 모두 나왔어요 ${no}`)
     expect(has(/뽑기$/)).toBe(false)
     press('처음으로')
     wait(500)
     expect(has('도전하기')).toBe(false)
-    expect(prizeTable().get('1등')).toEqual([0, 20, '0.0%'])
+    expect(prizeTable().get('1등')).toEqual([0, 11, '0.0%'])
     goStaff()
     expect(screenText()).toContain('사장님에게 새 회차 확인을 요청해 주세요.')
     pressIn('뽑기 대기', no)
     expect(has(/이어서 뽑기/)).toBe(false)
   })
 
-  it('캡슐이 남아 있을 때 지난 구성 그대로 새 회차를 엶: 700개가 아니라 500개, 1등 확률 4.0%', () => {
+  it('캡슐이 남아 있을 때 지난 구성 그대로 새 회차를 엶: 700개가 아니라 500개, 1등 확률 2.2%', () => {
     lastFirstPrize()
     // 200개에서 이번에 뽑은 4등 1개가 줄어 199개가 남아 있다
     expect(capsulesLeft()).toEqual([199, 500])
@@ -374,7 +367,7 @@ describe('회차가 끝날 때', () => {
     wait(500)
     goBowler()
     expect(capsulesLeft()).toEqual([500, 500])
-    expect(prizeTable().get('1등')).toEqual([20, 20, '4.0%'])
+    expect(prizeTable().get('1등')).toEqual([11, 11, '2.2%'])
   })
 
   it('1등이 1개 남아 있는데 새 회차를 열려 함: 열 수 없음', () => {
@@ -383,7 +376,7 @@ describe('회차가 끝날 때', () => {
     expect(document.querySelector('.staff-state a')).toBeNull()
     press('새 회차 열기')
     expect(screenText()).toContain('1등이 모두 나오면 이 화면에서 제2회차를 열 수 있어요.')
-    expect(screenText()).toMatch(/남은 1등 1 \/ 20개/)
+    expect(screenText()).toMatch(/남은 1등 1 \/ 11개/)
     expect(has(/회차 이대로 열기/)).toBe(false)
   })
 

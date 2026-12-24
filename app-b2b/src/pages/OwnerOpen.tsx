@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BoxSummary } from '../components/BoxSummary'
 import { ConfirmButton } from '../components/ConfirmButton'
+import { NoticeSummary, ScoreRulesSummary } from '../components/ScoreRulesFields'
 import { TeamScores } from '../components/TeamScores'
 import { Sheet } from '../components/Sheet'
 import { isFirstPress } from '../components/press'
+import { useNow } from '../components/useNow'
 import { boxProblemText, setupProblemText } from '../components/problemText'
 import { countAll, findBoxProblems, fullRemaining } from '../domain/capsule'
 import { ticketsLeft } from '../domain/entry'
 import { canCancelOpen, cancelOpen, clearRecords, hasRecords, openEvent, restoreRecords } from '../domain/event'
+import { raisedScore } from '../domain/score'
 import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { AppState, EventStatus, Mission } from '../domain/types'
 import { ROUTES } from '../routes'
@@ -56,15 +59,18 @@ export default function OwnerOpen() {
   const setupProblems = findSetupProblems(setup)
   const boxReason = preparing ? boxProblemText(findBoxProblems(state.prizes), '이벤트를 열 수 있어요') : null
   const setupReason = setupProblemText(
-    setupProblems.filter((p) => p.kind === 'no-name' || p.kind === 'bad-score'),
+    setupProblems.filter((p) => !('missionId' in p)),
     setup.basePerPerson === 0,
   )
   const missionReason = setupProblemText(
-    setupProblems.filter((p) => p.kind === 'mission-no-name' || p.kind === 'mission-same-name'),
+    setupProblems.filter((p) => 'missionId' in p),
     false,
   )
   const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason ?? missionReason)
   const canCancel = canCancelOpen(state)
+  const now = useNow()
+  // 1등이 모두 나온 뒤에는 이 점수로 도전할 팀이 없다. 새 회차는 시작 점수부터다
+  const raised = state.status === 'awaiting-round' ? 0 : raisedScore(state, now)
   const editedAfterClear =
     cleared !== undefined && JSON.stringify([cleared.prizes, cleared.setup]) !== JSON.stringify([state.prizes, setup])
 
@@ -225,7 +231,7 @@ export default function OwnerOpen() {
                 <dd>{setup.name.trim() || '적지 않았어요'}</dd>
               </div>
               <div>
-                <dt>기준 점수</dt>
+                <dt>시작 점수</dt>
                 <dd>
                   {isValidScore(setup.basePerPerson) ? (
                     <>
@@ -233,6 +239,11 @@ export default function OwnerOpen() {
                       <span className="summary-sub">
                         팀은 합계로 봐요. <TeamScores perPerson={setup.basePerPerson} />
                       </span>
+                      {raised > 0 && (
+                        <span className="summary-sub">
+                          지금 달성 점수는 {count(raised)}점 올라 1인당 {count(setup.basePerPerson + raised)}점이에요.
+                        </span>
+                      )}
                     </>
                   ) : setup.basePerPerson === 0 ? (
                     '적지 않았어요'
@@ -241,14 +252,16 @@ export default function OwnerOpen() {
                   )}
                 </dd>
               </div>
+              <ScoreRulesSummary rules={setup.scoreRules} />
               <div>
                 <dt>기본 뽑기권</dt>
-                <dd>기준 점수 이상이면 1인당 {count(setup.baseDraws)}장</dd>
+                <dd>달성 점수 이상이면 1인당 {count(setup.baseDraws)}장</dd>
               </div>
               <div>
                 <dt>고를 수 있는 사이드 미션</dt>
                 <dd>1인당 {count(setup.maxPicks)}개</dd>
               </div>
+              <NoticeSummary notice={setup.notice} />
             </dl>
           </section>
 

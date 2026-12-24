@@ -1,11 +1,12 @@
-// 미션과 기준 점수 규칙 (Task 6): B-04 미션 고르기, B-05 안내에 쓰는 이벤트 내용
+// 미션과 달성 점수 규칙 (Task 6): B-04 미션 고르기, B-05 안내에 쓰는 이벤트 내용
 // 모든 함수는 받은 값을 바꾸지 않는다.
+import { handicapOf } from './score'
 import type { EventSetup, Mission } from './types'
 
-/** 1인당 기준 점수의 최댓값. 10게임 합계(300점 × 10)까지 [제안] */
+/** 1인당 시작 점수의 최댓값. 10게임 합계(300점 × 10)까지 [제안] */
 export const MAX_BASE_SCORE = 3000
 
-/** 기준 점수 이상이면 1인당 받는 기본 뽑기권 수 [제안] */
+/** 달성 점수 이상이면 1인당 받는 기본 뽑기권 수 [제안] */
 export const BASE_DRAWS_RANGE = { min: 0, max: 5 } as const
 
 /** 한 사람이 고를 수 있는 사이드 미션 수. 처음 값 3개 [확정 2026-12-16], 고를 수 있는 범위는 [제안] */
@@ -19,8 +20,12 @@ export const MISSION_LEVELS = ['초보', '중급', '고급', '운'] as const sat
 export type SetupProblem =
   /** 이벤트 이름이 비었음 */
   | { kind: 'no-name' }
-  /** 1인당 기준 점수가 1부터 MAX_BASE_SCORE 까지의 정수가 아님 */
+  /** 1인당 시작 점수가 1부터 MAX_BASE_SCORE 까지의 정수가 아님 */
   | { kind: 'bad-score' }
+  /** 프로 점수를 쓰는데 1부터 MAX_BASE_SCORE 까지의 정수가 아님 */
+  | { kind: 'bad-pro' }
+  /** 핸디가 시작 점수 이상이라 여자 볼러의 달성 점수가 0점 이하가 됨 */
+  | { kind: 'big-handicap' }
   /** 미션 이름이 비었음 */
   | { kind: 'mission-no-name'; missionId: string }
   /** 같은 이름의 미션이 또 있음. 겹치는 미션마다 하나씩 알린다 */
@@ -28,15 +33,24 @@ export type SetupProblem =
 
 export const isValidScore = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_BASE_SCORE
 
+/** 프로 점수 칸에 숫자가 아닌 글자를 적은 것. 0(쓰지 않음)으로 저장하면 모르는 사이에 프로 점수 없이 열린다 */
+export const BAD_PRO = -1
+
+/** 이용 안내를 한 줄씩. 빈 줄은 뺀다 */
+export const noticeLines = (notice: string): string[] => notice.split('\n').map((line) => line.trim()).filter(Boolean)
+
 /**
  * 최종 확인으로 넘어갈 수 없는 이유. 비어 있으면 넘어갈 수 있다.
- * 꼭 있어야 하는 것은 이벤트 이름과 기준 점수뿐이고, 미션은 없어도 된다 [확정 2026-12-17].
+ * 꼭 있어야 하는 것은 이벤트 이름과 달성 점수뿐이고, 미션은 없어도 된다 [확정 2026-12-17].
  * 넣은 미션은 볼러에게 보이므로 이름이 비었거나 겹치면 고치게 한다 [제안].
  */
 export function findSetupProblems(setup: EventSetup): SetupProblem[] {
   const problems: SetupProblem[] = []
   if (setup.name.trim() === '') problems.push({ kind: 'no-name' })
-  if (!isValidScore(setup.basePerPerson)) problems.push({ kind: 'bad-score' })
+  const { basePerPerson, scoreRules } = setup
+  if (!isValidScore(basePerPerson)) problems.push({ kind: 'bad-score' })
+  else if (handicapOf(scoreRules) >= basePerPerson) problems.push({ kind: 'big-handicap' })
+  if ([scoreRules.proMan, scoreRules.proWoman].some((n) => n !== 0 && !isValidScore(n))) problems.push({ kind: 'bad-pro' })
 
   const names = setup.missions.map((m) => m.name.trim())
   setup.missions.forEach((m, i) => {
@@ -48,7 +62,7 @@ export function findSetupProblems(setup: EventSetup): SetupProblem[] {
   return problems
 }
 
-/** 팀 기준 점수 = 1인당 기준 점수 × 인원 [확정 2026-12-16] */
+/** 팀 달성 점수 = 1인당 시작 점수 × 인원 [확정 2026-12-16] */
 export const teamScore = (basePerPerson: number, people: number) => basePerPerson * people
 
 /** 볼러에게 보이는 순서: 추천 목록 순서, 직접 추가한 미션은 그 뒤에 추가한 순서대로 */
@@ -61,18 +75,19 @@ export function orderMissions(missions: readonly Mission[], catalog: readonly Mi
 }
 
 /**
- * 성공 확인에 쓰는 내용(기준 점수, 뽑기권 수, 미션과 그 글자)이 같은지 (Task 13).
- * 이벤트 이름과 고를 수 있는 미션 수는 번호를 받은 뒤에는 쓰지 않으므로 달라도 같다고 본다
+ * 성공 확인에 쓰는 내용(달성 점수, 뽑기권 수, 미션과 그 글자)이 같은지 (Task 13).
+ * 이벤트 이름, 고를 수 있는 미션 수, 이용 안내, 한 번에 오르는 점수는 번호를 받은 뒤에는 쓰지 않으므로 달라도 같다고 본다
  */
 export function isSameRules(a: EventSetup, b: EventSetup): boolean {
-  const rules = (setup: EventSetup) => JSON.stringify({ ...setup, name: '', maxPicks: 0 })
+  const rules = ({ scoreRules, ...setup }: EventSetup) =>
+    JSON.stringify([{ ...setup, name: '', maxPicks: 0, notice: '' }, { ...scoreRules, rise: 0 }])
   return a === b || rules(a) === rules(b)
 }
 
 /**
  * 글자만 고칠 수 있을 때(이벤트가 열린 동안, Task 7) 저장할 내용.
- * 이벤트 이름, 점수를 보는 방법, 켠 미션의 이름과 뜻만 고친 내용에서 가져오고,
- * 기준 점수·뽑기권 수·고를 수 있는 수·미션 켜기와 끄기·칸·난이도는 지금 값을 지킨다 [확정 2026-12-17]
+ * 이벤트 이름, 점수를 보는 방법, 이용 안내, 켠 미션의 이름과 뜻만 고친 내용에서 가져오고,
+ * 달성 점수·뽑기권 수·고를 수 있는 수·미션 켜기와 끄기·칸·난이도는 지금 값을 지킨다 [확정 2026-12-17]
  */
 export function keepStructure(current: EventSetup, edited: EventSetup): EventSetup {
   const byId = new Map(edited.missions.map((m) => [m.id, m]))
@@ -91,6 +106,7 @@ export function keepStructure(current: EventSetup, edited: EventSetup): EventSet
     ...current,
     name: edited.name.trim() !== '' ? edited.name : current.name,
     scoreGuide: edited.scoreGuide,
+    notice: edited.notice,
     missions: current.missions.map((m, i) => {
       const e = byId.get(m.id)
       return e ? { ...m, name: names[i], meaning: e.meaning } : m

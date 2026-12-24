@@ -789,7 +789,7 @@ nav a {
   scroll-margin-block: 80px 160px;
 }
 
-/* ── 미션·기준 점수: 볼링장 이벤트 시트처럼 (Task 6) ─── */
+/* ── 미션·달성 점수: 볼링장 이벤트 시트처럼 (Task 6) ─── */
 .setup-cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1489,7 +1489,7 @@ a.button {
   text-align: center;
 }
 
-.welcome :is(h1, h2, ul) {
+.welcome :is(h1, h2, p, ul) {
   margin: 0;
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -1501,6 +1501,28 @@ a.button {
   font-weight: 900;
   letter-spacing: -0.5px;
   line-height: 1.3;
+}
+
+.welcome-score {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.welcome-score span {
+  display: inline-block;
+}
+
+.welcome-score strong {
+  color: var(--accent);
+  font-size: 1.2em;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.welcome-rise {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
 }
 
 /* 기계는 글자와 버튼을 놓고 남는 자리만큼만 커진다. 이름이 길거나 저장 안내가 떠도 버튼이 화면 아래로 밀리지 않게 */
@@ -1578,6 +1600,14 @@ a.button {
     font-size: var(--fs-welcome);
   }
 
+  .welcome-score {
+    font-size: var(--fs-count);
+  }
+
+  .welcome-rise {
+    font-size: var(--fs-section);
+  }
+
   .welcome-prizes h2 {
     font-size: var(--fs-count);
   }
@@ -1605,7 +1635,7 @@ a.button {
     text-align: left;
   }
 
-  .welcome-title {
+  .welcome-head {
     grid-area: title;
   }
 
@@ -1640,77 +1670,6 @@ a.button {
   text-wrap: pretty;
 }
 
-.guide-title {
-  margin: 0;
-}
-
-/* 참여하는 순서 4단계 */
-.steps-title {
-  margin: 0;
-}
-
-.steps {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  counter-reset: step;
-  list-style: none;
-  font-weight: 700;
-}
-
-.steps li {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  align-items: center;
-  column-gap: 10px;
-  line-height: 1.4;
-}
-
-.steps li::before {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-on-soft);
-  font-size: var(--fs-sub);
-  counter-increment: step;
-  content: counter(step);
-}
-
-.steps li > span {
-  grid-column: 2;
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-  font-weight: 400;
-}
-
-/* 줄이 바뀔 때 '팀은 합계로 봐요'가 가운데서 갈라지지 않게 */
-.steps li > span > span {
-  display: inline-block;
-}
-
-/* 넓으면 4단계를 옆으로 나란히 */
-@media (min-width: 640px) {
-  .steps {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .steps li {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    row-gap: 6px;
-  }
-
-  .steps li > span {
-    grid-column: 1;
-    margin-top: -4px;
-  }
-}
-
 /* 멈춤·새 회차 준비 중 안내 */
 .counter-notice {
   gap: 4px;
@@ -1726,48 +1685,158 @@ a.button {
 
 .counter-grid,
 .counter-column,
-.counter-section {
+.prize-tables {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   align-content: start;
 }
 
-.counter-section {
-  gap: 8px;
-}
-
-.counter-section .section-title {
-  margin: 0;
-}
-
-/* 넓으면 왼쪽 캡슐통·상품, 오른쪽 규칙·미션 */
+/* 넓으면 두 칸으로: 상품 표(1·2등과 3·4등), 도전 전 규칙(점수와 이용 안내) */
 @media (min-width: 1024px) {
-  .counter-grid {
-    grid-template-columns: 1fr 1fr;
+  .counter-grid,
+  .prize-tables {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 20px;
   }
 }
 
-/* 캡슐통 그림과 남은 수량 */
-.jar-card {
-  grid-template-columns: 136px 1fr;
-  align-items: center;
-  gap: 16px;
-  text-wrap: balance;
+/* 상품과 확률 (2026-12-24) */
+.prize-left {
+  margin-top: 4px;
+  font-size: var(--fs-section);
+  font-variant-numeric: tabular-nums;
 }
 
-.capsule-jar {
+.prize-left strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+/* 도전하기 전 규칙 (2026-12-24) */
+.rules-score {
+  font-size: var(--fs-section);
+}
+
+.rules-score strong {
+  font-size: var(--fs-count);
+  font-weight: 900;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 여섯 칸이 두 줄로 딱 떨어지게 */
+@media (min-width: 480px) {
+  .team-scores {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.team-scores li {
+  padding: 8px;
+  border-radius: var(--radius-button);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.2em;
+  text-wrap: pretty;
+}
+
+.notice-list li::marker {
+  color: var(--text-faint);
+}
+
+/* 팀 점수가 나온 셈: 사람 수가 많으면 줄을 바꾸되, 한 사람 몫은 줄 중간에서 끊기지 않게 */
+.action-total .rule-sub {
+  white-space: normal;
+}
+
+.target-part {
+  display: inline-block;
+}
+
+/* 볼러마다 남자·여자·프로 고르기 (2026-12-24) */
+.kind-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kind-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kind-choice {
+  min-height: 60px;
+  line-height: 1.4;
+  border-radius: var(--radius-button);
+  scroll-margin-block: 24px 240px;
+}
+
+.kind-choice small {
   display: block;
-  width: 100%;
-  max-width: 136px;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 아주 좁으면(200% 확대 포함) 그림 아래에 글자. 1,000/1,000 도 들어가게 360px 아래부터 */
-@media (max-width: 359px) {
-  .jar-card {
+.kind-choice:has(input:checked) small {
+  color: inherit;
+}
+
+@media (min-width: 768px) {
+  .kind-list:has(> li + li) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kind-card:only-child .kind-choices {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .kind-choices {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+}
+
+/* 아주 좁으면(200% 확대 포함) 한 줄에 하나씩 */
+@media (max-width: 319px) {
+  .team-scores,
+  .kind-choices {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.setup-notice {
+  width: 100%;
+  min-height: 12em;
+  padding-block: 10px;
+  line-height: 1.6;
+  resize: vertical;
 }
 
 .jar-glass {
@@ -1799,34 +1868,6 @@ a.button {
 
 .jar-cap--4 {
   fill: var(--grade4);
-}
-
-.jar-label,
-.jar-legend {
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-}
-
-.jar-count {
-  font-size: var(--fs-count);
-  font-weight: 900;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.jar-count span {
-  font-size: var(--fs-body);
-  font-weight: 700;
-}
-
-.jar-promise {
-  font-weight: 700;
-}
-
-.jar-legend {
-  margin-top: 8px;
-  font-size: var(--fs-small);
 }
 
 /* 아주 좁거나 크게 확대하면 화면이 아니라 이 카드 안에서만 옆으로 움직인다 */
@@ -2215,6 +2256,17 @@ a.button {
   border-top: 1px solid var(--line);
 }
 
+.picked-kind {
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
+}
+
+.target-fix {
+  display: block;
+  margin-top: 8px;
+}
+
 .picked-meaning {
   display: block;
   color: var(--text-sub);
@@ -2467,7 +2519,12 @@ a.button {
   padding-top: 8px;
 }
 
-/* 기준 점수: 가장 먼저 누르는 큰 선택 두 개 */
+/* 접힌 칸 안에서 '히든 미션 · 개인'과 '팀'이 붙어 보이지 않게 */
+.fold-body > .counter-mission-group + :is(.counter-mission-group, .card-note) {
+  margin-top: 16px;
+}
+
+/* 달성 점수: 가장 먼저 누르는 큰 선택 두 개 */
 .score-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

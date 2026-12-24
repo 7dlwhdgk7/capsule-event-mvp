@@ -31,7 +31,7 @@ export function countByGrade(prizes: readonly Prize[], remaining: Remaining): Re
   return counts
 }
 
-/** 현재 확률 = 남은 수량 ÷ 남은 캡슐 합계. 소수 첫째 자리까지 (예: "4.0%") */
+/** 현재 확률 = 남은 수량 ÷ 남은 캡슐 합계. 소수 첫째 자리까지 (예: "2.2%") */
 export function chanceText(count: number, total: number): string {
   if (total === 0) return '0.0%'
   // 0.1% 단위 정수로 먼저 반올림한다 (소수를 바로 반올림하면 23/80 = 28.75%가 28.8%가 아니라 28.7%로 나온다)

@@ -41,18 +41,37 @@ export type Mission = {
   kind: 'personal' | 'solo' | 'team'
 }
 
+/** 볼러 구분. 달성 점수를 정할 때만 쓴다 [확정 2026-12-24] */
+export type PlayerKind = 'man' | 'woman' | 'pro-man' | 'pro-woman'
+
+/** 시트의 점수 규칙 [확정 2026-12-24]. 쓰지 않는 규칙은 0 */
+export type ScoreRules = {
+  /** 1등 상품이 하나 나올 때마다 오르는 1인당 점수. 월요일마다 점수만 시작 점수로 돌아간다 */
+  rise: number
+  /** 여자 볼러의 게임당 핸디 */
+  womanHandicap: number
+  /** 핸디를 몇 게임에 주는지 */
+  games: number
+  /** 프로 남자, 프로 여자의 1인당 달성 점수. 고정이라 오르지 않는다. 숫자가 아닌 글자를 적었으면 BAD_PRO */
+  proMan: number
+  proWoman: number
+}
+
 /** 사장님이 정하는 이벤트 내용 */
 export type EventSetup = {
   name: string
-  /** 기준 점수 안내 글 */
+  /** 달성 점수 안내 글 */
   scoreGuide: string
-  /** 1인당 기준 점수. 팀 합계가 이 점수 × 인원 이상이면 통과 [확정 2026-12-16] */
+  /** 1인당 시작 점수. 여기에 1등이 나올 때마다 오른 점수를 더한 것이 달성 점수이고, 팀은 합계로 본다 [확정 2026-12-16, 2026-12-24] */
   basePerPerson: number
-  /** 기준 점수를 통과하면 1인당 받는 기본 뽑기권 수 */
+  /** 달성 점수를 통과하면 1인당 받는 기본 뽑기권 수 */
   baseDraws: number
   /** 한 사람이 고를 수 있는 미션 수. 기본 3, 운영자가 바꿈 [확정 2026-12-16] */
   maxPicks: number
   missions: Mission[]
+  scoreRules: ScoreRules
+  /** 참가비, 이용 제한처럼 앱이 계산하지 않는 규칙. 한 줄에 하나씩 볼러에게 보인다 [확정 2026-12-24] */
+  notice: string
 }
 
 /** 준비 중 → 진행 중 ↔ 멈춤, 1등이 모두 나오면 새 회차 대기 */
@@ -70,6 +89,8 @@ export type Player = {
    * 혼자 하는 히든 미션은 고르지 않아도 들어가고, 여러 번 성공하면 같은 id 가 그 횟수만큼 들어 있다 [확정 2026-12-21]
    */
   succeeded: string[]
+  /** 번호를 받을 때 고른 구분. 점수가 모두 같은 이벤트에서는 묻지 않아 없다 */
+  kind?: PlayerKind
 }
 
 /** 접수 1건 = 함께 온 팀 1개 = 번호 1개 [확정 2026-12-16] */
@@ -77,7 +98,7 @@ export type Entry = {
   no: number
   status: EntryStatus
   players: Player[]
-  /** 팀 합계가 기준 점수를 통과했는지. 아직 확인 전이면 null */
+  /** 팀 합계가 달성 점수를 통과했는지. 아직 확인 전이면 null */
   passed: boolean | null
   /** 팀이 성공한 팀 미션 id. 여러 번 성공하면 같은 id 가 그 횟수만큼 들어 있다 [확정 2026-12-17] */
   teamSucceeded: string[]
@@ -86,8 +107,10 @@ export type Entry = {
   drawn: number
   voided: number
   createdAt: string
+  /** 번호를 받을 때까지 오른 1인당 점수. 받은 뒤에 1등이 나와도 이 번호의 점수는 오르지 않는다 [확정 2026-12-24]. 없으면 0 */
+  raised?: number
   /**
-   * 번호를 받은 뒤에 이벤트 내용(미션, 기준 점수)이 바뀌었으면, 받을 때의 내용이 pastSetups 의 몇 번째인지.
+   * 번호를 받은 뒤에 이벤트 내용(미션, 달성 점수)이 바뀌었으면, 받을 때의 내용이 pastSetups 의 몇 번째인지.
    * 없으면 지금 내용(setup) 그대로다. 성공 확인은 늘 받을 때의 내용으로 한다 [확정 2026-12-22]
    */
   pastSetup?: number
@@ -130,4 +153,6 @@ export type AppState = {
   lastBox?: CapsuleBox
   /** '연습 기록 지우기'를 누르기 바로 전의 상태. 이벤트를 새로 열기 전까지 되돌릴 수 있다 [확정 2026-12-22]. 지운 것이 없으면 없다 */
   cleared?: Omit<AppState, 'cleared'>
+  /** 점수 규칙이 생기기 전(2026-12-24)에 연 이벤트라 규칙을 비워 둔 것. 다시 준비 중으로 돌아가면 시트 규칙으로 채우고 지운다 */
+  noRules?: true
 }

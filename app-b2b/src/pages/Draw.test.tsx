@@ -199,7 +199,7 @@ describe('뽑는 중', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
     unfold()
-    expect(rows()).toEqual(['1등20/204.0%', '2등18/183.6%', '3등154/15430.8%', '4등308/30861.6%'])
+    expect(rows()).toEqual(['1등11/112.2%', '2등18/183.6%', '3등154/15430.8%', '4등317/31763.4%'])
     expect(screen.getByText('아직 뽑은 상품이 없어요.')).toBeInTheDocument()
   })
 
@@ -223,7 +223,7 @@ describe('뽑는 중', () => {
     expect(list()).toEqual([`2번째 1등 ${FIRST}`, `1번째 4등 ${LAST}`])
     expect(capsules()).toBe('제1회차 남은 캡슐 498/500접기')
     expect(drawnCount()).toBe('뽑은 상품 2개접기')
-    expect(rows()).toEqual(['1등19/203.8%', '2등18/183.6%', '3등154/15430.9%', '4등307/30861.6%'])
+    expect(rows()).toEqual(['1등10/112.0%', '2등18/183.6%', '3등154/15430.9%', '4등316/31763.5%'])
   })
 
   it('이번 회차에 없는 등급은 줄을 만들지 않는다', () => {

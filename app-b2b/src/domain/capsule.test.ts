@@ -44,12 +44,12 @@ const change = (id: string, part: Partial<Prize>) => PRIZES_10.map((p) => (p.id 
 afterEach(() => vi.restoreAllMocks())
 
 describe('남은 수량과 확률', () => {
-  it('① 예시 구성은 500개(20 / 18 / 154 / 308)이고 첫 뽑기의 1등 확률은 4.0%다', () => {
+  it('① 예시 구성은 500개(11 / 18 / 154 / 317)이고 첫 뽑기의 1등 확률은 2.2%다', () => {
     const { box } = open(PRIZES_500)
     expect(left(box)).toBe(500)
     expect(box.prizes).toEqual(PRIZES_500)
-    expect(countByGrade(box.prizes, box.remaining)).toEqual({ 1: 20, 2: 18, 3: 154, 4: 308 })
-    expect(chanceText(20, left(box))).toBe('4.0%')
+    expect(countByGrade(box.prizes, box.remaining)).toEqual({ 1: 11, 2: 18, 3: 154, 4: 317 })
+    expect(chanceText(11, left(box))).toBe('2.2%')
   })
 
   it('소수 둘째 자리에서 반올림하고, 남은 것이 없으면 0.0%다', () => {
@@ -217,15 +217,15 @@ describe('뽑기', () => {
 })
 
 describe('1등 소진과 새 회차', () => {
-  it('③ 1등 20개가 모두 나오면 새 회차를 기다리고, 더 뽑을 수 없다', () => {
-    const nineteenth = draw(open(PRIZES_500), 19, pickFirst)
-    expect(nineteenth.status).toBe('open')
+  it('③ 1등 11개가 모두 나오면 새 회차를 기다리고, 더 뽑을 수 없다', () => {
+    const tenth = draw(open(PRIZES_500), 10, pickFirst)
+    expect(tenth.status).toBe('open')
 
-    const last = draw(nineteenth, 1, pickFirst)
+    const last = draw(tenth, 1, pickFirst)
     expect(last).toMatchObject({ prize: { grade: 1 }, round: 1, status: 'awaiting-round' })
-    // 자동으로 채우지 않고 남은 480개 그대로 멈춘다
+    // 자동으로 채우지 않고 남은 489개 그대로 멈춘다
     expect(last.box.round).toBe(1)
-    expect(left(last.box)).toBe(480)
+    expect(left(last.box)).toBe(489)
     expect(drawCapsule(last, pickFirst)).toBeNull()
     // 상태 표시가 잘못 남아 있어도 끝난 회차에서는 뽑지 못한다
     expect(drawCapsule({ ...last, status: 'open' }, pickLast)).toBeNull()
@@ -238,7 +238,7 @@ describe('1등 소진과 새 회차', () => {
   })
 
   it('④ 사장님이 확인한 새 구성으로 2회차가 가득 차고, 남은 캡슐은 넘기지 않는다', () => {
-    const last = draw(open(PRIZES_500), 20, pickFirst)
+    const last = draw(open(PRIZES_500), 11, pickFirst)
     const next = open(PRIZES_10, last.box)
     expect(last.box.round).toBe(1) // 저장에 실패해 다시 열어도 회차가 두 번 오르지 않는다
     expect(next).toEqual({
@@ -248,12 +248,12 @@ describe('1등 소진과 새 회차', () => {
     expect(drawCapsule(next, pickFirst)).toMatchObject({ round: 2, prize: { id: 'ball' } })
   })
 
-  it('지난 구성을 그대로 열면 다시 500개, 1등 4.0%가 된다', () => {
-    const last = draw(open(PRIZES_500), 20, pickFirst)
+  it('지난 구성을 그대로 열면 다시 500개, 1등 2.2%가 된다', () => {
+    const last = draw(open(PRIZES_500), 11, pickFirst)
     const { box } = open(last.box.prizes, last.box)
     expect(box.round).toBe(2)
     expect(left(box)).toBe(500)
-    expect(chanceText(countByGrade(box.prizes, box.remaining)[1], left(box))).toBe('4.0%')
+    expect(chanceText(countByGrade(box.prizes, box.remaining)[1], left(box))).toBe('2.2%')
   })
 
   it('1등이 남아 있으면 새 회차를 열 수 없다', () => {

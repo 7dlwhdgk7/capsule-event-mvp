@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom'
+import { useNow } from '../components/useNow'
 import { countAll, fullRemaining } from '../domain/capsule'
-import type { CapsuleBox } from '../domain/types'
+import { raisedScore } from '../domain/score'
+import type { CapsuleBox, EventSetup } from '../domain/types'
 import { WelcomeMachine } from '../effects/WelcomeMachine'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
@@ -11,23 +13,32 @@ const count = (n: number) => n.toLocaleString('ko-KR')
 /** 이름을 적는 1등 상품 수. 더 있으면 '외 N종'으로 줄인다 [제안] */
 const NAMES = 3
 
-// 카운터 첫 화면 (B-05). 진행 중이면 키오스크처럼 캡슐 기계와 1등 상품만 크게 보여 주고, 어디를 눌러도 이벤트 안내로 간다 [확정 2026-12-24].
-// 준비 중, 멈춤, 새 회차 준비 중에는 누르지 않아도 안내가 보이게 이벤트 안내를 그대로 보여 준다 [제안].
+// 카운터 첫 화면 (B-05). 진행 중이면 키오스크처럼 달성 점수, 캡슐 기계, 1등 상품만 크게 보여 주고, 어디를 눌러도 상품과 확률로 간다 [확정 2026-12-24].
+// 달성 점수는 1등이 나올 때마다 저절로 오른다 [확정 2026-12-24].
+// 준비 중, 멈춤, 새 회차 준비 중에는 누르지 않아도 안내가 보이게 상품과 확률을 그대로 보여 준다 [제안].
 export default function Welcome() {
   const { state } = useAppState()
+  const now = useNow()
   if (state.status !== 'open' || state.box === null) return <CounterHome />
-  return <WelcomeScreen name={state.setup.name} box={state.box} />
+  return <WelcomeScreen setup={state.setup} box={state.box} raised={raisedScore(state, now)} />
 }
 
-function WelcomeScreen({ name, box }: { name: string; box: CapsuleBox }) {
+function WelcomeScreen({ setup, box, raised }: { setup: EventSetup; box: CapsuleBox; raised: number }) {
   const navigate = useNavigate()
   const first = box.prizes.filter((p) => p.grade === 1 && box.remaining[p.id] > 0)
   const more = first.length - NAMES
+  const { rise } = setup.scoreRules
   const start = () => void navigate(ROUTES.guide.path, { replace: true })
 
   return (
     <div className="welcome">
-      <h1 className="welcome-title">{name.trim() || '캡슐 이벤트'}</h1>
+      <div className="welcome-head">
+        <h1 className="welcome-title">{setup.name.trim() || '캡슐 이벤트'}</h1>
+        <p className="welcome-score">
+          달성 점수: <span>1인 기준 <strong>{count(setup.basePerPerson + raised)}점</strong></span>
+        </p>
+        {rise > 0 && <p className="welcome-rise">1등 상품이 나올 때마다 1인당 {count(rise)}점씩 올라요.</p>}
+      </div>
       <WelcomeMachine left={countAll(box.prizes, box.remaining)} total={countAll(box.prizes, fullRemaining(box.prizes))} />
       <section className="welcome-prizes" aria-labelledby="welcome-prizes-title">
         <h2 id="welcome-prizes-title">

@@ -28,10 +28,13 @@ const app = () =>
       </HashRouter>
     </StrictMode>,
   )
+/** 화면을 연다. '/join' 이면 규칙을 확인하고 인원 고르기부터 시작한다 */
 const show = (state: AppState, path: string) => {
   expect(saveState(state)).toBe(true)
   window.history.replaceState(null, '', `#${path}`)
-  return app()
+  const view = app()
+  if (path === '/join') fireEvent.click(screen.getByRole('button', { name: '확인했어요' }))
+  return view
 }
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
@@ -92,11 +95,11 @@ describe('새로고침', () => {
     press('처음으로')
     press('화면을 누르면 시작해요')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
-    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
     before.unmount()
 
     app()
-    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
   })
 
   it('직원이 이미 접수한 번호는 다시 보여 주지 않는다', () => {
@@ -106,7 +109,7 @@ describe('새로고침', () => {
     saveState(acceptEntry(saved(), 1)!)
 
     app()
-    expect(title()).toBe('몇 명이 함께 도전하나요?')
+    expect(title()).toBe('도전하기 전에 확인해 주세요')
   })
 
   it('직원 화면에 지난 일의 결과가 방금 한 일처럼 다시 나오지 않는다', () => {
@@ -215,6 +218,7 @@ describe('기기의 뒤로 가기', () => {
     show(OPEN, '/')
     press('화면을 누르면 시작해요')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
+    press('확인했어요')
     press('2명')
     press('더블 스타트')
     press('볼러 2 고르기')

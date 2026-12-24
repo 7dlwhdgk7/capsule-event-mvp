@@ -6,6 +6,7 @@ import { Fold } from '../components/Fold'
 import { NoEntry } from '../components/NoEntry'
 import { PickedCards } from '../components/PickedCards'
 import { Stepper } from '../components/Stepper'
+import { TeamTarget } from '../components/TeamTarget'
 import { meaningOf } from '../components/missionText'
 import { isFirstPress } from '../components/press'
 import {
@@ -22,12 +23,10 @@ import {
   timesAllowed,
 } from '../domain/entry'
 import type { Judgement } from '../domain/entry'
-import { teamScore } from '../domain/setup'
-import type { AppState, Entry, EventSetup, Mission } from '../domain/types'
+import type { AppState, Entry, Mission } from '../domain/types'
 import { ROUTES, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 
-const count = (n: number) => n.toLocaleString('ko-KR')
 const nameOf = (m: Mission) => m.name.trim() || '이름 없는 미션'
 
 const SAVE_FAILED = '저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.'
@@ -55,13 +54,13 @@ const Title = ({ entry, children }: { entry: Entry; children: ReactNode }) => (
   </h1>
 )
 
-/** 번호를 받은 뒤에 미션이나 기준 점수가 바뀌었으면, 이 화면의 미션이 지금 이벤트와 다르다고 알린다 [확정 2026-12-22] */
+/** 번호를 받은 뒤에 미션이나 달성 점수가 바뀌었으면, 이 화면의 미션이 지금 이벤트와 다르다고 알린다 [확정 2026-12-22] */
 function OldSetupNote({ entry }: { entry: Entry }) {
   const { state } = useAppState()
   if (!hasOldSetup(state, entry)) return null
   return (
     <p className="card staff-notice">
-      미션이나 기준 점수를 바꾸기 전에 받은 번호예요. 이 번호는 받을 때의 내용으로 확인해 주세요.
+      미션이나 달성 점수를 바꾸기 전에 받은 번호예요. 이 번호는 받을 때의 내용으로 확인해 주세요.
     </p>
   )
 }
@@ -92,11 +91,19 @@ function Accept({ entry }: { entry: Entry }) {
         <div>
           <Title entry={entry}>접수</Title>
           <p className="page-lead">
-            {side.length > 0 ? '고른 미션을 확인하고 접수해 주세요.' : '이 번호에는 미리 고른 미션이 없어요. 바로 접수해 주세요.'}
+            {side.length > 0 ? '달성 점수와 고른 미션을 확인하고 접수해 주세요.' : '달성 점수를 확인하고 접수해 주세요. 미리 고른 미션은 없어요.'}
           </p>
         </div>
         <OldSetupNote entry={entry} />
-        {side.length > 0 && <PickedCards picks={entry.players.map((p) => p.picks)} side={side} />}
+        <section className="card" aria-label="달성 점수">
+          <dl className="rule-list">
+            <dt>달성 점수</dt>
+            <dd>
+              <EntryTarget entry={entry} />
+            </dd>
+          </dl>
+        </section>
+        {side.length > 0 && <PickedCards picks={entry.players.map((p) => p.picks)} kinds={entry.players.map((p) => p.kind)} side={side} />}
         <CancelNumber entry={entry} />
       </div>
       <div className="action-bar join-bar">
@@ -164,7 +171,7 @@ function Judge({ entry }: { entry: Entry }) {
   const [passed, setPassed] = useState(entry.passed)
   const [succeeded, setSucceeded] = useState(() => players.map((p) => p.succeeded))
   const [team, setTeam] = useState(entry.teamSucceeded)
-  /** 막대에 띄우는 안내: 기준 점수를 먼저 눌러야 함 / 저장하지 못함 */
+  /** 막대에 띄우는 안내: 달성 점수를 먼저 눌러야 함 / 저장하지 못함 */
   const [notice, setNotice] = useState<'score' | 'failed' | null>(null)
   if (notice === 'failed' && !saveFailed) setNotice(null) // 다시 저장이 되면 알림을 거둔다
   const firstChoice = useRef<HTMLInputElement>(null)
@@ -186,7 +193,7 @@ function Judge({ entry }: { entry: Entry }) {
   ].filter((part) => part !== false)
   const wait = whyNotNow(state, no)
 
-  // 기준 점수를 통과해야 미션 성공을 누를 수 있다 [확정 2026-12-16]
+  // 달성 점수를 통과해야 미션 성공을 누를 수 있다 [확정 2026-12-16]
   const locked = passed !== true
   const tellLocked = () => setNotice('score')
   const changePlayer = (player: number, id: string, times: number) => {
@@ -233,10 +240,10 @@ function Judge({ entry }: { entry: Entry }) {
         <OldSetupNote entry={entry} />
         <section className="card" aria-labelledby="check-score-title">
           <h2 id="check-score-title" className="section-title">
-            기준 점수
+            달성 점수
           </h2>
           <p id="check-score-rule">
-            <ScoreRule setup={setup} people={people} />
+            <EntryTarget entry={entry} />
           </p>
           <div
             className="score-choices"
@@ -260,7 +267,12 @@ function Judge({ entry }: { entry: Entry }) {
               </label>
             ))}
           </div>
-          {passed === false && anyMission && <p className="card-note">기준 점수보다 낮으면 모든 미션이 실패예요.</p>}
+          <p className="card-note">
+            점수판에 나온 점수 그대로 봐 주세요.
+            {/* 쿠폰이 없는 볼링장이면 이용 안내에서 그 줄을 지운다 */}
+            {setup.notice.includes('쿠폰') && ' 핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.'}
+          </p>
+          {passed === false && anyMission && <p className="card-note">달성 점수보다 낮으면 모든 미션이 실패예요.</p>}
         </section>
 
         {side.length + solo.length > 0 && (
@@ -329,7 +341,7 @@ function Judge({ entry }: { entry: Entry }) {
         <div className="join-status" role="status">
           <p className="action-total">
             {passed === null ? (
-              '기준 점수부터 눌러 주세요.'
+              '달성 점수부터 눌러 주세요.'
             ) : (
               <>
                 {passed && <span>{sum.length === 1 ? '기본 뽑기권 ' : `${sum.join(' + ')} = `}</span>}
@@ -337,7 +349,7 @@ function Judge({ entry }: { entry: Entry }) {
               </>
             )}
           </p>
-          {notice === 'score' && <p className="join-blocked">기준 점수를 통과해야 미션 성공을 누를 수 있어요.</p>}
+          {notice === 'score' && <p className="join-blocked">달성 점수를 통과해야 미션 성공을 누를 수 있어요.</p>}
           {notice === 'failed' && <p className="join-blocked join-failed">{SAVE_FAILED}</p>}
           {wait && award.total > 0 && notice === null && (
             <p className="check-wait">
@@ -363,20 +375,10 @@ function Judge({ entry }: { entry: Entry }) {
   )
 }
 
-/** "2게임 합계 700점 이상" 과, 팀이면 어떻게 나온 점수인지 */
-function ScoreRule({ setup, people }: { setup: EventSetup; people: number }) {
-  const guide = setup.scoreGuide.trim()
-  return (
-    <>
-      {guide && `${guide} `}
-      <strong>{count(teamScore(setup.basePerPerson, people))}점 이상</strong>
-      {people > 1 && (
-        <span className="rule-sub">
-          팀 합계예요. 1인당 {count(setup.basePerPerson)}점 × {people}명
-        </span>
-      )}
-    </>
-  )
+/** 이 번호가 넘어야 하는 점수. 받을 때의 이벤트 내용과 그때까지 오른 점수로 정해져 있다 [확정 2026-12-24] */
+function EntryTarget({ entry }: { entry: Entry }) {
+  const { state } = useAppState()
+  return <TeamTarget setup={setupOf(state, entry)} kinds={entry.players.map((p) => p.kind)} raised={entry.raised ?? 0} fixed />
 }
 
 /** 성공 확인을 지우고 볼링 중으로. 아직 치고 있는 다른 팀의 번호에 잘못 눌렀을 때 [제안] */
@@ -417,7 +419,7 @@ function SuccessCell({
   onChange: (on: boolean) => void
 }) {
   const meaning = meaningOf(mission)
-  // 기준 점수를 못 채우면 눌러 둔 성공도 켜진 것으로 보이지 않는다. 다시 '통과'를 누르면 그대로 돌아온다
+  // 달성 점수를 못 채우면 눌러 둔 성공도 켜진 것으로 보이지 않는다. 다시 '통과'를 누르면 그대로 돌아온다
   const shown = on && !locked
   return (
     <li className={`mission-cell check-cell${shown ? ' mission-cell--on' : ''}${locked ? ' mission-cell--blocked' : ''}`}>

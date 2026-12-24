@@ -5,6 +5,7 @@ import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
+import { NO_SCORE_RULES } from '../domain/score'
 import type { AppState } from '../domain/types'
 import { SaveAlert } from '../components/SaveAlert'
 import { AppStateProvider } from './AppStateProvider'
@@ -26,6 +27,8 @@ const RUNNING: AppState = {
       { id: 'm1', name: '더블 스타트', meaning: '1·2프레임 스트라이크', level: '중급', draws: 1, kind: 'personal' },
       { id: 'm2', name: '2인 480점', meaning: '2명 합계 480점 이상', level: '고급', draws: 2, kind: 'team' },
     ],
+    scoreRules: NO_SCORE_RULES,
+    notice: '',
   },
   prizes: [
     { id: 'a', name: '1등 상품', grade: 1, quantity: 2 },
@@ -143,6 +146,32 @@ describe('저장과 불러오기', () => {
     expect(RUNNING).not.toHaveProperty('resultNo')
     put(RUNNING)
     expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
+  })
+
+  it('점수 규칙이 없던 때의 기록: 준비 중이면 시트 값으로 채우고, 이미 연 이벤트에는 없던 규칙을 만들지 않는다', () => {
+    const old = (state: AppState) => {
+      const strip = ({ scoreRules: _rules, notice: _notice, ...setup }: AppState['setup']) => setup
+      const { setup, pastSetups, ...rest } = state
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...rest, setup: strip(setup), ...(pastSetups && { pastSetups: pastSetups.map(strip) }) }),
+      )
+      const loaded = loadState()
+      if (loaded.kind !== 'ok') throw new Error(loaded.kind)
+      return loaded.state
+    }
+    const initial = createInitialState()
+    expect(old(initial)).toEqual(initial)
+    // 이미 연 이벤트에는 표시를 남겨, 다시 준비할 때 시트 규칙으로 채운다 (event.ts readyRules)
+    expect(old(RUNNING)).toEqual({ ...RUNNING, noRules: true })
+    const withPast: AppState = {
+      ...RUNNING,
+      pastSetups: [RUNNING.setup],
+      entries: RUNNING.entries.map((e) => ({ ...e, pastSetup: 0 })),
+    }
+    expect(old(withPast)).toEqual({ ...withPast, noRules: true })
+    expect(saveState(old(RUNNING))).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: { ...RUNNING, noRules: true } })
   })
 
   it('멈춘 이벤트도 그대로 다시 열린다', () => {

@@ -10,18 +10,22 @@ import {
   MAX_PICKS_RANGE,
   MISSION_DRAWS,
   MISSION_LEVELS,
+  BAD_PRO,
   findSetupProblems,
   isValidScore,
   orderMissions,
 } from '../domain/setup'
 import type { SetupProblem } from '../domain/setup'
-import type { EventSetup, Mission } from '../domain/types'
+import type { EventSetup, Mission, ScoreRules } from '../domain/types'
 import { useAppState } from '../storage/appStateContext'
 import { createInitialState } from '../storage/store'
+import { Choices } from './Choices'
+import { ScoreRulesFields } from './ScoreRulesFields'
+import type { ProTexts } from './ScoreRulesFields'
 import { Sheet } from './Sheet'
 import { Stepper } from './Stepper'
 import { TeamScores } from './TeamScores'
-import { setupProblemText } from './problemText'
+import { PRO_ERROR, setupProblemText } from './problemText'
 import { isFirstPress } from './press'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -60,9 +64,17 @@ const SECTIONS: readonly { kind: Kind; title: string; note: string; add: string 
 const KIND_LABEL: Record<Kind, string> = { personal: '사이드 미션 (개인)', solo: '히든 미션 (개인)', team: '히든 미션 (팀)' }
 
 /** 처음 값을 시트 값으로 바꾸기(2026-12-17) 전에 만든 기록의 처음 값. 한 번도 고치지 않았으면 시트 값으로 채운다 */
-const OLD_BLANK: EventSetup = { name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 1, maxPicks: 3, missions: [] }
+const OLD_BLANK = { name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 1, maxPicks: 3, missions: [] }
 const startingSetup = (setup: EventSetup) =>
-  JSON.stringify(setup) === JSON.stringify(OLD_BLANK) ? createInitialState().setup : setup
+  JSON.stringify({ ...setup, scoreRules: undefined, notice: undefined }) === JSON.stringify(OLD_BLANK)
+    ? createInitialState().setup
+    : setup
+
+/** 프로 점수를 적다가 잘못된 글자가 있는지. 빈칸과 0은 쓰지 않는 것이다 */
+const proOf = (text: string) => parseQuantity(text) || (['', '0'].includes(text.trim()) ? 0 : BAD_PRO)
+const isBadPro = (text: string) => proOf(text) !== 0 && !isValidScore(proOf(text))
+/** 저장된 프로 점수를 칸에 적는 글자. 잘못 적은 채 나갔으면 고칠 것이 남았다고 보이게 '?' */
+const proText = (score: number) => (score === 0 ? '' : score === BAD_PRO ? '?' : String(score))
 
 type Cell = { mission: Mission; on: boolean }
 
@@ -81,6 +93,12 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
   const [scoreText, setScoreText] = useState(initial.basePerPerson > 0 ? String(initial.basePerPerson) : '')
   const [baseDraws, setBaseDraws] = useState(initial.baseDraws)
   const [maxPicks, setMaxPicks] = useState(initial.maxPicks)
+  const [rules, setRules] = useState(initial.scoreRules)
+  const [proTexts, setProTexts] = useState<ProTexts>({
+    man: proText(initial.scoreRules.proMan),
+    woman: proText(initial.scoreRules.proWoman),
+  })
+  const [notice, setNotice] = useState(initial.notice)
   /** 시트에서 켠 미션. 볼러에게 이 순서로 보인다 */
   const [missions, setMissions] = useState(initial.missions)
   /**
@@ -100,6 +118,8 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
     baseDraws,
     maxPicks,
     missions,
+    scoreRules: { ...rules, proMan: proOf(proTexts.man), proWoman: proOf(proTexts.woman) },
+    notice,
   }
   const setupText = JSON.stringify(setup)
 
@@ -121,7 +141,8 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
     focusTo.current = null
   })
 
-  const problems = findSetupProblems(setup)
+  const badPro = { man: isBadPro(proTexts.man), woman: isBadPro(proTexts.woman) }
+  const problems: SetupProblem[] = findSetupProblems(setup)
   const has = (kind: SetupProblem['kind'], id?: string) =>
     problems.some((p) => p.kind === kind && (id === undefined || ('missionId' in p && p.missionId === id)))
 
@@ -239,6 +260,8 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
   const firstToFix = (): string => {
     if (has('no-name')) return 'setup-name'
     if (has('bad-score')) return 'setup-score'
+    if (has('big-handicap')) return 'setup-rules-title'
+    if (has('bad-pro')) return badPro.man ? 'setup-pro-man' : 'setup-pro-woman'
     const inOrder = SECTIONS.flatMap(({ kind }) => missions.filter((m) => m.kind === kind))
     const missing = inOrder.find((m) => has('mission-no-name', m.id))
     const same = inOrder.find((m) => has('mission-same-name', m.id))
@@ -252,9 +275,9 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
   const scoreError = !has('bad-score')
     ? null
     : scoreText.trim() !== ''
-      ? `기준 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적어 주세요.`
+      ? `시작 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적어 주세요.`
       : checked
-        ? '1인당 기준 점수를 적어 주세요.'
+        ? '1인당 시작 점수를 적어 주세요.'
         : null
   const missionError = (m: Mission) => {
     if (has('mission-same-name', m.id)) {
@@ -275,12 +298,12 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
       <div className="setup-cards">
         {locked ? (
           <p className="card locked-note">
-            이벤트가 열려 있어 글자만 고칠 수 있어요. 기준 점수, 뽑기권 수, 미션 켜기·끄기와 칸은 다음 회차에 바꿀 수 있어요.
+            이벤트가 열려 있어 글자만 고칠 수 있어요. 점수 규칙, 뽑기권 수, 미션 켜기·끄기와 칸은 다음 회차에 바꿀 수 있어요.
           </p>
         ) : (
           inProgress > 0 && (
             <p className="card locked-note">
-              아직 뽑지 않은 번호 {count(inProgress)}개는 받을 때의 미션과 기준 점수로 확인해요. 여기서 바꾼 내용은 새로 받는
+              아직 뽑지 않은 번호 {count(inProgress)}개는 받을 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 받는
               번호부터 써요.
             </p>
           )
@@ -310,7 +333,7 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
           </div>
 
           <fieldset className="score-fields">
-            <legend className="section-title">기준 점수</legend>
+            <legend className="section-title">달성 점수</legend>
             <div className="field">
               <label htmlFor="setup-guide" className="field-label">
                 점수를 보는 방법
@@ -329,13 +352,13 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
             </div>
             {locked ? (
               <p className="field-static">
-                <span className="field-label">1인당 기준 점수</span>
+                <span className="field-label">1인당 시작 점수</span>
                 <strong>{count(score)}점 이상</strong>
               </p>
             ) : (
               <div className="field">
                 <label htmlFor="setup-score" className="field-label">
-                  1인당 기준 점수
+                  1인당 시작 점수
                 </label>
                 <span className="score-input">
                   <input
@@ -369,13 +392,13 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
 
           {locked ? (
             <p className="field-static">
-              <span className="field-label">기준 점수 이상이면 1인당 뽑기권</span>
+              <span className="field-label">달성 점수 이상이면 1인당 뽑기권</span>
               <strong>{count(baseDraws)}장</strong>
             </p>
           ) : (
             <Stepper
               id="setup-base-draws"
-              label="기준 점수 이상이면 1인당 뽑기권"
+              label="달성 점수 이상이면 1인당 뽑기권"
               value={baseDraws}
               min={BASE_DRAWS_RANGE.min}
               max={BASE_DRAWS_RANGE.max}
@@ -383,6 +406,35 @@ export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: 
               onChange={edit(setBaseDraws)}
             />
           )}
+        </section>
+
+        <ScoreRulesFields
+          rules={setup.scoreRules}
+          pro={proTexts}
+          locked={locked}
+          handicapError={has('big-handicap') ? setupProblemText([{ kind: 'big-handicap' }], false) : null}
+          proErrors={{ man: badPro.man ? PRO_ERROR : null, woman: badPro.woman ? PRO_ERROR : null }}
+          onChange={(part: Partial<ScoreRules>) => edit(setRules)({ ...rules, ...part })}
+          onPro={(part) => edit(setProTexts)({ ...proTexts, ...part })}
+        />
+
+        <section className="card" aria-labelledby="setup-notice-title">
+          <h2 id="setup-notice-title" className="section-title">
+            이용 안내
+          </h2>
+          <div className="field">
+            <label htmlFor="setup-notice" className="field-label">
+              참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)
+            </label>
+            <textarea
+              id="setup-notice"
+              className="input setup-notice"
+              rows={9}
+              maxLength={1000}
+              value={notice}
+              onChange={(e) => edit(setNotice)(e.target.value)}
+            />
+          </div>
         </section>
 
         {SECTIONS.map((section) => (
@@ -652,39 +704,6 @@ function MissionForm({
         </button>
       </div>
     </div>
-  )
-}
-
-function Choices<T extends string | number>({
-  legend,
-  name,
-  options,
-  value,
-  onChange,
-}: {
-  legend: string
-  name: string
-  options: readonly { value: T; label: string }[]
-  value: T
-  onChange: (value: T) => void
-}) {
-  return (
-    <fieldset className="choice-group">
-      <legend className="field-label">{legend}</legend>
-      <div className="choices">
-        {options.map((option) => (
-          <label key={option.value} className="choice">
-            <input
-              type="radio"
-              name={name}
-              checked={option.value === value}
-              onChange={() => onChange(option.value)}
-            />
-            {option.label}
-          </label>
-        ))}
-      </div>
-    </fieldset>
   )
 }
 

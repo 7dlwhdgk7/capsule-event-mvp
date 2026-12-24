@@ -2,6 +2,7 @@
 // 열기, 새 회차 열기, 첫 뽑기 전 열기 취소, 연습 기록 지우기, 열린 동안 고칠 수 있는 것
 // 모든 함수는 받은 상태를 바꾸지 않는다. 할 수 없는 일이면 null 을 돌려준다.
 
+import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { findBoxProblems, openRound } from './capsule'
 import { setupOf } from './entry'
 import { findSetupProblems, isSameRules, keepStructure } from './setup'
@@ -60,12 +61,21 @@ export const canCancelOpen = ({ status, box, lastBox, draws }: AppState) =>
 export function cancelOpen(state: AppState): AppState | null {
   if (!canCancelOpen(state)) return null
   const { lastBox, ...rest } = state
-  return {
-    ...rest,
-    status: lastBox ? 'awaiting-round' : 'preparing',
-    box: lastBox ?? null,
-    entries: state.entries.map((e) => (e.status === 'drawing' ? { ...e, status: 'ready' } : e)),
-  }
+  const entries = state.entries.map((e): Entry => (e.status === 'drawing' ? { ...e, status: 'ready' } : e))
+  return lastBox
+    ? { ...rest, status: 'awaiting-round', box: lastBox, entries }
+    : readyRules({ ...rest, status: 'preparing', box: null, entries })
+}
+
+/**
+ * 다시 준비 중으로 돌아온 이벤트의 규칙. 점수 규칙이 생기기 전에 열어 비워 둔 것이면 새 이벤트처럼 시트 규칙으로 채운다.
+ * 그 사이 사장님이 하나라도 적었으면 그대로 둔다. 먼저 받은 번호는 받을 때의 규칙으로 남는다 (changeSetup)
+ */
+function readyRules({ noRules, ...state }: AppState): AppState {
+  const { scoreRules, notice } = state.setup
+  const { rise, womanHandicap, proMan, proWoman } = scoreRules
+  if (!noRules || notice.trim() !== '' || [rise, womanHandicap, proMan, proWoman].some((n) => n !== 0)) return state
+  return changeSetup(state, { ...state.setup, scoreRules: SHEET_SCORE_RULES, notice: SHEET_NOTICE })
 }
 
 /** 지울 기록이 있는지: 연 적이 있거나 번호·뽑기 기록이 남아 있으면 */
@@ -82,7 +92,7 @@ export function clearRecords(state: AppState): AppState {
   if (!hasRecords(state)) return state
   const { cleared: _, ...before } = state
   const { lastBox: _box, pastSetups: _setups, ...rest } = before
-  return { ...rest, status: 'preparing', box: null, entries: [], draws: [], resultNo: null, cleared: before }
+  return readyRules({ ...rest, status: 'preparing', box: null, entries: [], draws: [], resultNo: null, cleared: before })
 }
 
 /**
@@ -103,13 +113,13 @@ export function restoreRecords({ cleared }: AppState): AppState | null {
 /** 상품 입력 화면에서는 준비 중일 때만 고친다. 연 뒤에는 볼 수만 있고, 다음 회차의 상품은 새 회차 열기에서 고친다 */
 export const isPrizeListLocked = (state: AppState) => state.status !== 'preparing'
 
-/** 이벤트 내용의 글자만 고칠 수 있는지: 열려 있는 동안(멈춤 포함)만. 기준 점수·뽑기권 수·미션 켜기와 끄기·칸은 회차 사이에 바꾼다 [확정 2026-12-17] */
+/** 이벤트 내용의 글자만 고칠 수 있는지: 열려 있는 동안(멈춤 포함)만. 달성 점수·뽑기권 수·미션 켜기와 끄기·칸은 회차 사이에 바꾼다 [확정 2026-12-17] */
 export const isSetupLocked = ({ status }: AppState) => status === 'open' || status === 'paused'
 
 /**
  * 이벤트 내용을 고친다. 바뀐 것이 없으면 받은 상태를 그대로 돌려준다.
  * - 열려 있는 동안: 글자만 고친다. 지금 내용을 따르는 번호에는 고친 글자가 보이고, 바뀌기 전 내용을 남겨 둔 번호는 받을 때의 글자 그대로다
- * - 그 밖에는 언제든 모두 고친다. 먼저 받은 번호는 받을 때의 미션과 기준 점수로 확인하도록 바뀌기 전 내용을 남겨 둔다 [확정 2026-12-22].
+ * - 그 밖에는 언제든 모두 고친다. 먼저 받은 번호는 받을 때의 미션과 달성 점수로 확인하도록 바뀌기 전 내용을 남겨 둔다 [확정 2026-12-22].
  *   바꿨다가 되돌렸거나 이벤트 이름만 바꿨으면 지금 내용을 그대로 따른다
  */
 export function changeSetup(state: AppState, edited: EventSetup): AppState {

@@ -12,14 +12,14 @@ export type RouteInfo = {
 
 export const ROUTES = {
   home: { path: '/', title: '카운터 첫 화면', area: 'bowler' },
-  guide: { path: '/guide', title: '이벤트 안내', area: 'bowler' },
+  guide: { path: '/guide', title: '상품과 확률', area: 'bowler' },
   join: { path: '/join', title: '미션 고르기', area: 'bowler' },
   draw: { path: '/draw', title: '캡슐 뽑기', area: 'bowler' },
   staff: { path: '/staff', title: '직원 화면', area: 'staff' },
   check: { path: '/staff/check', title: '성공 확인', area: 'staff' },
   prizes: { path: '/staff/prizes', title: '상품 지급', area: 'staff' },
   box: { path: '/owner/box', title: '상품 입력', area: 'owner' },
-  missions: { path: '/owner/missions', title: '미션·기준 점수', area: 'owner' },
+  missions: { path: '/owner/missions', title: '미션·달성 점수', area: 'owner' },
   open: { path: '/owner/open', title: '최종 확인과 이벤트 열기', area: 'owner' },
   round: { path: '/owner/round', title: '새 회차 열기', area: 'owner' },
 } as const satisfies Record<string, RouteInfo>

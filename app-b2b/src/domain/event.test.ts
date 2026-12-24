@@ -2,6 +2,7 @@
 // Task 13: 새 회차 열기, 미션이 바뀐 뒤에도 먼저 받은 번호는 받을 때의 내용으로 확인하기
 import { describe, expect, it } from 'vitest'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
+import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { createInitialState } from '../storage/store'
 import { isAppState } from '../storage/validate'
 import { NOW, SETUP, openEvent as openedFixture } from '../../tests/fixtures/entry'
@@ -36,6 +37,7 @@ import {
   restoreRecords,
 } from './event'
 import { givePrizes } from './payout'
+import { NO_SCORE_RULES, kindsToAsk } from './score'
 import { keepStructure } from './setup'
 import type { AppState } from './types'
 
@@ -47,7 +49,7 @@ const must = <T,>(value: T | null): T => {
 const ready = (): AppState => ({ ...createInitialState(), prizes: [...EXAMPLE_PRIZES] })
 /** 번호 1번이 볼링을 마치고 뽑기를 시작한 상태 (아직 한 장도 뽑지 않음) */
 const drawingTeam = (state: AppState) => {
-  const joined = must(acceptEntry(must(addEntry(state, [[]], NOW)), 1))
+  const joined = must(acceptEntry(must(addEntry(state, [[]], NOW, kindsToAsk(state.setup.scoreRules).slice(0, 1))), 1))
   return must(startDrawing(must(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })), 1))
 }
 
@@ -63,7 +65,7 @@ describe('이벤트 열기', () => {
     expect(isAppState(opened)).toBe(true)
   })
 
-  it('상품에 고칠 점이 있거나 이벤트 이름·기준 점수가 없으면 열 수 없다', () => {
+  it('상품에 고칠 점이 있거나 이벤트 이름·달성 점수가 없으면 열 수 없다', () => {
     expect(openEvent(createInitialState())).toBeNull()
     expect(openEvent({ ...ready(), prizes: EXAMPLE_PRIZES.filter((p) => p.grade !== 1) })).toBeNull()
     expect(openEvent({ ...ready(), setup: { ...SETUP, name: ' ' } })).toBeNull()
@@ -269,7 +271,7 @@ describe('미션 바꾸기: 먼저 받은 번호는 받을 때의 내용으로 [
     expect(state.entries.map((e) => hasOldSetup(state, e))).toEqual([false, true])
   })
 
-  it('미션만, 기준 점수만, 뽑기권 수만 바뀌어도 바뀐 것이고, 이벤트 이름과 고를 수 있는 미션 수만 바뀐 것은 아니다', () => {
+  it('미션만, 달성 점수만, 뽑기권 수만 바뀌어도 바뀐 것이고, 이벤트 이름과 고를 수 있는 미션 수만 바뀐 것은 아니다', () => {
     const isOld = (edited: Partial<typeof SETUP>) => {
       const state = changeSetup(bowling(), { ...SETUP, ...edited })
       return hasOldSetup(state, state.entries[0])
@@ -417,6 +419,41 @@ describe('지운 기록 되돌리기 [확정 2026-12-22]', () => {
     const cleared = clearRecords(busyDay())
     expect(isAppState({ ...cleared, cleared: { ...cleared.cleared, draws: 'x' } })).toBe(false)
     expect(isAppState({ ...cleared, cleared })).toBe(false)
+  })
+})
+
+describe('점수 규칙이 생기기 전에 연 이벤트 (2026-12-24)', () => {
+  /** 규칙 없이 열려 있던 이벤트에 번호 1번이 접수를 기다린다 */
+  const old = (): AppState => {
+    const { setup, ...state } = ready()
+    const opened = must(openEvent({ ...state, setup: { ...setup, scoreRules: NO_SCORE_RULES, notice: '' } }))
+    return { ...must(addEntry(opened, [[]], NOW)), noRules: true }
+  }
+
+  it('기록을 지우고 다시 준비하면 새 이벤트처럼 시트 규칙이 채워지고, 되돌리면 없던 대로다', () => {
+    const cleared = clearRecords(old())
+    expect(cleared.setup).toMatchObject({ scoreRules: SHEET_SCORE_RULES, notice: SHEET_NOTICE })
+    expect(cleared).not.toHaveProperty('noRules')
+    expect(isAppState(cleared)).toBe(true)
+    expect(must(restoreRecords(cleared))).toMatchObject({ noRules: true, setup: { scoreRules: NO_SCORE_RULES, notice: '' } })
+  })
+
+  it('열기를 취소해도 채워지고, 먼저 받은 번호는 받을 때의 규칙으로 남는다', () => {
+    const cancelled = must(cancelOpen(old()))
+    expect(cancelled.setup.scoreRules).toEqual(SHEET_SCORE_RULES)
+    expect(setupOf(cancelled, cancelled.entries[0]).scoreRules).toEqual(NO_SCORE_RULES)
+    expect(isAppState(cancelled)).toBe(true)
+  })
+
+  it('사장님이 그 사이 규칙이나 이용 안내를 적었으면 덮지 않는다', () => {
+    const state = old()
+    expect(clearRecords({ ...state, setup: { ...state.setup, notice: '주차는 2시간이에요.' } }).setup).toEqual({
+      ...state.setup,
+      notice: '주차는 2시간이에요.',
+    })
+    // 새 앱에서 일부러 모두 끈 이벤트도 그대로 둔다
+    const { noRules: _, ...turnedOff } = state
+    expect(clearRecords(turnedOff).setup).toEqual(state.setup)
   })
 })
 

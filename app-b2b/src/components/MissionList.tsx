@@ -1,32 +1,7 @@
 import type { Mission } from '../domain/types'
 import { meaningOf } from './missionText'
 
-/**
- * 카운터 첫 화면의 미션 (B-05): 사장님이 켠 미션만, 시트처럼 사이드 / 히든 칸으로 나눠
- * 이름·뜻·뽑기권·난이도까지 보여 준다 [확정 2026-12-17]. 볼러가 줄 서서 기다리는 동안 미리 읽고 고르게.
- */
-export function MissionList({ missions, maxPicks }: { missions: readonly Mission[]; maxPicks: number }) {
-  const side = missions.filter((m) => m.kind === 'personal')
-  if (missions.length === 0) return <p>이번 이벤트에는 미션이 없어요.</p>
-  return (
-    <>
-      {side.length > 0 && (
-        <MissionGroup
-          id="mission-side"
-          title="사이드 미션"
-          // 켠 미션이 최대 개수보다 적으면 그만큼만 고를 수 있다
-          rule={`미리 고른 미션만 인정해요. 1인당 ${Math.min(maxPicks, side.length)}개까지 고르고, 같은 미션은 한 번만 줘요.`}
-          missions={side}
-          ticket="뽑기권"
-        />
-      )}
-      <HiddenMissions missions={missions} />
-      <p className="card-note">모든 미션은 한 게임 안에서 판정해요.</p>
-    </>
-  )
-}
-
-/** 고르지 않아도 되는 히든 미션 안내 (카운터 첫 화면, 미션 고르기): 혼자 하는 것과 팀이 하는 것 */
+/** 고르지 않아도 되는 히든 미션 안내 (도전 전 규칙, 미션 고르기): 혼자 하는 것과 팀이 하는 것 */
 export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
   const solo = missions.filter((m) => m.kind === 'solo')
   const team = missions.filter((m) => m.kind === 'team')

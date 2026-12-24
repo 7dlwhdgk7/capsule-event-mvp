@@ -24,7 +24,7 @@ import {
 } from '../src/domain/entry'
 import { openEvent } from '../src/domain/event'
 import { givePrizes } from '../src/domain/payout'
-import type { AppState, Prize } from '../src/domain/types'
+import type { AppState, PlayerKind, Prize } from '../src/domain/types'
 import { ROUTES } from '../src/routes'
 import { createInitialState, STORAGE_KEY } from '../src/storage/store'
 import { isAppState } from '../src/storage/validate'
@@ -93,15 +93,19 @@ function pickSome(ids: readonly string[], count: number, random: () => number): 
  * 팀이 차례로 와서 미션을 고르고, 직원이 접수·성공 확인을 하고, 받은 장수만큼 뽑는다.
  * 앞 팀은 다음 팀이 오기 전에 상품을 받는다. 마지막 팀의 상품만 아직 주지 않은 상태로 남는다.
  * stop 이 참이 되거나 1등이 모두 나오면 멈춘다.
+ * 시각은 지금부터 거꾸로 센다: 1등이 나와 오른 점수는 월요일마다 되돌아가므로, 지난주 날짜면 오른 것이 보이지 않는다.
  */
 function play(start: AppState, random: () => number, stop: (s: AppState, teams: number) => boolean): AppState {
   let s = start
+  const now = Date.now()
   for (let team = 0; s.status === 'open' && !stop(s, team); team++) {
-    const at = new Date(Date.UTC(2026, 11, 18, 9, 0) + team * 6 * 60_000).toISOString()
+    const at = new Date(now - 60 * 60_000 + team * 30_000).toISOString()
     s = givePrizes(s, team, at) ?? s
     const people = 1 + Math.floor(random() * 4)
     const picks = Array.from({ length: people }, () => pickSome(SIDE_IDS, Math.floor(random() * 4), random))
-    s = must(addEntry(s, picks, at), '번호 받기')
+    // 네 명 중 한 명꼴로 여자 볼러
+    const kinds = picks.map(() => (random() < 0.25 ? 'woman' : 'man') as PlayerKind)
+    s = must(addEntry(s, picks, at, kinds), '번호 받기')
     const no = s.entries[s.entries.length - 1].no
     s = must(acceptEntry(s, no), '접수')
     const teamSucceeded = people >= 2 && random() < 0.2 ? ['hidden-pair-480'] : []

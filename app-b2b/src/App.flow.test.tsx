@@ -65,10 +65,12 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   /** 첫 화면의 상품 18종과 등급 4줄의 남은 수량, 처음 수량, 확률이 손으로 센 값과 모두 같은지 */
   const checkHome = () => {
     const left = 500 - out.length
+    // 달성 점수는 1등이 나올 때마다 1인당 5점씩 오른다. 진행 중에만 대기 화면이 나온다
+    if (has('화면을 누르면 시작해요')) expect(textOf('.welcome-score')).toBe(`달성 점수: 1인 기준 ${350 + 5 * firstGrade}점`)
     expect(capsulesLeft()).toEqual([left, 500])
     const row = (remaining: number, total: number) => [remaining, total, `${((remaining / left) * 100).toFixed(1)}%`]
     const rows = PRIZES_500.map((p) => ({ ...p, left: p.quantity - countOf(out, p.name) }))
-    const byGrade = ([[1, 20], [2, 18], [3, 154], [4, 308]] as const).map(
+    const byGrade = ([[1, 11], [2, 18], [3, 154], [4, 317]] as const).map(
       ([grade, total]) => [`${grade}등`, row(rows.filter((p) => p.grade === grade).reduce((sum, p) => sum + p.left, 0), total)] as const,
     )
     expect(prizeTable()).toEqual(new Map([...byGrade, ...rows.map((p) => [p.name, row(p.left, p.quantity)] as const)]))
@@ -112,12 +114,14 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   }
 
   checkHome()
-  expect(prizeTable().get('1등')).toEqual([20, 20, '4.0%'])
+  expect(prizeTable().get('1등')).toEqual([11, 11, '2.2%'])
 
   // ── 1번 팀: 2명이 1개씩 고르고 한 사람만 성공, 2 × 2 + 1 = 5장
-  const one = getNumber([['더블 스타트'], ['끝자리 0']])
+  const one = getNumber([['더블 스타트'], ['끝자리 0']], ['남자', '여자'])
   expect(one).toBe('1번')
   passScore(one)
+  // 700점에서 여자 핸디 15점 × 2게임을 뺀다
+  expect(textOf('#check-score-rule')).toContain('2게임 합계 670점 이상')
   press('더블 스타트')
   expect(barText()).toContain('기본 4 + 사이드 1 = 5장')
   press('5장 뽑기 시작')
@@ -135,7 +139,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   giveOut(one)
   goBowler()
 
-  // ── 2번 팀: 기준 점수보다 낮아 0장. 캡슐은 줄지 않는다
+  // ── 2번 팀: 달성 점수보다 낮아 0장. 캡슐은 줄지 않는다
   const two = getNumber([['9/X'], []])
   goStaff()
   pressIn('접수 대기', two)
@@ -152,20 +156,22 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
 
   // ── 그다음 팀들: 1등이 하나 남을 때까지 6명씩 와서 12장을 뽑는다
   let teams = 2
-  while (firstGrade < 19) {
+  while (firstGrade < 10) {
     const no = getNumber([[], [], [], [], [], []])
     expect(no).toBe(`${++teams}번`)
     passScore(no)
+    // 번호를 받을 때의 점수. 이 팀이 뽑는 동안에는 오르지 않는다
+    expect(textOf('#check-score-rule strong')).toBe(`${(6 * (350 + 5 * firstGrade)).toLocaleString('ko-KR')}점 이상`)
     expect(barText()).toBe('기본 12 + 사이드 0 = 12장')
     press('12장 뽑기 시작')
     wait(500)
-    if (firstGrade < 15) drawAll()
+    if (firstGrade < 6) drawAll()
     else {
       // 마지막 1등은 뒤의 장면에서 나와야 하므로, 얼마 안 남으면 한 장씩 뽑으며 하나가 남는지 본다
       const seeded = random
       let grade1 = firstGrade
       for (let i = 0; i < 12; i++) {
-        if (grade1 === 19) random = pickLast
+        if (grade1 === 10) random = pickLast
         drawOne()
         // 마지막 장은 결과 화면에서 한 번에 센다
         if (i < 11 && textOf('.gacha-result .grade-badge') === '1등') grade1 += 1
@@ -198,7 +204,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   expect(title()).toBe(`1등이 모두 나왔어요 ${last}`)
   expect(screenText()).toContain(`남은 뽑기 2장은 ${last}으로 보관했어요`)
   expect(writeDown(last)).toBe(2)
-  expect(firstGrade).toBe(20)
+  expect(firstGrade).toBe(11)
   press('처음으로')
   wait(500)
   expect(screenText()).toContain('1등이 모두 나왔어요')
@@ -222,7 +228,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   enterGuide()
   expect(screenText()).toContain('제2회차')
   checkHome()
-  expect(prizeTable().get('1등')).toEqual([20, 20, '4.0%'])
+  expect(prizeTable().get('1등')).toEqual([11, 11, '2.2%'])
 
   // ── 보관한 2장을 이어서 뽑는다
   random = seededRandom(7)

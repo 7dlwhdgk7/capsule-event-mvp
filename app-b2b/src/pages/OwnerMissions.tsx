@@ -4,7 +4,7 @@ import { isSetupLocked } from '../domain/event'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 
-// 사장님이 이벤트 시트(이벤트 이름, 기준 점수, 미션)를 꾸미는 화면 (Task 6, B-04·B-05)
+// 사장님이 이벤트 시트(이벤트 이름, 달성 점수, 미션)를 꾸미는 화면 (Task 6, B-04·B-05)
 export default function OwnerMissions() {
   const navigate = useNavigate()
   const { state } = useAppState()

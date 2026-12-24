@@ -1,6 +1,7 @@
 // 접수와 뽑기권 테스트 데이터 (PRD_B2B 9장: 기본 뽑기권은 1인당 2장, 미션은 1장)
 import { openRound } from '../../src/domain/capsule'
 import type { AppState, EventSetup, Mission, Prize } from '../../src/domain/types'
+import { NO_SCORE_RULES } from '../../src/domain/score'
 import { PRIZES_500 } from './capsule'
 
 const mission = (id: string, name: string, kind: Mission['kind'], draws = 1): Mission => ({
@@ -29,6 +30,9 @@ export const SETUP: EventSetup = {
     mission('two-480', '2인 480점 이상', 'team'),
     mission('team-perfect', '팀 퍼펙트', 'team', 2),
   ],
+  // 점수가 오르지 않고 구분도 묻지 않는 이벤트. 점수 규칙은 src/domain/score.test.ts 와 화면 테스트에서 따로 켠다
+  scoreRules: NO_SCORE_RULES,
+  notice: '',
 }
 
 export const NOW = '2026-12-16T09:00:00.000Z'
