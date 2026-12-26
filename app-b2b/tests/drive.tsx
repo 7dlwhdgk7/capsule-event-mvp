@@ -126,12 +126,16 @@ export function startJoin(people: number, kinds: readonly string[] = Array.from(
   wait(500)
   press(`${people}명`)
   wait(500)
-  if (!/점수를 정할게요$/.test(title())) return
-  kinds.forEach((kind, i) => press(new RegExp(`^${kind} ?[\\d,]+점$`), `[aria-label="${people > 1 ? `볼러 ${i + 1} 구분` : '볼러 구분'}"]`))
+  if (title() !== '볼러 정보를 선택해 주세요') return
+  kinds.forEach((kind, i) => {
+    const row = `.kind-row:nth-child(${i + 1})`
+    press(kind.replace('프로 ', ''), row)
+    if (kind.startsWith('프로 ')) press('프로', row)
+  })
   press('다음')
   wait(500)
 }
-/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름, kinds 는 볼러마다 고른 구분 */
+/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름, kinds 는 볼러마다 '남자', '여자', '프로 남자', '프로 여자' */
 export function getNumber(picks: readonly (readonly string[])[], kinds?: readonly string[]): string {
   startJoin(picks.length, kinds)
   picks.forEach((names, i) => {

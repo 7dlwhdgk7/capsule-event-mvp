@@ -1,11 +1,12 @@
-// 볼러마다 남자·여자·프로를 고르면 앱이 팀의 달성 점수를 계산한다 [확정 2026-12-24] (B-16)
-import { act, render, screen, within } from '@testing-library/react'
+// 볼러마다 남자·여자를 누르고 프로면 체크하면, 앱이 팀의 달성 점수를 자동으로 더한다 [확정 2026-12-26] (B-16)
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AppRoutes } from '../App'
 import { SHEET_SCORE_RULES } from '../data/sheetRules'
+import { SECOND_PRESS_MS } from '../components/press'
 import { acceptEntry, addEntry, drawForEntry, judgeAndStart } from '../domain/entry'
 import type { AppState, ScoreRules } from '../domain/types'
 import { STORAGE_KEY, saveState } from '../storage/store'
@@ -32,50 +33,120 @@ const show = async (people: number, state: AppState = withRules()) => {
 }
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const status = () => screen.getByRole('status').textContent
+const TITLE = '볼러 정보를 선택해 주세요'
 const bowler = (n: number) => screen.getAllByRole('radiogroup')[n - 1]
-const options = (n: number) => within(bowler(n)).getAllByRole('radio').map((r) => r.closest('label')!.textContent)
-const choose = (n: number, name: string) => userEvent.click(within(bowler(n)).getByRole('radio', { name: new RegExp(`^${name}`) }))
-const chosen = (n: number) => within(bowler(n)).queryByRole('radio', { checked: true })?.closest('label')?.textContent
+const row = (n: number) => bowler(n).closest('li')!
+/** 한 줄에서 누를 수 있는 것. 보이는 글자 그대로 */
+const options = (n: number) => [...row(n).querySelectorAll('label')].map((label) => label.textContent)
+const pro = (n: number) => within(row(n)).getByRole('checkbox', { name: /프로$/ })
+/** '남자', '여자', '프로 남자', '프로 여자' */
+const choose = async (n: number, name: string) => {
+  await userEvent.click(within(bowler(n)).getByRole('radio', { name: name.replace('프로 ', '') }))
+  if (name.startsWith('프로 ')) await userEvent.click(pro(n))
+}
+const chosen = (n: number) =>
+  [...row(n).querySelectorAll('label')].filter((label) => label.querySelector('input')!.checked).map((label) => label.textContent)
+const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)))
+/** 두 번 누르기로 보지 않을 만큼 기다린다 */
+const calm = () => wait(SECOND_PRESS_MS + 50)
+/** 막대의 점수 아래, 목록 밑에 적는 셈 */
+const sum = () => document.querySelector('.kind-sum')?.textContent
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const skipMissions = async (people: number) => {
   for (let i = 0; i < people; i++) await press('고르지 않고 넘어가기')
 }
 
 describe('볼러 구분 고르기', () => {
-  it('인원만큼 칸이 나오고, 모두 고르면 막대에 팀의 점수와 셈이 나온다', async () => {
+  it('인원만큼 줄이 나오고, 고를 때마다 점수가 더해지고, 모두 고르면 막대에 팀의 점수와 셈이 나온다', async () => {
     await show(2)
-    expect(title()).toBe('볼러마다 점수를 정할게요')
-    expect(screen.getAllByRole('radiogroup').map((g) => g.getAttribute('aria-label'))).toEqual(['볼러 1 구분', '볼러 2 구분'])
-    expect(options(1)).toEqual(['남자 350점', '여자 320점', '프로 남자 410점', '프로 여자 400점'])
+    expect(title()).toBe(TITLE)
+    expect(screen.getAllByRole('radiogroup').map((g) => g.getAttribute('aria-label'))).toEqual(['볼러 1 성별', '볼러 2 성별'])
+    // 버튼에는 점수를 적지 않는다. 점수를 직접 고르는 것처럼 읽히지 않게
+    expect(options(1)).toEqual(['남자', '여자', '프로'])
     expect(status()).toBe('2명 중 0명 골랐어요.')
     await choose(1, '남자')
-    expect(status()).toBe('2명 중 1명 골랐어요.')
+    expect(status()).toBe('2명 중 1명 골랐어요. 지금까지 350점')
+    expect(sum()).toBeUndefined()
     await choose(2, '여자')
-    expect(status()).toBe(
-      '2게임 합계 670점 이상팀 합계예요. 남자 350점 × 1명 + 여자 320점 × 1명여자 볼러는 핸디 30점을 이미 뺀 점수예요.',
-    )
+    expect(status()).toBe('2게임 합계 670점 이상')
+    expect(sum()).toBe('팀 합계예요. 남자 350점 × 1명 + 여자 320점 × 1명여자 볼러는 핸디 30점을 이미 뺀 점수예요.')
+  })
+
+  it('프로를 체크하면 프로 점수로 바뀌고, 풀면 돌아온다. 남자·여자보다 먼저 체크해도 남아 있다', async () => {
+    await show(2)
+    await userEvent.click(pro(2))
+    expect(pro(1)).toHaveAccessibleName('볼러 1 프로')
+    expect(status()).toBe('2명 중 0명 골랐어요.')
+    await choose(2, '여자')
+    expect(status()).toBe('2명 중 1명 골랐어요. 지금까지 400점')
+    await choose(1, '프로 남자')
+    expect(status()).toBe('2게임 합계 810점 이상')
+    expect(sum()).toBe('팀 합계예요. 프로 남자 410점 × 1명 + 프로 여자 400점 × 1명')
+    await calm()
+    await userEvent.click(pro(1))
+    expect(status()).toBe('2게임 합계 750점 이상')
+    expect(sum()).toBe('팀 합계예요. 남자 350점 × 1명 + 프로 여자 400점 × 1명')
+  })
+
+  it('프로를 세 번 이어서 두드려도 체크가 남는다', async () => {
+    await show(1)
+    for (let i = 0; i < 3; i++) {
+      await userEvent.click(pro(1))
+      // 누름 사이는 짧고, 첫 누름부터 재면 두 번 누르기로 보는 시간을 넘는다
+      await wait(SECOND_PRESS_MS * 0.6)
+    }
+    expect(chosen(1)).toEqual(['프로'])
+  })
+
+  it('프로를 두 번 빨리 눌러도 체크가 남고, 다른 볼러의 프로는 바로 누를 수 있다', async () => {
+    await show(2)
+    await userEvent.click(pro(1))
+    await userEvent.click(pro(1))
+    await userEvent.click(pro(2))
+    expect([chosen(1), chosen(2)]).toEqual([['프로'], ['프로']])
+  })
+
+  it('인원 버튼을 두 번 빨리 눌러도 새로 나온 줄이 골라지지 않는다', async () => {
+    await show(1)
+    await press('이전')
+    const at = { clientX: 300, clientY: 350 }
+    fireEvent.click(screen.getByRole('button', { name: '3명' }), { ...at, detail: 1 })
+    fireEvent.click(row(1).querySelectorAll('label')[2], { ...at, detail: 1 })
+    fireEvent.click(row(1).querySelectorAll('label')[0], { ...at, detail: 2 })
+    expect([chosen(1), chosen(2), chosen(3)]).toEqual([[], [], []])
+  })
+
+  it('프로만 체크하고 남자·여자를 고르지 않으면 넘어가지 않는다', async () => {
+    await show(2)
+    await choose(1, '남자')
+    await userEvent.click(pro(2))
+    await press('다음')
+    expect(title()).toBe(TITLE)
+    expect(status()).toBe('2명 중 1명 골랐어요. 지금까지 350점볼러 2의 남자나 여자를 눌러 주세요.')
   })
 
   it('다 고르지 않으면 넘어가지 않고, 빠진 볼러의 칸으로 데려간다', async () => {
     await show(3)
     await choose(1, '여자')
     await press('다음')
-    expect(title()).toBe('볼러마다 점수를 정할게요')
-    expect(status()).toBe('3명 중 1명 골랐어요.볼러 2 칸에서 하나를 눌러 주세요.')
+    expect(title()).toBe(TITLE)
+    expect(status()).toBe('3명 중 1명 골랐어요. 지금까지 320점볼러 2의 남자나 여자를 눌러 주세요.')
     expect(within(bowler(2)).getAllByRole('radio')[0]).toHaveFocus()
     await choose(2, '남자')
-    expect(status()).toBe('3명 중 2명 골랐어요.')
+    expect(status()).toBe('3명 중 2명 골랐어요. 지금까지 670점')
   })
 
   it('혼자면 볼러 번호 없이 묻고, 팀 합계라고 하지 않는다', async () => {
     await show(1)
-    expect(title()).toBe('달성 점수를 정할게요')
+    expect(title()).toBe(TITLE)
     expect(screen.queryByRole('heading', { name: '볼러 1' })).not.toBeInTheDocument()
-    expect(bowler(1)).toHaveAccessibleName('볼러 구분')
+    expect(bowler(1)).toHaveAccessibleName('볼러 성별')
+    expect(pro(1)).toHaveAccessibleName('프로')
     await press('다음')
-    expect(status()).toBe('하나를 골라 주세요.하나를 먼저 골라 주세요.')
+    expect(status()).toBe('남자나 여자를 골라 주세요.남자나 여자를 먼저 눌러 주세요.')
     await choose(1, '프로 남자')
-    expect(status()).toBe('2게임 합계 410점 이상프로 남자 점수예요.')
+    expect(status()).toBe('2게임 합계 410점 이상')
+    expect(sum()).toBe('프로 남자 점수예요.')
   })
 
   it('핸디와 프로 점수를 쓰지 않는 이벤트면 묻지 않고 미션으로 간다', async () => {
@@ -85,21 +156,32 @@ describe('볼러 구분 고르기', () => {
 
   it('프로 점수만 쓰지 않으면 남자와 여자만 나온다', async () => {
     await show(1, withRules({ proMan: 0, proWoman: 0 }))
-    expect(options(1)).toEqual(['남자 350점', '여자 320점'])
+    expect(options(1)).toEqual(['남자', '여자'])
+  })
+
+  it('프로 점수가 남자에게만 있으면, 여자를 골랐을 때 프로 체크가 없고 여자 점수로 센다', async () => {
+    await show(1, withRules({ proWoman: 0 }))
+    await choose(1, '프로 남자')
+    expect(status()).toBe('2게임 합계 410점 이상')
+    expect(sum()).toBe('프로 남자 점수예요.')
+    await choose(1, '여자')
+    expect(options(1)).toEqual(['남자', '여자'])
+    expect(status()).toBe('2게임 합계 320점 이상')
+    expect(sum()).toMatch(/^여자 점수예요\./)
   })
 
   it('이전으로 돌아가도 고른 것이 남고, 인원을 늘리면 새 볼러만 비어 있다', async () => {
     await show(2)
     await choose(1, '여자')
-    await choose(2, '남자')
+    await choose(2, '프로 남자')
     await press('다음')
     expect(title()).toBe('볼러 1 / 2명')
     await press('이전')
-    expect([chosen(1), chosen(2)]).toEqual(['여자 320점', '남자 350점'])
+    expect([chosen(1), chosen(2)]).toEqual([['여자'], ['남자', '프로']])
     await press('이전')
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     await press('3명')
-    expect([chosen(1), chosen(2), chosen(3)]).toEqual(['여자 320점', '남자 350점', undefined])
+    expect([chosen(1), chosen(2), chosen(3)]).toEqual([['여자'], ['남자', '프로'], []])
   })
 })
 
@@ -115,8 +197,8 @@ describe('번호를 받기 전에 고치기', () => {
     expect(cards()).toEqual(['볼러 1 남자', '볼러 2 남자'])
     expect(screen.getByText(/^달성 점수와 고른 미션이 맞는지 봐 주세요/)).toHaveTextContent('번호를 받으면 바꿀 수 없어요.')
 
-    await press('점수 고치기')
-    expect(title()).toBe('볼러마다 점수를 정할게요')
+    await press('볼러 정보 고치기')
+    expect(title()).toBe(TITLE)
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
     await choose(2, '여자')
     await press('고른 내용 확인')
@@ -138,11 +220,11 @@ describe('번호를 받기 전에 고치기', () => {
     expect(rules).not.toHaveTextContent('번호를 받을 때 정해진')
   })
 
-  it('구분을 묻지 않는 이벤트에는 점수 고치기가 없다', async () => {
+  it('구분을 묻지 않는 이벤트에는 볼러 정보 고치기가 없다', async () => {
     await show(1, withRules({ womanHandicap: 0, proMan: 0, proWoman: 0 }))
     await skipMissions(1)
     expect(title()).toBe('이대로 번호를 받을까요?')
-    expect(screen.queryByRole('button', { name: '점수 고치기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '볼러 정보 고치기' })).not.toBeInTheDocument()
   })
 })
 
@@ -164,6 +246,17 @@ describe('팀의 달성 점수', () => {
     view.unmount()
   })
 
+  it('프로로 체크한 볼러는 번호에 프로로 저장되고, 번호 화면의 점수도 프로 점수다', async () => {
+    await show(2)
+    await choose(1, '프로 남자')
+    await choose(2, '프로 여자')
+    await press('다음')
+    await skipMissions(2)
+    await press('번호 받기')
+    expect(screen.getByRole('region', { name: '우리 팀 달성 점수' })).toHaveTextContent('2게임 합계 810점 이상')
+    expect(saved().entries[0].players.map((p) => p.kind)).toEqual(['pro-man', 'pro-woman'])
+  })
+
   it('1등이 나온 뒤에 온 팀은 오른 점수로, 받은 번호의 점수는 그대로다', async () => {
     const now = new Date().toISOString()
     let state = addEntry(withRules(), [[]], now, ['man'])!
@@ -171,9 +264,17 @@ describe('팀의 달성 점수', () => {
     state = drawForEntry(state, now, pickFirst)!
     // 남은 한 장은 나중에. 볼러 화면은 도전할 수 있는 상태로 둔다
     state = { ...state, entries: state.entries.map((e) => ({ ...e, status: 'ready' })) }
-    await show(1, state)
-    expect(options(1)).toEqual(['남자 355점', '여자 325점', '프로 남자 410점', '프로 여자 400점'])
+    const view = await show(2, state)
     await choose(1, '남자')
+    expect(status()).toBe('2명 중 1명 골랐어요. 지금까지 355점')
+    await choose(2, '여자')
+    expect(status()).toBe('2게임 합계 680점 이상')
+    expect(sum()).toMatch(/^팀 합계예요\. 남자 355점 × 1명 \+ 여자 325점 × 1명/)
+    view.unmount()
+
+    await show(1, state)
+    await choose(1, '남자')
+    expect(status()).toBe('2게임 합계 355점 이상')
     await press('다음')
     await skipMissions(1)
     await press('번호 받기')

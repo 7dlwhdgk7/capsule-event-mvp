@@ -13,7 +13,7 @@ export const ignoreHeldEnter = (e: KeyboardEvent) => {
 }
 
 /** 이 시간(밀리초) 안에 같은 자리(px)를 다시 누르면 두 번 누르기로 본다 */
-const SECOND_PRESS_MS = 400
+export const SECOND_PRESS_MS = 400
 const SAME_SPOT = 30
 
 export type Press = { control: Element; x: number; y: number; time: number }

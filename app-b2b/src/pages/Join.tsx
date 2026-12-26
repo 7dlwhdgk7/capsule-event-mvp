@@ -7,14 +7,15 @@ import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
 import { PickedCards } from '../components/PickedCards'
 import { Sheet } from '../components/Sheet'
-import { TeamTarget } from '../components/TeamTarget'
-import { kindId } from '../components/kinds'
+import { TeamScore, TeamSum, TeamTarget } from '../components/TeamTarget'
+import { NO_INFO, kindId, kindOf } from '../components/kinds'
+import type { BowlerInfo } from '../components/kinds'
 import { isFirstPress } from '../components/press'
 import { useIdle } from '../components/useIdle'
 import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { MAX_PLAYERS, addEntry } from '../domain/entry'
-import { kindsToAsk, raisedScore } from '../domain/score'
+import { kindsToAsk, raisedScore, teamTarget } from '../domain/score'
 import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
@@ -30,7 +31,7 @@ export const LEAVE_MS = 20_000
 type Step =
   | { at: 'rules' }
   | { at: 'people' }
-  /** fixing 이면 확인 화면의 '점수 고치기'로 온 것이라 다시 확인 화면으로 돌아간다 */
+  /** fixing 이면 확인 화면의 '볼러 정보 고치기'로 온 것이라 다시 확인 화면으로 돌아간다 */
   | { at: 'kinds'; fixing?: boolean }
   /** player 는 0부터. fixing 은 위와 같다 */
   | { at: 'pick'; player: number; fixing?: boolean }
@@ -50,8 +51,8 @@ export default function Join() {
   const [step, setStep] = useState<Step>(given ? { at: 'done', no: given.no } : { at: 'rules' })
   /** 볼러마다 고른 미션 id. 길이가 인원 */
   const [picks, setPicks] = useState<string[][]>(given?.players.map((p) => p.picks) ?? [])
-  /** 볼러마다 고른 구분. 아직이면 null. 구분을 묻지 않는 이벤트에서는 쓰지 않는다 */
-  const [kinds, setKinds] = useState<(PlayerKind | null)[]>(given?.players.map((p) => p.kind ?? null) ?? [])
+  /** 볼러마다 고른 정보(남자·여자, 프로). 구분을 묻지 않는 이벤트에서는 쓰지 않는다 */
+  const [bowlers, setBowlers] = useState<BowlerInfo[]>([])
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
 
@@ -80,8 +81,12 @@ export default function Join() {
   const people = picks.length
   const asked = kindsToAsk(setup.scoreRules)
   const raised = raisedScore(state, useNow())
-  /** 점수를 계산할 때 쓰는 구분. 묻지 않은 팀은 undefined 가 인원만큼 */
-  const known = kinds.map((kind) => kind ?? undefined)
+  const kinds = bowlers.map((info) => kindOf(info, asked))
+  const numbered = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
+  /** 점수를 계산할 때 쓰는 구분. 번호를 받은 뒤에는 번호에 저장된 것을 쓴다. 묻지 않은 팀은 undefined 가 인원만큼 */
+  const known = numbered
+    ? numbered.players.map((p) => p.kind)
+    : picks.map((_, i) => (asked.length > 0 ? (kinds[i] ?? undefined) : undefined))
   const side = setup.missions.filter((m) => m.kind === 'personal' && m.name.trim())
   // 혼자 온 볼러는 팀 미션을 할 수 없으므로 보여 주지 않는다 (2명 이상인 팀만 [제안], domain/entry.ts judgeEntry)
   const hidden = setup.missions.filter(
@@ -112,7 +117,7 @@ export default function Join() {
   const choosePeople = (n: number) => {
     // 이전으로 돌아와 인원을 바꿔도 먼저 고른 사람의 미션은 남긴다
     setPicks(Array.from({ length: n }, (_, i) => picks[i] ?? []))
-    setKinds(Array.from({ length: n }, (_, i) => kinds[i] ?? null))
+    setBowlers(Array.from({ length: n }, (_, i) => bowlers[i] ?? NO_INFO))
     go(asked.length > 0 ? { at: 'kinds' } : afterKinds)
   }
 
@@ -194,8 +199,8 @@ export default function Join() {
           setup={setup}
           raised={raised}
           options={asked}
-          kinds={kinds}
-          onChange={(player, kind) => setKinds(kinds.map((k, i) => (i === player ? kind : k)))}
+          bowlers={bowlers}
+          onChange={(player, info) => setBowlers(bowlers.map((b, i) => (i === player ? info : b)))}
           onBack={step.fixing ? null : () => go({ at: 'people' })}
           onNext={() => go(step.fixing ? { at: 'check' } : afterKinds)}
           nextLabel={step.fixing ? '고른 내용 확인' : '다음'}
@@ -283,7 +288,7 @@ export default function Join() {
           kinds={known}
           side={side}
           target={
-            <TeamTarget setup={setup} kinds={known} raised={state.entries.find((e) => e.no === step.no)?.raised ?? 0} fixed />
+            <TeamTarget setup={setup} kinds={known} raised={numbered?.raised ?? 0} fixed />
           }
           onLeave={goHome}
         />
@@ -517,7 +522,7 @@ function KindStep({
   setup,
   raised,
   options,
-  kinds,
+  bowlers,
   onChange,
   onBack,
   onNext,
@@ -528,15 +533,16 @@ function KindStep({
   setup: EventSetup
   raised: number
   options: readonly PlayerKind[]
-  kinds: readonly (PlayerKind | null)[]
-  onChange: (player: number, kind: PlayerKind) => void
+  bowlers: readonly BowlerInfo[]
+  onChange: (player: number, info: BowlerInfo) => void
   onBack: (() => void) | null
   onNext: () => void
   nextLabel: string
 }) {
   /** 다 고르지 않고 '다음'을 눌렀는지. 하나를 고르면 사라진다 */
   const [blocked, setBlocked] = useState(false)
-  const people = kinds.length
+  const people = bowlers.length
+  const kinds = bowlers.map((info) => kindOf(info, options))
   const chosen = kinds.filter(isChosen)
   const missing = kinds.indexOf(null)
   const next = () => {
@@ -549,34 +555,46 @@ function KindStep({
   return (
     <section className="join-page page-with-bar">
       <div className="page-stack">
-        <Head titleRef={titleRef} title={people === 1 ? '달성 점수를 정할게요' : '볼러마다 점수를 정할게요'} side={leave}>
-          해당하는 것을 눌러 주세요.
+        <Head titleRef={titleRef} title="볼러 정보를 선택해 주세요" side={leave}>
+          고르면 달성 점수가 자동으로 나와요.
           <br />
           점수를 계산할 때만 써요.
         </Head>
         <KindPicker
-          setup={setup}
-          raised={raised}
           options={options}
-          kinds={kinds}
-          onChange={(player, kind) => {
+          bowlers={bowlers}
+          onChange={(player, info) => {
             setBlocked(false)
-            onChange(player, kind)
+            onChange(player, info)
           }}
         />
+        {/* 셈은 막대에 두지 않는다. 다 고르는 순간 막대가 커져, 방금 누른 줄의 '프로'를 덮는다 */}
+        {missing < 0 && (
+          <p className="kind-sum">
+            <TeamSum setup={setup} kinds={chosen} raised={raised} />
+          </p>
+        )}
       </div>
       <div className="action-bar join-bar">
         <div className="join-status" role="status">
           <p className="action-total">
             {missing < 0 ? (
-              <TeamTarget setup={setup} kinds={chosen} raised={raised} />
+              <TeamScore setup={setup} kinds={chosen} raised={raised} />
             ) : people === 1 ? (
-              '하나를 골라 주세요.'
+              '남자나 여자를 골라 주세요.'
             ) : (
-              `${people}명 중 ${chosen.length}명 골랐어요.`
+              <>
+                {people}명 중 {chosen.length}명 골랐어요.
+                {chosen.length > 0 && (
+                  <>
+                    {' '}
+                    지금까지 <strong>{teamTarget(setup, chosen, raised).toLocaleString('ko-KR')}점</strong>
+                  </>
+                )}
+              </>
             )}
           </p>
-          {blocked && <p className="join-blocked">{people === 1 ? '하나를 먼저 골라 주세요.' : `볼러 ${missing + 1} 칸에서 하나를 눌러 주세요.`}</p>}
+          {blocked && <p className="join-blocked">{people === 1 ? '남자나 여자를 먼저 눌러 주세요.' : `볼러 ${missing + 1}의 남자나 여자를 눌러 주세요.`}</p>}
         </div>
         {onBack && (
           <button type="button" className="button button--line" onClick={(e) => isFirstPress(e) && onBack()}>
@@ -618,7 +636,7 @@ function TeamRules({
           <TeamTarget setup={setup} kinds={kinds} raised={raised} />
           {onFix && (
             <button type="button" className="button button--line target-fix" onClick={(e) => isFirstPress(e) && onFix()}>
-              점수 고치기
+              볼러 정보 고치기
             </button>
           )}
         </dd>

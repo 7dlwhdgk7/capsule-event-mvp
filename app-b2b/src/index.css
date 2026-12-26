@@ -1067,6 +1067,9 @@ nav a {
   border: 1px solid var(--line-input);
   border-radius: var(--radius-pill);
   cursor: pointer;
+  /* 두 번 빨리 누르면 글자가 선택되며 키보드 위치가 화면 맨 위로 옮겨 간다 */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .choice:has(input:checked) {
@@ -1713,62 +1716,112 @@ a.button {
   display: inline-block;
 }
 
-/* 볼러마다 남자·여자·프로 고르기 (2026-12-24) */
+/* 볼러 정보: 한 카드에 볼러마다 한 줄. 이름 · 남자 · 여자 · 프로 체크 [확정 2026-12-26] */
 .kind-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
+  row-gap: 0;
   margin: 0;
-  padding: 0;
+  padding-block: 4px;
   list-style: none;
 }
 
-.kind-choices {
+.kind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.kind-row + .kind-row {
+  border-top: 1px solid var(--line);
+}
+
+.kind-who {
+  flex: none;
+  min-width: 48px;
+}
+
+/* 남자 · 여자 · 프로 세 칸의 폭이 같다. 남자·여자 칸은 사이 8px을 품고 있어 그만큼 먼저 준다 */
+.kind-genders {
   display: grid;
+  flex: 2 1 8px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  min-width: 0;
+}
+
+.kind-pro {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .kind-choice {
-  min-height: 60px;
-  line-height: 1.4;
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 10px;
   border-radius: var(--radius-button);
-  scroll-margin-block: 24px 240px;
+  font-size: var(--fs-section);
+  white-space: nowrap;
 }
 
-.kind-choice small {
-  display: block;
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.kind-choice:has(input:checked) small {
-  color: inherit;
+/* 달성 점수가 어떻게 나왔는지. 목록 바로 아래 */
+.kind-sum {
+  margin: 0;
 }
 
 @media (min-width: 768px) {
-  .kind-list:has(> li + li) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .kind-row {
+    gap: 12px;
   }
 
-  .kind-card:only-child .kind-choices {
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  .kind-genders {
+    flex-basis: 12px;
+    gap: 12px;
+  }
+
+  .kind-who {
+    min-width: 88px;
+  }
+
+  .kind-choice {
+    padding: 0 20px;
   }
 }
 
+/* 넓은 화면에서 4명부터는 두 줄로 나눠, 6명도 내리지 않고 보인다 */
 @media (min-width: 1024px) {
-  .kind-choices {
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  .kind-list:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+
+  .kind-list:has(> :nth-child(4)) > :nth-child(2) {
+    border-top: 0;
+  }
+}
+
+/* 작은 휴대폰은 이름을 윗줄로 올린다 */
+@media (max-width: 359px) {
+  .kind-row {
+    flex-wrap: wrap;
+  }
+
+  .kind-who {
+    width: 100%;
   }
 }
 
 /* 아주 좁으면(200% 확대 포함) 한 줄에 하나씩 */
 @media (max-width: 319px) {
   .team-scores,
-  .kind-choices {
+  .kind-genders {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kind-genders,
+  .kind-pro {
+    flex-basis: 100%;
   }
 }
 
@@ -1950,7 +2003,7 @@ a.button {
 }
 
 /* 키보드로 옮겨 갈 때 칸 전체가 아래 막대 위로 올라오게 */
-.join-page .page-stack button {
+.join-page .page-stack :is(button, input) {
   scroll-margin-block: 24px 240px;
 }
 
