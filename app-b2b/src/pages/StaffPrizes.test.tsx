@@ -1,13 +1,11 @@
 // Task 11 완료 확인: 상품 4개 중 1개를 지급하면 3개가 남는다. 이미 지급한 상품은 시각이 바뀌지 않고 이미 지급했다고 나온다.
-import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { Link, MemoryRouter } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { PRIZES_10, PRIZES_500 } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
-import { holdStaff } from '../../tests/holdStaff'
+import { lookAt, openWindow } from '../../tests/windows'
 import { openNextRound } from '../domain/event'
 import { acceptEntry, addEntry, closeResult, drawForEntry, drawRest, judgeAndStart, startDrawing } from '../domain/entry'
 import { givePrizes } from '../domain/payout'
@@ -40,13 +38,7 @@ const FOUR = won([['스낵', 4], ['볼', 1], ['스낵', 4], ['스낵', 4]])
 
 const show = (state: AppState, path = '/staff/prizes?no=1') => {
   expect(saveState(state)).toBe(true)
-  return render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  return openWindow(path)
 }
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const givenTimes = () => saved().draws.map((d) => d.givenAt)
@@ -186,12 +178,7 @@ describe('상품 지급 (Task 11 완료 확인)', () => {
   it('다른 번호로 바로 옮겨 가면 그 번호의 상품을 보여 준다', async () => {
     const two = won([['가방', 1]], FOUR)
     expect(saveState(two)).toBe(true)
-    render(
-      <MemoryRouter initialEntries={['/staff/prizes?no=1']}>
-        <Link to="/staff/prizes?no=2">2번으로</Link>
-        <AppRoutes />
-      </MemoryRouter>,
-    )
+    openWindow('/staff/prizes?no=1', <Link to="/staff/prizes?no=2">2번으로</Link>)
     await link('2번으로')
     expect(title()).toBe('2번 상품 지급 1개')
     expect(names()).toEqual(['1등 가방 1개'])
@@ -311,13 +298,13 @@ describe('저장하지 못할 때', () => {
 })
 
 describe('뽑기와 이어질 때', () => {
-  it("결과가 떠 있을 때 '직원'을 길게 눌러 지급해도 결과는 '처음으로'를 누를 때까지 남고, 준 상품은 지급 완료로 보인다", async () => {
+  it("결과가 떠 있을 때 지급해도 결과는 '처음으로'를 누를 때까지 남고, 준 상품은 바로 지급 완료로 보인다", async () => {
     show(drawRest(drawing(2, openEvent(PRIZES_500)), NOW)!, '/draw')
     expect(screen.queryByText('지급 완료')).not.toBeInTheDocument()
-    holdStaff()
+    lookAt('operator')
     await link('1번 2개 남음')
     await press('남은 2개 모두 지급')
-    await link('볼러 화면')
+    lookAt('bowler')
     expect(title()).toBe('뽑기를 마쳤어요 1번')
     expect(screen.getAllByText('지급 완료')).toHaveLength(2)
   })
@@ -329,8 +316,7 @@ describe('뽑기와 이어질 때', () => {
   })
 
   it('뽑는 중인 번호는 다 뽑은 뒤에 상품 지급에 나온다', () => {
-    show(drawForEntry(drawing(2), NOW, () => 0.99)!, '/draw')
-    holdStaff()
+    show(drawForEntry(drawing(2), NOW, () => 0.99)!, '/staff')
     expect(group('상품 지급 0팀')).toEqual([])
   })
 

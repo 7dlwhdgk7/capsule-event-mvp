@@ -112,6 +112,15 @@ export type LoadResult =
   /** 브라우저가 저장을 막아 둠 */
   | { kind: 'unavailable' }
 
+/** 지금 저장된 글 그대로. 없거나 읽을 수 없으면 null */
+export function savedText(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
 export function loadState(): LoadResult {
   let raw: string | null
   try {

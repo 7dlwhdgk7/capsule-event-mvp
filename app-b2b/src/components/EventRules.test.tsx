@@ -1,16 +1,14 @@
 // 도전하기 전 규칙 한 장 [확정 2026-12-24]: '도전하기' → 규칙 → '확인했어요' → 인원 (B-05, B-16)
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import type { EventSetup } from '../domain/types'
 import { ASK_MS } from '../pages/Join'
 import { STORAGE_KEY, saveState } from '../storage/store'
 import { PRIZES_500 } from '../../tests/fixtures/capsule'
 import { SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 import { EventRules } from './EventRules'
 
 beforeEach(() => localStorage.clear())
@@ -126,13 +124,7 @@ it('히든 미션은 미션 고르기에서 안내하므로 규칙에는 없다 
 describe('규칙을 확인해야 도전할 수 있다', () => {
   const open = () => {
     saveState(openEvent(PRIZES_500, SHEET))
-    return render(
-      <StrictMode>
-        <MemoryRouter initialEntries={['/join']}>
-          <AppRoutes />
-        </MemoryRouter>
-      </StrictMode>,
-    )
+    return openWindow('/join')
   }
   const title = () => screen.getByRole('heading', { level: 1 }).textContent
 

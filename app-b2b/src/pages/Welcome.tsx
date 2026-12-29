@@ -6,6 +6,7 @@ import type { CapsuleBox, EventSetup } from '../domain/types'
 import { WelcomeMachine } from '../effects/WelcomeMachine'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useTellInUse } from '../storage/inUse'
 import CounterHome from './CounterHome'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -19,6 +20,7 @@ const NAMES = 3
 export default function Welcome() {
   const { state } = useAppState()
   const now = useNow()
+  useTellInUse(null)
   if (state.status !== 'open' || state.box === null) return <CounterHome />
   return <WelcomeScreen setup={state.setup} box={state.box} raised={raisedScore(state, now)} />
 }

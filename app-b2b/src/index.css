@@ -195,44 +195,6 @@ nav a {
   text-decoration: none;
 }
 
-/* ── '직원' 버튼: 누르고 있는 동안 왼쪽부터 채워진다 ── */
-.hold-button {
-  position: relative;
-  isolation: isolate;
-  flex: none;
-  min-width: 72px;
-  min-height: var(--touch-min);
-  padding: 0 16px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: inherit;
-  font-size: var(--fs-sub);
-  font-weight: 700;
-  cursor: pointer;
-  /* 길게 누를 때 화면이 밀리거나 글자가 선택되지 않게 */
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.hold-button::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--accent-soft);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-.hold-button--on::before {
-  transform: scaleX(1);
-  transition: transform var(--hold) linear;
-}
-
 /* ── 화면 목록 ────────────────────────────────────── */
 .link-group + .link-group {
   margin-top: 28px;
@@ -394,6 +356,36 @@ nav a {
 .notice-card .button {
   width: 100%;
   margin-top: 8px;
+}
+
+/* ── 처음 열 때: 볼러용과 운영자용 고르기 ─────────── */
+.choose-list {
+  display: grid;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-screen {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  color: var(--text);
+  text-decoration: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.choose-screen strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.choose-screen span {
+  color: var(--text-sub);
 }
 
 /* ── 저장 실패: 스크롤해도 맨 위에 남는다 ─────────── */
@@ -2305,7 +2297,7 @@ a.button {
   }
 }
 
-/* 직원의 접수 화면: 볼러마다 카드 하나 */
+/* 직원의 성공 확인 화면: 볼러마다 카드 하나 */
 .picked-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2328,30 +2320,6 @@ a.button {
   align-content: start;
 }
 
-.picked-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
-}
-
-.picked-head .section-title {
-  margin: 0;
-}
-
-.picked-missions {
-  padding: 0;
-  list-style: none;
-}
-
-.picked-missions li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--gap);
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}
-
 .picked-kind {
   color: var(--text-sub);
   font-size: var(--fs-sub);
@@ -2363,24 +2331,13 @@ a.button {
   margin-top: 8px;
 }
 
-.picked-meaning {
-  display: block;
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
-}
-
-.picked-missions strong {
-  white-space: nowrap;
-}
-
 .picked-none {
   color: var(--text-sub);
 }
 
-/* 아주 좁으면 이름 아래에 버튼과 뽑기권 수를 둔다 */
+/* 아주 좁으면 이름 아래에 버튼을 둔다 */
 @media (max-width: 319px) {
-  .join-head,
-  .picked-head {
+  .join-head {
     flex-wrap: wrap;
   }
 
@@ -2391,10 +2348,6 @@ a.button {
 
   .picked-lines .button {
     justify-self: start;
-  }
-
-  .picked-missions li {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2433,9 +2386,23 @@ a.button {
   }
 }
 
+/* 접수되거나 취소된 번호: 번호 아래에 무슨 일이 있었는지 크게 */
+.join-end {
+  color: var(--text);
+  font-size: var(--fs-hero);
+  font-weight: 900;
+}
+
 .join-show {
   font-size: var(--fs-title);
   font-weight: 900;
+  /* 두 줄이 되면 "말해 / 주세요."처럼 한 낱말만 남지 않게 */
+  text-wrap: balance;
+}
+
+/* 무슨 일이 있었는지(접수됐어요)가 먼저 보이게 안내는 보통 굵기로 */
+.join-title:has(.join-end) ~ .join-show {
+  font-weight: 400;
 }
 
 /* 번호 아래: 점수와 볼러마다 고른 미션. 두 목록의 이름 칸 폭을 같게 두고 가는 선으로 나눈다.
@@ -2491,6 +2458,15 @@ a.button {
   margin: 0;
 }
 
+/* 이 묶음의 번호를 지금 왜 시작할 수 없는지 */
+.card .group-note {
+  padding: 8px 12px;
+  border-radius: var(--radius-button);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-size: var(--fs-sub);
+}
+
 .card .staff-empty {
   color: var(--text-sub);
 }
@@ -2533,6 +2509,24 @@ a.button {
 .entry-link span {
   color: var(--text-sub);
   font-size: var(--fs-sub);
+}
+
+/* 방금 받은 번호: 색과 글자로 눈에 띄게 */
+.entry-link--new {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.entry-link--new span,
+.entry-new {
+  color: var(--accent-on-soft);
+}
+
+.entry-new {
+  flex-basis: 100%;
+  font-size: var(--fs-sub);
+  font-style: normal;
+  font-weight: 700;
 }
 
 .entry-link--static {

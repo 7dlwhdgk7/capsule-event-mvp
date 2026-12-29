@@ -309,19 +309,20 @@ export function resumeEvent(state: AppState): AppState | null {
 // ── 영업을 끝낼 때 ───────────────────────────────────
 
 /** 뽑기 대기 번호에 남은 뽑기권을 모두 더한 수. 지금 뽑는 팀은 세지 않는다 */
-export const leftoverTickets = (state: AppState): number =>
-  state.entries.reduce((sum, e) => sum + (e.status === 'ready' ? ticketsLeft(e) : 0), 0)
+export const leftoverTickets = (state: AppState, except: number | null = null): number =>
+  state.entries.reduce((sum, e) => sum + (e.status === 'ready' && e.no !== except ? ticketsLeft(e) : 0), 0)
 
 /**
  * 뽑기 대기 번호에 남은 뽑기권을 한꺼번에 취소한다. 뽑기권은 그날까지만 쓸 수 있다 [확정 2026-12-21].
  * 이미 뽑은 상품은 그대로 두고, 접수 대기·볼링 중·지금 뽑는 팀은 건드리지 않는다. 취소할 것이 없으면 null.
+ * except 는 볼러가 아직 캡슐을 여는 중이라 남겨 둘 번호
  */
-export function voidLeftovers(state: AppState): AppState | null {
-  if (leftoverTickets(state) === 0) return null
+export function voidLeftovers(state: AppState, except: number | null = null): AppState | null {
+  if (leftoverTickets(state, except) === 0) return null
   return {
     ...state,
     entries: state.entries.map((e) =>
-      e.status === 'ready' ? { ...e, status: 'done', voided: e.voided + ticketsLeft(e) } : e,
+      e.status === 'ready' && e.no !== except ? { ...e, status: 'done', voided: e.voided + ticketsLeft(e) } : e,
     ),
   }
 }

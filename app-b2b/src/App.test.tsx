@@ -1,10 +1,10 @@
-// Task 1 완료 확인: 화면이 모두 열리고, '직원' 버튼은 2초 눌러야 열리며, 뒤로 가기로 직원 화면에 들어갈 수 없다.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+// Task 1 완료 확인: 화면이 모두 열린다. 볼러용 창에는 볼러 화면만, 운영자용 창에는 직원과 사장님 화면만 있다 [확정 2026-12-29].
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from './App'
-import { HOLD_MS } from './components/HoldButton'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import App, { AppRoutes } from './App'
+import { roleAt } from '../tests/windows'
 import { ROUTE_LIST, ROUTES } from './routes'
 import type { RouteInfo } from './routes'
 
@@ -16,7 +16,7 @@ function Back() {
 function renderAt(...history: string[]) {
   return render(
     <MemoryRouter initialEntries={history} initialIndex={history.length - 1}>
-      <AppRoutes />
+      <AppRoutes role={roleAt(history[0])} />
       <Back />
     </MemoryRouter>,
   )
@@ -26,27 +26,38 @@ const heading = (name: string) => screen.queryByRole('heading', { level: 1, name
 /** 카운터 첫 화면과 상품과 확률은, 이벤트를 열기 전에는 큰 제목이 준비 중 안내다 (Task 8) */
 const PREPARING = '이벤트를 준비하고 있어요'
 const titleOf = ({ path, title }: RouteInfo) => (path === ROUTES.home.path || path === ROUTES.guide.path ? PREPARING : title)
-const staffButton = () => screen.getByRole('button', { name: /^직원/ })
-const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+
+/** 뽑는 팀이 없으면 뽑기 화면은 첫 화면으로 보낸다. 뽑는 때의 모습은 Draw.test 에서 본다 */
+const OPENABLE = ROUTE_LIST.filter((r) => r.path !== ROUTES.draw.path)
 
 describe('화면 이동', () => {
   it('화면은 계획서 1.3대로 11개다', () => {
     expect(ROUTE_LIST).toHaveLength(11)
   })
 
-  it.each(ROUTE_LIST)('$title 화면이 열린다 ($path)', (route) => {
-    const { path, area } = route
+  it.each(OPENABLE)('$title 화면이 열린다 ($path)', (route) => {
+    const { path, role } = route
     renderAt(path)
     expect(heading(titleOf(route))).toBeInTheDocument()
     const header = within(screen.getByRole('banner'))
-    const name = { bowler: '볼링장 캡슐 이벤트', staff: '직원용', owner: '사장님용' }[area]
-    expect(header.getByText(name)).toBeInTheDocument()
-    // 직원 버튼은 볼러 화면에만, 이동 링크는 직원·사장님 화면에만 있다
-    expect(header.queryAllByRole('button')).toHaveLength(area === 'bowler' ? 1 : 0)
-    expect(header.queryAllByRole('link').length > 0).toBe(area !== 'bowler')
+    expect(header.getByText(role === 'bowler' ? '볼링장 캡슐 이벤트' : '운영자용')).toBeInTheDocument()
+    // 볼러용에는 운영자 화면으로 가는 버튼도 링크도 없고, 운영자용에는 직원 화면으로 돌아가는 링크만 있다
+    expect(header.queryAllByRole('button')).toEqual([])
+    expect(header.queryAllByRole('link').map((a) => a.textContent)).toEqual(role === 'bowler' || path === '/staff' ? [] : ['직원 화면'])
   })
 
-  it('없는 주소는 카운터 첫 화면으로 간다', () => {
+  // 창마다 자기 화면만 있다. 볼러가 주소를 바꿔도 운영자 화면은 열리지 않는다
+  it.each(ROUTE_LIST)('다른 창에서 $path 주소를 열면 그 창의 첫 화면이 나온다', ({ path, role }) => {
+    const other = role === 'bowler' ? 'operator' : 'bowler'
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes role={other} />
+      </MemoryRouter>,
+    )
+    expect(heading(other === 'bowler' ? PREPARING : '직원 화면')).toBeInTheDocument()
+  })
+
+  it('없는 주소는 그 창의 첫 화면으로 간다', () => {
     renderAt('/없는-주소')
     expect(heading(PREPARING)).toBeInTheDocument()
   })
@@ -63,69 +74,47 @@ describe('화면 이동', () => {
     },
   )
 
-  it('볼러 화면으로 돌아온 뒤 뒤로 가기를 눌러도 직원·사장님 화면이 나오지 않는다', async () => {
-    renderAt('/', '/staff')
+  it('직원 화면으로 돌아온 뒤 뒤로 가기를 눌러도 끝낸 일의 화면이 나오지 않는다', async () => {
+    renderAt('/staff', '/staff')
     await userEvent.click(screen.getByRole('link', { name: ROUTES.box.title }))
-    await userEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
-    expect(heading(PREPARING)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
+    expect(heading('직원 화면')).toBeInTheDocument()
     await userEvent.click(screen.getByText('테스트용 뒤로'))
-    expect(heading(PREPARING)).toBeInTheDocument()
+    expect(heading('직원 화면')).toBeInTheDocument()
   })
 })
 
-describe("'직원' 버튼", () => {
+describe('어느 화면으로 쓸지 고르기 [확정 2026-12-29]', () => {
+  const openAt = (search: string) => {
+    window.history.replaceState(null, '', `/${search}`)
+    return render(<App />)
+  }
   beforeEach(() => {
-    vi.useFakeTimers()
+    // 차례표가 늘 비어 있는 브라우저
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: (_name: string, _options: unknown, run: () => Promise<void>) => Promise.resolve().then(run) },
+    })
   })
   afterEach(() => {
-    vi.useRealTimers()
+    Reflect.deleteProperty(navigator, 'locks')
+    window.history.replaceState(null, '', '/')
   })
 
-  it.each(['/', '/draw'])('%s 에서 2초 누르면 직원 화면이 열린다', (path) => {
-    renderAt(path)
-    fireEvent.pointerDown(staffButton(), { button: 0 })
-    wait(HOLD_MS - 1)
-    expect(heading('직원 화면')).not.toBeInTheDocument()
-    wait(1)
-    expect(heading('직원 화면')).toBeInTheDocument()
+  it.each(['', '?screen=', '?screen=owner'])("주소에 정한 화면이 없으면(%j) 볼러용과 운영자용을 고른다", (search) => {
+    openAt(search)
+    expect(heading('어떤 화면을 열까요?')).toBeInTheDocument()
+    const links = screen.getAllByRole('link')
+    expect(links.map((a) => a.querySelector('strong')!.textContent)).toEqual(['볼러용 화면', '운영자용 화면'])
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['?screen=bowler', '?screen=operator'])
   })
 
-  it.each(['pointerUp', 'pointerLeave', 'pointerCancel', 'blur'] as const)(
-    '2초가 되기 전에 떼거나 벗어나면 열리지 않는다 (%s)',
-    (event) => {
-      renderAt('/')
-      fireEvent.pointerDown(staffButton(), { button: 0 })
-      wait(HOLD_MS - 100)
-      fireEvent[event](staffButton())
-      wait(HOLD_MS)
-      expect(heading('직원 화면')).not.toBeInTheDocument()
-    },
-  )
-
-  it('짧게 여러 번 눌러도 시간이 더해지지 않는다', () => {
-    renderAt('/')
-    for (let i = 0; i < 5; i++) {
-      fireEvent.pointerDown(staffButton(), { button: 0 })
-      wait(600)
-      fireEvent.pointerUp(staffButton())
-      fireEvent.click(staffButton())
-    }
-    wait(HOLD_MS)
-    expect(heading('직원 화면')).not.toBeInTheDocument()
-  })
-
-  it.each(['Enter', ' '])('키보드(%j)도 2초 누르고 있어야 열린다', (key) => {
-    renderAt('/')
-    fireEvent.keyDown(staffButton(), { key })
-    wait(500)
-    fireEvent.keyUp(staffButton(), { key })
-    wait(HOLD_MS)
-    expect(heading('직원 화면')).not.toBeInTheDocument()
-
-    fireEvent.keyDown(staffButton(), { key })
-    wait(1000)
-    fireEvent.keyDown(staffButton(), { key, repeat: true })
-    wait(1000)
-    expect(heading('직원 화면')).toBeInTheDocument()
+  it.each([
+    ['?screen=bowler', '볼러용 · 볼링장 캡슐 이벤트', PREPARING],
+    ['?screen=operator', '운영자용 · 볼링장 캡슐 이벤트', '직원 화면'],
+  ])('%s 로 열면 묻지 않고 그 화면이 나온다. 창 이름으로도 가른다', async (search, name, title) => {
+    openAt(search)
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    expect(document.title).toBe(name)
   })
 })

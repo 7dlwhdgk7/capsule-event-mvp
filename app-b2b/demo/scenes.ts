@@ -1,6 +1,6 @@
 // 발표용 시연 도우미 (2026-12-18).
 // 개발 서버에서만 열리는 보조 페이지다 (http://localhost:5174/demo/). 앱 빌드(dist)에는 들어가지 않는다.
-// 장면을 누르면 그 상태의 예시 기록을 이 기기에 넣고 앱의 해당 화면을 연다.
+// 장면을 누르면 그 상태의 예시 기록을 이 기기에 넣고 볼러용 화면과 운영자용 화면을 나란히 연다 (two.html).
 // 기록은 앱의 계산 규칙(src/domain)으로 만들어서, 앱이 그대로 읽을 수 있는 상태만 넣는다.
 // 여러 팀이 뽑은 뒤의 장면은 화면을 하나씩 누르는 대신 규칙을 차례로 돌려 만든다.
 import '@fontsource/noto-sans-kr/400.css'
@@ -25,6 +25,8 @@ import {
 import { openEvent } from '../src/domain/event'
 import { givePrizes } from '../src/domain/payout'
 import type { AppState, PlayerKind, Prize } from '../src/domain/types'
+import { lockName } from '../src/role'
+import type { Role } from '../src/role'
 import { ROUTES } from '../src/routes'
 import { createInitialState, STORAGE_KEY } from '../src/storage/store'
 import { isAppState } from '../src/storage/validate'
@@ -33,8 +35,8 @@ import { isAppState } from '../src/storage/validate'
 const BACKUP_KEY = 'bowling-capsule-b2b:demo-backup'
 /** 이 탭에서 시작한 시연의 표시 (sessionStorage). 탭을 닫으면 사라진다 */
 const SESSION_KEY = 'bowling-capsule-b2b:demo-session'
-/** src/storage/WindowGuard.tsx 의 LOCK_NAME. 앱이 열린 창이 있는지 볼 때 쓴다 */
-const APP_LOCK = 'bowling-capsule-b2b'
+/** 앱이 열린 창이 있는지 볼 때 쓴다. 볼러용과 운영자용에 하나씩 */
+const APP_LOCKS = [lockName('bowler'), lockName('operator')]
 
 // ── 예시 기록 만들기 ─────────────────────────────────
 
@@ -146,7 +148,8 @@ type Scene = {
   title: string
   /** 장면 설명. 만든 기록에서 수를 읽어 적는다 */
   describe: (s: AppState) => string
-  route: { path: string; title: string }
+  /** 먼저 볼 화면. 다른 쪽 화면은 첫 화면으로 열린다 */
+  route: { path: string; title: string; role: Role }
   build: () => AppState
 }
 
@@ -182,7 +185,7 @@ const SCENES: Scene[] = [
   },
   {
     title: '잠시 멈춤',
-    describe: () => "'이벤트 진행 중'에서 이벤트를 잠시 멈춘 상태예요. 볼러 화면 맨 위에 안내가 나오고 '도전하기'가 사라져요.",
+    describe: () => "'이벤트 진행 중'에서 이벤트를 잠시 멈춘 상태예요. 볼러용 화면 맨 위에 안내가 나오고 '도전하기'가 사라져요.",
     route: ROUTES.home,
     build: () => must(pauseEvent(running()), '잠시 멈추기'),
   },
@@ -240,7 +243,7 @@ function writeBackup(b: Backup) {
 async function appIsOpenElsewhere(): Promise<boolean> {
   if (!('locks' in navigator)) return false
   const { held = [], pending = [] } = await navigator.locks.query()
-  return [...held, ...pending].some((lock) => lock.name === APP_LOCK)
+  return [...held, ...pending].some((lock) => APP_LOCKS.includes(lock.name ?? ''))
 }
 
 const OPEN_ELSEWHERE = '앱이 다른 탭이나 창에 열려 있어요. 그 탭을 닫은 뒤 다시 눌러 주세요.'
@@ -275,7 +278,8 @@ async function openScene(scene: Scene) {
     say('이 기기에 기록을 저장하지 못했어요. 브라우저 설정에서 사이트 데이터 저장을 허용해 주세요.', true)
     return
   }
-  location.assign(`/#${scene.route.path}`)
+  const { path, role } = scene.route
+  location.assign(role === 'operator' ? `./two.html?operator=${path}` : './two.html')
 }
 
 /** 보관한 기록으로 되돌린다. 지금 기록은 지워진다 */
@@ -328,13 +332,13 @@ root.innerHTML = `
     <main class="app-main demo-main">
       <h1 class="page-title">시연 장면 고르기</h1>
       <p class="page-note">
-        장면을 누르면 그 상태의 예시 기록을 이 기기에 넣고 앱을 열어요.
-        앱에서 이 화면으로 돌아오려면 브라우저의 뒤로 가기(Alt + ←)를 눌러 주세요.
+        장면을 누르면 그 상태의 예시 기록을 이 기기에 넣고, 볼러용 화면과 운영자용 화면을 나란히 열어요.
+        돌아오려면 오른쪽 위의 '시연 도우미'를 눌러 주세요.
       </p>
       <section class="card demo-before" aria-labelledby="demo-before-title">
         <h2 id="demo-before-title" class="section-title">시작하기 전에</h2>
         <ul>
-          <li>앱이 열린 다른 탭이나 창은 닫아 주세요. 앱은 한 창에서만 열려요.</li>
+          <li>앱이 열린 다른 탭이나 창은 닫아 주세요. 볼러용과 운영자용은 한 창씩만 열려요.</li>
           <li>처음 장면을 열 때, 이 기기에 있던 기록을 따로 보관해요. 시연이 끝나면 맨 아래에서 되돌려 주세요.</li>
         </ul>
       </section>
@@ -416,7 +420,8 @@ SCENES.forEach((scene, i) => {
   text.textContent = summary
   const opens = document.createElement('p')
   opens.className = 'demo-opens'
-  opens.textContent = `열리는 화면: ${scene.route.title}`
+  const operator = scene.route.role === 'operator' ? scene.route : ROUTES.staff
+  opens.textContent = `열리는 화면: 볼러용 ${ROUTES.home.title}, 운영자용 ${operator.title}`
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'button button--accent'

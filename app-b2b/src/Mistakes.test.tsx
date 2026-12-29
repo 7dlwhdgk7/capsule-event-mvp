@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from './App'
 import { PRIZES_500, pickFirst } from '../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../tests/fixtures/entry'
-import { HOLD_MS } from './components/HoldButton'
+import { roleAt } from '../tests/windows'
 import { SETTLE_MS } from './components/useSettled'
 import { acceptEntry, addEntry, drawForEntry, judgeAndStart, judgeEntry, pauseEvent } from './domain/entry'
 import { givePrizes } from './domain/payout'
@@ -25,7 +25,7 @@ const app = () =>
   render(
     <StrictMode>
       <HashRouter>
-        <AppRoutes />
+        <AppRoutes role={roleAt(window.location.hash.slice(1))} />
       </HashRouter>
     </StrictMode>,
   )
@@ -170,11 +170,12 @@ describe('계속 두드리기 (태블릿)', () => {
     expect(saved().entries).toEqual([])
   })
 
-  it("'뽑기 시작'을 세 번 눌러도 볼러의 첫 장을 뽑지 않는다", () => {
+  it("'뽑기 시작'을 세 번 눌러도 한 번만 시작하고 직원 화면에 남는다", () => {
     show(BOWLING, '/staff/check?no=1')
     fireEvent.click(screen.getByRole('radio', { name: '통과' }))
-    tapAt([0, 200, 400])
-    expect(title()).toBe('1번 캡슐 뽑기')
+    const start = mainButton()
+    tapAt([0, 200, 400], () => (start.isConnected ? start : document.querySelector<HTMLElement>('.staff-actions button')!))
+    expect(title()).toBe('직원 화면')
     expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0 })
   })
 
@@ -278,16 +279,11 @@ describe('기기의 뒤로 가기', () => {
     expect(title()).toBe('1번 캡슐 뽑기')
   })
 
-  it("앱을 열고 맨 먼저 '직원'을 2초 눌러도 막힌다. 오래 누르기는 click 이 오지 않는다", async () => {
+  it('앱을 열고 맨 먼저 길게 눌렀다 떼도 막힌다. 오래 누르기는 click 이 오지 않는다', async () => {
     stop = stayInApp(true)
     const push = vi.spyOn(window.history, 'pushState')
-    show(OPEN, '/')
-    vi.useFakeTimers()
-    fireEvent.pointerDown(button(/^직원/), { button: 0 })
-    wait(HOLD_MS)
-    vi.useRealTimers()
-    expect(title()).toBe('직원 화면')
-    // 버튼은 이미 사라졌으므로 손은 새 화면 위에서 뗀다
+    show(BOWLING, '/staff')
+    fireEvent.pointerDown(document.body, { button: 0 })
     fireEvent.pointerUp(document.body)
     expect(push).toHaveBeenCalledTimes(1)
     await goBack()

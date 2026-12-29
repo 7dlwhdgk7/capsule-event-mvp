@@ -1,24 +1,22 @@
 // 실제 앱을 띄우고, 사람이 보는 글자로만 찾아 누르는 도우미 (Task 18).
+// 볼러용 창과 운영자용 창을 함께 켜 두고, goBowler 와 goStaff 로 번갈아 본다 (2026-12-29).
 // 기록이나 계산 규칙을 들여다보지 않는다. 테스트는 화면에 보이는 값만 읽어 손으로 센 값과 견준다.
-import { act, fireEvent, render } from '@testing-library/react'
-import { HashRouter } from 'react-router-dom'
+import { act, fireEvent } from '@testing-library/react'
 import { vi } from 'vitest'
-import { AppRoutes } from '../src/App'
-import { HOLD_MS } from '../src/components/HoldButton'
+import { SETTLE_MS } from '../src/components/useSettled'
+import { lookAt, openBoth, sync } from './windows'
 
-/** 앱을 연다. 새로고침이나 껐다 켜기는 unmount 한 뒤 다시 부른다. 시간은 vi.useFakeTimers 로 멈춰 둔다 */
-export const openApp = () =>
-  render(
-    <HashRouter>
-      <AppRoutes />
-    </HashRouter>,
-  )
+/** 두 창을 연다. 껐다 켜기는 cleanup 한 뒤 다시 부른다. 시간은 vi.useFakeTimers 로 멈춰 둔다 */
+export const openApp = openBoth
 /**
- * 시간을 보낸다. 캡슐이 떨어지고 열리는 단계는 화면이 다시 그려져야 다음 시계가 시작되므로,
+ * 두 창의 시간을 함께 보낸다. 캡슐이 떨어지고 열리는 단계는 화면이 다시 그려져야 다음 시계가 시작되므로,
  * 한 번에 건너뛰지 않고 잘게 나눠 보낸다
  */
 export function wait(ms: number) {
-  for (let left = ms; left > 0; left -= STEP) act(() => vi.advanceTimersByTime(Math.min(STEP, left)))
+  for (let left = ms; left > 0; left -= STEP) {
+    act(() => vi.advanceTimersByTime(Math.min(STEP, left)))
+    sync()
+  }
 }
 const STEP = 100
 
@@ -45,6 +43,7 @@ export function press(name: string | RegExp, inside = '') {
   const target = find(name, inside)
   if (target.getAttribute('aria-disabled') === 'true') throw new Error(`'${String(name)}'은(는) 아직 눌리지 않는다`)
   fireEvent.click(target)
+  sync()
 }
 
 export const textOf = (selector: string) => (document.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim()
@@ -53,17 +52,16 @@ export const screenText = () => (scope().textContent ?? '').replace(/\s+/g, ' ')
 /** 화면 아래 막대의 글 */
 export const barText = () => textOf('.action-bar .action-total')
 
-/** 볼러 화면의 '직원'을 2초 동안 누른다 */
+/** 운영자용 창을 본다. 다른 화면을 열어 둔 채였으면 직원 화면으로 돌아간다 */
 export function goStaff() {
-  fireEvent.pointerDown(find(/^직원/), { button: 0 })
-  wait(HOLD_MS)
-  // 손을 떼는 곳은 이미 바뀐 화면 위다
-  fireEvent.pointerUp(document.body)
+  lookAt('operator')
+  if (has('직원 화면')) press('직원 화면')
   wait(500)
 }
+/** 볼러용 창을 본다. 화면은 저절로 바뀌어 있다. 막 바뀐 뽑기 화면은 SETTLE_MS 동안 눌리지 않는다 */
 export const goBowler = () => {
-  press('볼러 화면')
-  wait(500)
+  lookAt('bowler')
+  wait(SETTLE_MS + 100)
 }
 
 /** 대기 화면이면 눌러서 상품과 확률로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
@@ -114,6 +112,7 @@ export function pressIn(name: string, no: string) {
   const link = [...box.querySelectorAll('a')].find((a) => a.querySelector('strong')!.textContent === no)
   if (!link) throw new Error(`'${name}'에 ${no}이 없다. 있는 것: ${[...group(name).keys()].join(', ')}`)
   fireEvent.click(link)
+  sync()
   wait(500)
 }
 

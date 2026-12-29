@@ -12,6 +12,7 @@ export function ConfirmButton({
   action,
   danger = false,
   quiet = false,
+  onAsk,
   onConfirm,
 }: {
   label: string
@@ -25,10 +26,16 @@ export function ConfirmButton({
   danger?: boolean
   /** 가끔만 쓰는 일이면 테두리 없는 글자 버튼 */
   quiet?: boolean
+  /** 창이 열리고 닫힐 때. 창을 읽는 사이에 할 수 없는 일이 되어도 창이 말없이 사라지지 않게, 부르는 쪽이 이 버튼을 남겨 둘 때 쓴다 */
+  onAsk?: (asking: boolean) => void
   /** 저장하지 못했으면 false. 누른 자리 아래에 알린다 */
   onConfirm: () => boolean
 }) {
-  const [asking, setAsking] = useState(false)
+  const [asking, setOpen] = useState(false)
+  const setAsking = (next: boolean) => {
+    setOpen(next)
+    onAsk?.(next)
+  }
   const { saveFailed } = useAppState()
   const [failed, setFailed] = useState(false)
   // 그 뒤에 저장이 됐으면 못 했다는 알림을 거둔다

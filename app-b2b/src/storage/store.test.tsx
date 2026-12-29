@@ -100,7 +100,7 @@ function Probe() {
 const renderApp = () =>
   render(
     <MemoryRouter>
-      <AppRoutes />
+      <AppRoutes role="bowler" />
     </MemoryRouter>,
   )
 
@@ -363,17 +363,96 @@ describe('저장 실패', () => {
   })
 })
 
+describe('다른 창이 저장했을 때 [확정 2026-12-29]', () => {
+  /** 다른 창이 저장하고, 브라우저가 이 창에 알린 것처럼 */
+  const otherWindow = (value: string, tell = true) => {
+    localStorage.setItem(STORAGE_KEY, value)
+    if (tell) act(() => void window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY })))
+  }
+  const picks = (maxPicks: number) => JSON.stringify({ ...RUNNING, setup: { ...RUNNING.setup, maxPicks } })
+
+  it('바로 읽어 화면을 바꾼다', () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    otherWindow(picks(1))
+    expect(screen.getByRole('status')).toHaveTextContent('1')
+  })
+
+  it('알림이 오기 전에 눌러도 다른 창이 바꾼 것 위에서 바꾼다', async () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    otherWindow(picks(1), false)
+    await userEvent.click(screen.getByText('한 번'))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { setup: { maxPicks: 2 } } })
+    expect(screen.getByRole('status')).toHaveTextContent('2')
+  })
+
+  it('잠들어 있어 알림을 못 받았어도, 다시 보이면 읽는다', () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    otherWindow(picks(1), false)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(screen.getByRole('status')).toHaveTextContent('1')
+  })
+
+  it('저장하지 못해 기억해 둔 변경은 다른 창이 바꾼 것을 되돌리지 않고 그 위에 다시 한다', async () => {
+    put(RUNNING)
+    function Keeper() {
+      const { update } = useAppState()
+      return (
+        <button onClick={() => update((s) => ({ ...s, setup: { ...s.setup, name: '바꾼 이름' } }), { keepIfFailed: true })}>
+          이름 바꾸기
+        </button>
+      )
+    }
+    render(<AppStateProvider><Keeper /><SaveAlert /></AppStateProvider>)
+    const broken = failSaving()
+    await userEvent.click(screen.getByText('이름 바꾸기'))
+    broken.mockRestore()
+    otherWindow(picks(1))
+    await userEvent.click(screen.getByRole('button', { name: '다시 저장하기' }))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { setup: { name: '바꾼 이름', maxPicks: 1 } } })
+  })
+
+  it.each([['알림을 받으면', true], ['누를 때', false]])('읽을 수 없는 기록이면 %s 안내로 바꾸고 덮어쓰지 않는다', async (_, tell) => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    otherWindow('{"version":1,', tell)
+    if (!tell) await userEvent.click(screen.getByText('한 번'))
+    expect(screen.getByRole('heading', { name: '저장된 기록을 읽지 못했어요' })).toBeInTheDocument()
+    expect(raw()).toBe('{"version":1,')
+  })
+
+  it('기록이 통째로 지워졌으면 가지고 있던 것을 지키고, 다음 저장 때 다시 적는다', async () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    localStorage.clear()
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY })))
+    expect(screen.getByRole('status')).toHaveTextContent('3')
+    await userEvent.click(screen.getByText('한 번'))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { entries: RUNNING.entries, setup: { maxPicks: 4 } } })
+  })
+
+  it('브라우저의 기록을 모두 지웠으면 누르지 않아도 바로 다시 적는다. 다른 창이 새로 켜지며 빈 기록을 저장하지 않게', () => {
+    put(RUNNING)
+    render(<AppStateProvider><Probe /></AppStateProvider>)
+    localStorage.clear()
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
+    expect(loadState()).toMatchObject({ kind: 'ok', state: { entries: RUNNING.entries } })
+  })
+})
+
 describe('창 두 개', () => {
-  /** 브라우저의 차례표를 흉내 낸다: 한 번에 하나만, 나머지는 줄을 선다 */
+  /** 브라우저의 차례표를 흉내 낸다: 이름마다 한 번에 하나만, 나머지는 줄을 선다 */
   function fakeLocks() {
-    let tail: Promise<unknown> = Promise.resolve()
+    const tails = new Map<string, Promise<unknown>>()
     return {
-      request: (_name: string, options: { signal: AbortSignal }, run: () => Promise<void>) => {
-        const turn = tail.then(() => {
+      request: (name: string, options: { signal: AbortSignal }, run: () => Promise<void>) => {
+        const turn = (tails.get(name) ?? Promise.resolve()).then(() => {
           if (options.signal.aborted) throw new DOMException('그만 기다림', 'AbortError')
           return run()
         })
-        tail = turn.catch(() => {})
+        tails.set(name, turn.catch(() => {}))
         return turn
       },
     }
@@ -390,15 +469,15 @@ describe('창 두 개', () => {
   })
 
   it('나중에 연 창은 막히고, 먼저 연 창을 닫으면 이어서 쓸 수 있다', async () => {
-    const first = render(<StrictMode><WindowGuard>첫 창</WindowGuard></StrictMode>)
+    const first = render(<StrictMode><WindowGuard role="bowler">첫 창</WindowGuard></StrictMode>)
     await wait(0)
     expect(screen.getByText('첫 창')).toBeInTheDocument()
 
-    render(<WindowGuard>둘째 창</WindowGuard>)
+    render(<WindowGuard role="bowler">둘째 창</WindowGuard>)
     await wait(BLOCK_NOTICE_MS - 1)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await wait(1)
-    expect(screen.getByRole('heading', { name: '다른 창에서 이미 열려 있어요' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '볼러용 화면이 다른 창에 열려 있어요' })).toBeInTheDocument()
     expect(screen.queryByText('둘째 창')).not.toBeInTheDocument()
     expect(screen.getByText('첫 창')).toBeInTheDocument()
 
@@ -407,9 +486,20 @@ describe('창 두 개', () => {
     expect(screen.getByText('둘째 창')).toBeInTheDocument()
   })
 
+  it('볼러용과 운영자용은 함께 열린다. 막힌 창에는 어느 화면인지 적는다 [확정 2026-12-29]', async () => {
+    render(<WindowGuard role="bowler">볼러 창</WindowGuard>)
+    render(<WindowGuard role="operator">운영자 창</WindowGuard>)
+    await wait(BLOCK_NOTICE_MS)
+    expect(screen.getByText('볼러 창')).toBeInTheDocument()
+    expect(screen.getByText('운영자 창')).toBeInTheDocument()
+    render(<WindowGuard role="operator">둘째 운영자 창</WindowGuard>)
+    await wait(BLOCK_NOTICE_MS)
+    expect(screen.getByRole('heading', { name: '운영자용 화면이 다른 창에 열려 있어요' })).toBeInTheDocument()
+  })
+
   it('창을 구분할 수 없는 오래된 브라우저에서는 열지 않고 업데이트를 안내한다', () => {
     Reflect.deleteProperty(navigator, 'locks')
-    render(<WindowGuard>앱</WindowGuard>)
+    render(<WindowGuard role="bowler">앱</WindowGuard>)
     expect(screen.getByRole('heading', { name: '이 브라우저에서는 이벤트를 열 수 없어요' })).toBeInTheDocument()
   })
 
@@ -422,7 +512,7 @@ describe('창 두 개', () => {
       configurable: true,
       value: { request: () => Promise.reject(new DOMException('거절', name)) },
     })
-    render(<WindowGuard>앱</WindowGuard>)
+    render(<WindowGuard role="bowler">앱</WindowGuard>)
     await wait(BLOCK_NOTICE_MS)
     expect(screen.getByRole('heading', { name: notice })).toBeInTheDocument()
     expect(screen.queryByText('앱')).not.toBeInTheDocument()

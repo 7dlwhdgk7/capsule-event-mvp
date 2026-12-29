@@ -114,7 +114,7 @@ export function restoreRecords({ cleared }: AppState): AppState | null {
 export const isPrizeListLocked = (state: AppState) => state.status !== 'preparing'
 
 /** 이벤트 내용의 글자만 고칠 수 있는지: 열려 있는 동안(멈춤 포함)만. 달성 점수·뽑기권 수·미션 켜기와 끄기·칸은 회차 사이에 바꾼다 [확정 2026-12-17] */
-export const isSetupLocked = ({ status }: AppState) => status === 'open' || status === 'paused'
+export const isSetupLocked = ({ status }: Pick<AppState, 'status'>) => status === 'open' || status === 'paused'
 
 /**
  * 이벤트 내용을 고친다. 바뀐 것이 없으면 받은 상태를 그대로 돌려준다.

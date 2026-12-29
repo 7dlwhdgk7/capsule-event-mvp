@@ -1,28 +1,31 @@
 // 화면 목록과 주소 — Implement_plan_B2B 1.3 (Task 1)
 
-/** 누가 쓰는 화면인지. 볼러 화면과 직원·사장님 화면은 위쪽 막대 모양이 다르다 */
-export type Area = 'bowler' | 'staff' | 'owner'
+import type { Role } from './role'
 
 export type RouteInfo = {
   /** HashRouter 주소 (# 뒤 부분) */
   path: string
   title: string
-  area: Area
+  /** 어느 창에 있는 화면인지 */
+  role: Role
 }
 
 export const ROUTES = {
-  home: { path: '/', title: '카운터 첫 화면', area: 'bowler' },
-  guide: { path: '/guide', title: '상품과 확률', area: 'bowler' },
-  join: { path: '/join', title: '미션 고르기', area: 'bowler' },
-  draw: { path: '/draw', title: '캡슐 뽑기', area: 'bowler' },
-  staff: { path: '/staff', title: '직원 화면', area: 'staff' },
-  check: { path: '/staff/check', title: '성공 확인', area: 'staff' },
-  prizes: { path: '/staff/prizes', title: '상품 지급', area: 'staff' },
-  box: { path: '/owner/box', title: '상품 입력', area: 'owner' },
-  missions: { path: '/owner/missions', title: '미션·달성 점수', area: 'owner' },
-  open: { path: '/owner/open', title: '최종 확인과 이벤트 열기', area: 'owner' },
-  round: { path: '/owner/round', title: '새 회차 열기', area: 'owner' },
+  home: { path: '/', title: '카운터 첫 화면', role: 'bowler' },
+  guide: { path: '/guide', title: '상품과 확률', role: 'bowler' },
+  join: { path: '/join', title: '미션 고르기', role: 'bowler' },
+  draw: { path: '/draw', title: '캡슐 뽑기', role: 'bowler' },
+  staff: { path: '/staff', title: '직원 화면', role: 'operator' },
+  check: { path: '/staff/check', title: '성공 확인', role: 'operator' },
+  prizes: { path: '/staff/prizes', title: '상품 지급', role: 'operator' },
+  box: { path: '/owner/box', title: '상품 입력', role: 'operator' },
+  missions: { path: '/owner/missions', title: '미션·달성 점수', role: 'operator' },
+  open: { path: '/owner/open', title: '최종 확인과 이벤트 열기', role: 'operator' },
+  round: { path: '/owner/round', title: '새 회차 열기', role: 'operator' },
 } as const satisfies Record<string, RouteInfo>
+
+/** 그 창을 켜면 처음 나오는 화면 */
+export const homeOf = (role: Role): string => ROUTES[role === 'bowler' ? 'home' : 'staff'].path
 
 /** 번호 하나를 여는 주소. 접수 대기면 접수, 볼링 중부터는 성공 확인이 열린다 */
 export const checkPath = (no: number) => `${ROUTES.check.path}?no=${no}`

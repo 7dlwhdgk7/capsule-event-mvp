@@ -1,37 +1,22 @@
 // Task 7 완료 확인: 최종 확인과 이벤트 열기 (B-03 열기), 열기 취소, 연습 기록 지우기
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
-import { acceptEntry, addEntry, drawForEntry, drawingEntry, judgeEntry, startDrawing } from '../domain/entry'
+import { acceptEntry, addEntry, drawForEntry, judgeEntry, startDrawing } from '../domain/entry'
 import { openNextRound } from '../domain/event'
 import type { AppState, Mission } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
-import { holdStaff } from '../../tests/holdStaff'
+import { lookAt, openWindow } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
-const openAt = (path: string) =>
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+const openAt = openWindow
 const startWith = (state: AppState) => {
   saveState(state)
-  if (!drawingEntry(state)) return openAt('/owner/open')
-  // 팀이 뽑는 중이면 뽑기 화면에서 '직원'을 길게 눌러야 들어갈 수 있다 (Task 9-2)
-  const view = openAt('/draw')
-  holdStaff()
-  fireEvent.click(screen.getByRole('link', { name: '최종 확인과 이벤트 열기' }))
-  return view
+  return openAt('/owner/open')
 }
 /** 예시 상품 18종 500개와 시트 값으로 준비한 상태 */
 const READY: AppState = { ...createInitialState(), prizes: [...EXAMPLE_PRIZES] }
@@ -113,7 +98,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
 })
 
 describe('이벤트 열기', () => {
-  it('확인 창에서 열면 카운터 첫 화면에 이벤트 이름이, 누르면 제1회차 500/500이 보이고, 상품 입력은 볼 수만 있다', async () => {
+  it('확인 창에서 열면 직원 화면으로 가고, 볼러용 화면에는 이벤트 이름이, 누르면 제1회차 500/500이 보이고, 상품 입력은 볼 수만 있다', async () => {
     const view = startWith(READY)
     await press(OPEN)
     const check = dialog(CHECK)
@@ -124,6 +109,9 @@ describe('이벤트 열기', () => {
     expect(saved().status).toBe('preparing')
 
     await userEvent.click(within(check).getByRole('button', { name: OPEN }))
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('이벤트를 열었어요. 볼러용 화면에서 바로 도전할 수 있어요.')).toHaveAttribute('role', 'status')
+    lookAt('bowler')
     expect(title()).toBe(READY.setup.name)
     await press('화면을 누르면 시작해요')
     expect(screen.getByText(/^제1회차 남은 캡슐/)).toHaveTextContent('제1회차 남은 캡슐 500/500개')

@@ -16,6 +16,7 @@ import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { AppState, EventStatus, Mission } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useShownBox, useShownStatus } from '../storage/useShownStatus'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -37,9 +38,9 @@ export default function OwnerOpen() {
   const { state, saveFailed, update } = useAppState()
   const navigate = useNavigate()
   const [confirm, setConfirm] = useState<'open' | 'cancel' | 'clear' | null>(null)
-  /** 열기 취소, 기록 지우기의 결과 한 줄. failed 면 저장하지 못한 것 */
-  const [feedback, setFeedback] = useState<{ text: string; failed: boolean } | null>(null)
-  if (feedback?.failed && !saveFailed) setFeedback(null) // 다시 저장이 되면 알림을 거둔다
+  /** 열기 취소, 기록 지우기의 결과 한 줄. failed 면 하지 못한 것이라 빨갛게, 그중 저장하지 못한 것은 unsaved */
+  const [feedback, setFeedback] = useState<{ text: string; failed: boolean; unsaved?: boolean } | null>(null)
+  if (feedback?.unsaved && !saveFailed) setFeedback(null) // 다시 저장이 되면 알림을 거둔다
 
   // 창을 닫은 뒤 키보드 위치를 옮길 곳
   const focusTo = useRef<string | null>(null)
@@ -49,7 +50,9 @@ export default function OwnerOpen() {
     focusTo.current = null
   })
 
-  const { box, setup, status, cleared } = state
+  const { setup, cleared } = state
+  const status = useShownStatus()
+  const box = useShownBox()
   const preparing = status === 'preparing'
   // 열기 전에는 상품 입력에 적은 구성, 연 뒤에는 이번 회차에 넣은 구성
   const prizes = box ? box.prizes : state.prizes
@@ -70,7 +73,7 @@ export default function OwnerOpen() {
   const canCancel = canCancelOpen(state)
   const now = useNow()
   // 1등이 모두 나온 뒤에는 이 점수로 도전할 팀이 없다. 새 회차는 시작 점수부터다
-  const raised = state.status === 'awaiting-round' ? 0 : raisedScore(state, now)
+  const raised = status === 'awaiting-round' ? 0 : raisedScore(state, now)
   const editedAfterClear =
     cleared !== undefined && JSON.stringify([cleared.prizes, cleared.setup]) !== JSON.stringify([state.prizes, setup])
 
@@ -91,7 +94,7 @@ export default function OwnerOpen() {
   }
   /** 저장하지 못했으면 알리고, 그 한 줄로 키보드 위치를 옮긴다 */
   const failed = (text: string) => {
-    setFeedback({ text: `저장하지 못해 ${text}. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.`, failed: true })
+    setFeedback({ text: `저장하지 못해 ${text}. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.`, failed: true, unsaved: true })
     focusTo.current = 'open-feedback'
   }
 
@@ -103,13 +106,25 @@ export default function OwnerOpen() {
       return next ?? s
     })
     setConfirm(null)
-    if (saved && opened) void navigate(ROUTES.home.path, { replace: true })
+    // 볼러용 화면은 저절로 첫 화면으로 바뀐다
+    if (saved && opened) void navigate(ROUTES.staff.path, { replace: true, state: { done: '이벤트를 열었어요. 볼러용 화면에서 바로 도전할 수 있어요.' } })
     else if (!saved) failed('이벤트를 열지 못했어요')
   }
   const doCancel = () => {
-    const saved = update((s) => cancelOpen(s) ?? s)
+    let cancelled = false
+    const saved = update((s) => {
+      const next = cancelOpen(s)
+      cancelled = next !== null
+      return next ?? s
+    })
     setConfirm(null)
     if (!saved) return failed('열기를 취소하지 못했어요')
+    // 창을 읽는 사이에 볼러가 첫 캡슐을 뽑았다
+    if (!cancelled) {
+      setFeedback({ text: TOO_LATE, failed: true })
+      focusTo.current = 'open-feedback'
+      return
+    }
     setFeedback({ text: '열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.', failed: false })
     focusTo.current = 'open-edit-prizes'
   }
@@ -420,8 +435,10 @@ export default function OwnerOpen() {
   )
 }
 
+const TOO_LATE = '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요. 이벤트는 그대로 열려 있어요.'
+
 const NOTE: Record<EventStatus, string> = {
-  preparing: '볼러에게 보여 줄 내용을 마지막으로 확인해요. 열면 카운터 기기에서 번호를 받고 뽑을 수 있어요.',
+  preparing: '볼러에게 보여 줄 내용을 마지막으로 확인해요. 열면 볼러용 화면에서 번호를 받고 뽑을 수 있어요.',
   open: '이벤트가 열려 있어요. 이벤트 내용과 미션은 글자만 고칠 수 있어요.',
   paused: '이벤트가 잠시 멈춰 있어요. 이벤트 내용과 미션은 글자만 고칠 수 있어요.',
   'awaiting-round': '이번 회차가 끝났어요.',

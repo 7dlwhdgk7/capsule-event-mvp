@@ -13,6 +13,8 @@ import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { CapsuleBox } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { readInUse, useOpening } from '../storage/inUse'
+import { useShownBox } from '../storage/useShownStatus'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -29,7 +31,10 @@ export default function OwnerRound() {
 }
 
 function RoundPage() {
-  const { status, box } = useAppState().state
+  const { status } = useAppState().state
+  const box = useShownBox()
+  const opening = useOpening()
+  const ready = status === 'awaiting-round' && opening === null
   /** 열기 취소, 구성 되돌리기의 결과 한 줄 */
   const [message, setMessage] = useState('')
   const messageRef = useRef<HTMLParagraphElement>(null)
@@ -40,7 +45,7 @@ function RoundPage() {
   }
 
   return (
-    <section className={status === 'awaiting-round' ? 'page-with-bar open-page' : 'open-page'}>
+    <section className={ready ? 'page-with-bar open-page' : 'open-page'}>
       <h1 className="page-title">{ROUTES.round.title}</h1>
       {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
       <p ref={messageRef} className="open-feedback" role="status" tabIndex={-1}>
@@ -48,8 +53,11 @@ function RoundPage() {
       </p>
       {status === 'preparing' || !box ? (
         <NotOpened />
-      ) : status === 'awaiting-round' ? (
+      ) : ready ? (
         <Prepare last={box} onDone={report} />
+      ) : status === 'awaiting-round' ? (
+        // 마지막 1등은 누른 순간 정해진다. 볼러가 열어 보기 전에 드러내거나 회차를 바꾸지 않는다 [제안]
+        <p className="card staff-notice">볼러용 화면에서 {opening}번이 캡슐을 열고 있어요. 다 열면 이어서 보여 드려요.</p>
       ) : (
         <Running box={box} onDone={report} />
       )}
@@ -73,6 +81,9 @@ const NotOpened = () => (
 /** 회차가 열려 있을 때: 언제 새 회차를 열 수 있는지. 새 회차를 막 열었으면 첫 뽑기 전까지 취소할 수 있다 */
 function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => void }) {
   const { state, update } = useAppState()
+  /** 취소 창을 읽는 중. 그사이 볼러가 뽑아도 창을 남겨, 누르면 취소하지 못했다고 알린다 */
+  const [asking, setAsking] = useState(false)
+  const canCancel = canCancelOpen(state)
   const total = countByGrade(box.prizes, fullRemaining(box.prizes))[1]
   return (
     <>
@@ -84,18 +95,30 @@ function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => v
         <p className="open-status-count">
           남은 1등 <strong>{count(countByGrade(box.prizes, box.remaining)[1])}</strong> / {count(total)}개
         </p>
-        {box.round > 1 && canCancelOpen(state) && (
+        {box.round > 1 && (canCancel || asking) && (
           <>
-            <p>아직 아무도 뽑지 않았어요. 상품이나 수량이 틀렸다면 열기를 취소하고 고칠 수 있어요.</p>
+            {canCancel && <p>아직 아무도 뽑지 않았어요. 상품이나 수량이 틀렸다면 열기를 취소하고 고칠 수 있어요.</p>}
             <div>
               <ConfirmButton
                 label="열기 취소"
                 title={`제${box.round}회차 열기를 취소할까요?`}
                 text="새 회차 준비로 돌아가요. 상품과 수량을 고친 뒤 다시 열어 주세요. 받은 번호와 뽑기 기록은 그대로 남아요."
                 action="열기 취소"
+                onAsk={setAsking}
                 onConfirm={() => {
-                  const saved = update((s) => cancelOpen(s) ?? s)
-                  if (saved) onDone('열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.')
+                  let cancelled = false
+                  const saved = update((s) => {
+                    const next = cancelOpen(s)
+                    cancelled = next !== null
+                    return next ?? s
+                  })
+                  if (saved) {
+                    onDone(
+                      cancelled
+                        ? '열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.'
+                        : '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요. 회차는 그대로 열려 있어요.',
+                    )
+                  }
                   return saved
                 }}
               />
@@ -125,7 +148,7 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
   const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason)
 
   const open = () => {
-    if (saveFailed) return
+    if (saveFailed || readInUse()?.at === 'opening') return
     // 고칠 점이 있으면 그 묶음의 고치기로 데려간다 (아래 막대의 이유와 같은 순서)
     if (reason) {
       document.getElementById(boxReason ? 'round-edit-prizes' : 'round-edit-setup')?.focus()
@@ -133,11 +156,10 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
     }
     // 저장하지 못하면 열리지 않고, 까닭은 아래 막대에 나온다
     if (!update((s) => openNextRound(s) ?? s)) return
-    // 남은 장수를 보관한 번호가 있으면 바로 이어서 뽑을 수 있게 직원 화면으로, 없으면 볼러가 볼 첫 화면으로 [제안]
-    if (state.entries.some((e) => e.status === 'ready')) {
-      const done = `제${round}회차를 열었어요. 뽑기 대기 번호부터 이어서 뽑아 주세요.`
-      void navigate(ROUTES.staff.path, { replace: true, state: { done } })
-    } else void navigate(ROUTES.home.path, { replace: true })
+    // 볼러용 화면은 저절로 새 회차로 바뀐다. 남은 장수를 보관한 번호가 있으면 직원 화면에서 바로 이어서 뽑는다 [제안]
+    const waiting = state.entries.some((e) => e.status === 'ready')
+    const done = `제${round}회차를 열었어요.${waiting ? ' 뽑기 대기 번호부터 이어서 뽑아 주세요.' : ''}`
+    void navigate(ROUTES.staff.path, { replace: true, state: { done } })
   }
 
   return (

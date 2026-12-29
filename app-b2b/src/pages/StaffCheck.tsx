@@ -4,9 +4,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Fold } from '../components/Fold'
 import { NoEntry } from '../components/NoEntry'
-import { PickedCards } from '../components/PickedCards'
+import { PickedLines } from '../components/PickedLines'
 import { Stepper } from '../components/Stepper'
 import { TeamTarget } from '../components/TeamTarget'
+import { inUseText } from '../components/inUseText'
+import type { Wait } from '../components/inUseText'
 import { meaningOf } from '../components/missionText'
 import { isFirstPress } from '../components/press'
 import {
@@ -17,6 +19,7 @@ import {
   drawingEntry,
   hasOldSetup,
   judgeAndStart,
+  judgeEntry,
   setupOf,
   startDrawing,
   ticketsLeft,
@@ -24,9 +27,12 @@ import {
 } from '../domain/entry'
 import type { Judgement } from '../domain/entry'
 import { DRAWS_PER_MISSION } from '../domain/setup'
-import type { AppState, Entry, Mission } from '../domain/types'
+import type { AppState, Entry, EventStatus, Mission } from '../domain/types'
 import { ROUTES, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { readInUse, useInUse } from '../storage/inUse'
+import type { InUse } from '../storage/inUse'
+import { useShownStatus } from '../storage/useShownStatus'
 
 const nameOf = (m: Mission) => m.name.trim() || '이름 없는 미션'
 
@@ -104,7 +110,8 @@ function Accept({ entry }: { entry: Entry }) {
             </dd>
           </dl>
         </section>
-        {side.length > 0 && <PickedCards picks={entry.players.map((p) => p.picks)} kinds={entry.players.map((p) => p.kind)} side={side} />}
+        {/* 뜻은 성공 확인에서 나온다. 여기서는 볼러가 본 것과 같은 이름만 [확정 2026-12-29] */}
+        {side.length > 0 && <PickedLines picks={entry.players.map((p) => p.picks)} kinds={entry.players.map((p) => p.kind)} side={side} />}
         <CancelNumber entry={entry} />
       </div>
       <div className="action-bar join-bar">
@@ -146,13 +153,18 @@ function CancelNumber({ entry }: { entry: Entry }) {
 // ── 성공 확인 ────────────────────────────────────────
 
 /** 지금 뽑기를 시작할 수 없는 까닭과 뽑을 수 있는 때. 시작할 수 있으면 null */
-function whyNotNow(state: AppState, no: number): { why: string; when: string } | null {
-  if (state.status === 'paused') return { why: '이벤트가 멈춰 있어', when: '다시 시작한 뒤에' }
-  if (state.status === 'awaiting-round') return { why: '새 회차를 기다리고 있어', when: '새 회차를 연 뒤에' }
-  if (state.status === 'preparing') return { why: '이벤트가 열려 있지 않아', when: '이벤트를 연 뒤에' }
+function whyNotNow(state: AppState, status: EventStatus, no: number, inUse: InUse | null): Wait | null {
+  if (status === 'paused') return { why: '이벤트가 멈춰 있어', when: '다시 시작한 뒤에' }
+  if (status === 'awaiting-round') return { why: '새 회차를 기다리고 있어', when: '새 회차를 연 뒤에' }
+  if (status === 'preparing') return { why: '이벤트가 열려 있지 않아', when: '이벤트를 연 뒤에' }
   const other = drawingEntry(state)
-  return other && other.no !== no ? { why: `${other.no}번이 뽑는 중이라`, when: `${other.no}번이 끝난 뒤에` } : null
+  if (other) return other.no !== no ? { why: `${other.no}번이 뽑는 중이라`, when: `${other.no}번이 끝난 뒤에` } : null
+  // 볼러용 화면을 다른 팀이 쓰고 있으면 고르던 것이 사라지지 않게 기다린다 [확정 2026-12-29]
+  return inUseText(inUse)
 }
+
+/** 뽑기를 시작한 뒤 직원 화면에 알리는 한 줄. 볼러용 화면은 저절로 뽑기 화면으로 바뀐다 [확정 2026-12-29] */
+const started = (e: Entry) => `${e.no}번의 뽑기를 시작했어요. 볼러용 화면에서 ${ticketsLeft(e)}장을 뽑아요.`
 
 const timesOf = (ids: readonly string[], id: string) => ids.filter((x) => x === id).length
 /** 이 미션의 성공 횟수를 times 번으로 맞춘다 */
@@ -166,7 +178,6 @@ function Judge({ entry }: { entry: Entry }) {
   const setup = setupOf(state, entry)
   const { no, players } = entry
   const people = players.length
-  const navigate = useNavigate()
   const goStaff = useGoStaff()
 
   const [passed, setPassed] = useState(entry.passed)
@@ -176,7 +187,7 @@ function Judge({ entry }: { entry: Entry }) {
   const [notice, setNotice] = useState<'score' | 'failed' | null>(null)
   if (notice === 'failed' && !saveFailed) setNotice(null) // 다시 저장이 되면 알림을 거둔다
   const firstChoice = useRef<HTMLInputElement>(null)
-  /** 이미 저장한 번호를 다시 열었는지. 처음 연 때로 정해, 뽑기 화면으로 넘어가는 사이에 글이 바뀌지 않게 한다 */
+  /** 이미 저장한 번호를 다시 열었는지. 처음 연 때로 정해, 직원 화면으로 돌아가는 사이에 글이 바뀌지 않게 한다 */
   const [reopened] = useState(entry.status !== 'bowling')
 
   const anyMission = setup.missions.length > 0
@@ -192,7 +203,7 @@ function Judge({ entry }: { entry: Entry }) {
     side.length > 0 && `사이드 ${award.personal}`,
     hidden > 0 && `히든 ${hidden}`,
   ].filter((part) => part !== false)
-  const wait = whyNotNow(state, no)
+  const wait = whyNotNow(state, useShownStatus(), no, useInUse())
 
   // 달성 점수를 통과해야 미션 성공을 누를 수 있다 [확정 2026-12-16]
   const locked = passed !== true
@@ -209,13 +220,15 @@ function Judge({ entry }: { entry: Entry }) {
       return
     }
     let after: Entry | undefined
+    // 화면이 다시 그려지기 전에 볼러가 고르기 시작했을 수도 있어 누르는 순간에 한 번 더 본다
+    const judge = readInUse() ? judgeEntry : judgeAndStart
     const saved = update((s) => {
-      const next = judgeAndStart(s, no, judgement)
+      const next = judge(s, no, judgement)
       after = next?.entries.find((e) => e.no === no)
       return next ?? s
     })
     if (!saved || !after) setNotice('failed')
-    else if (after.status === 'drawing') void navigate(ROUTES.draw.path, { replace: true })
+    else if (after.status === 'drawing') goStaff(started(after))
     else if (after.status === 'done') goStaff(`${no}번은 0장으로 끝냈어요. 잘못 눌렀다면 ‘끝난 번호’에서 고칠 수 있어요.`)
     else goStaff(`${no}번의 뽑기권 ${after.awarded}장을 저장했어요.`)
   }
@@ -513,21 +526,23 @@ function HiddenFold({
 /** 이미 뽑기 시작한 번호나 취소한 번호. 남은 장수가 있으면 이어서 뽑는다 */
 function Closed({ entry }: { entry: Entry }) {
   const { state, update, saveFailed } = useAppState()
-  const navigate = useNavigate()
+  const goStaff = useGoStaff()
   const [failed, setFailed] = useState(false)
   if (failed && !saveFailed) setFailed(false) // 다시 저장이 되면 알림을 거둔다
   const { no, status, drawn } = entry
   const left = ticketsLeft(entry)
-  const wait = whyNotNow(state, no)
+  const wait = whyNotNow(state, useShownStatus(), no, useInUse())
 
   const resume = () => {
-    let started = false
+    // 방금 볼러가 고르기 시작했으면 까닭이 곧 이 화면에 나온다
+    if (readInUse()) return
+    let after: Entry | undefined
     const saved = update((s) => {
       const next = startDrawing(s, no)
-      started = next !== null
+      after = next?.entries.find((e) => e.no === no)
       return next ?? s
     })
-    if (saved && started) void navigate(ROUTES.draw.path, { replace: true })
+    if (saved && after) goStaff(started(after))
     else setFailed(true)
   }
 
@@ -554,11 +569,6 @@ function Closed({ entry }: { entry: Entry }) {
           <button type="button" className="button button--accent" onClick={(e) => isFirstPress(e) && resume()}>
             {left}장 이어서 뽑기
           </button>
-        )}
-        {status === 'drawing' && (
-          <Link to={ROUTES.draw.path} replace className="button button--accent">
-            뽑기 화면으로
-          </Link>
         )}
         {status !== 'drawing' && drawn > 0 && (
           <Link to={prizesPath(no)} replace className="button button--line">

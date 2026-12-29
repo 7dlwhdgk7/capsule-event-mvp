@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import type { Ref } from 'react'
+import { Navigate, useNavigate, useNavigationType } from 'react-router-dom'
 import { Fold } from '../components/Fold'
 import { PrizeCard } from '../components/PrizeCard'
+import { mayFocus } from '../components/mayFocus'
 import { ignoreHeldEnter } from '../components/press'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { GRADES, chanceText, countAll, countByGrade, fullRemaining } from '../domain/capsule'
@@ -17,6 +19,7 @@ import { prefersReducedMotion } from '../effects/reducedMotion'
 import { useTray } from '../effects/useTray'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { tellInUse, useTellInUse } from '../storage/inUse'
 
 /** 상품 카드가 나온 뒤에도 잠깐 막아 둔다. 연출 중에 계속 누르던 손이 상품을 보기 전에 한 장을 더 쓰지 않게 */
 const NEXT_WAIT_MS = 500
@@ -73,24 +76,39 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // [확정 2026-12-24]: 비스듬히 본 기계 / 다른 화면과 같은 밝은 바탕, 1등의 “대박!” 1초만 어둡게 / 캡슐이 나오는 2초 동안 “두근두근 / 캡슐을 뽑고 있어요”.
 // 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
 // 저장하지 못한 결과는 보이지 않는다.
+// 운영자용 화면에서 이벤트를 멈추거나 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
+// 이미 뽑은 캡슐은 끝까지 열어 보여 준 뒤에 결과나 첫 화면으로 간다.
 export default function Draw() {
   const { state } = useAppState()
-  const [run, setRun] = useState<Run | null>(null)
+  const [pressed, setRun] = useState<Run | null>(null)
 
-  // 마지막 장이었는지 (또는 마지막 1등이 나와 멈췄는지)
-  const over = run !== null && drawingEntry(state)?.no !== run.no
+  /** 이 화면을 열 때 이미 뽑고 있던 번호. 그 뒤에 저절로 바뀐 번호와 가른다 */
+  const byHand = useNavigationType() === 'POP'
+  const [firstNo] = useState(() => (byHand ? drawingEntry(state)?.no : undefined))
 
-  // 이번에 뽑은 기록. 저장된 것에서 읽는다
-  const drawn = run ? drawsOf(state, run.no).slice(drawsOf(run.before, run.no).length) : []
+  const isOver = (r: Run) => drawingEntry(state)?.no !== r.no
+  /** 그 뽑기에서 나온 기록. 저장된 것에서 읽는다 */
+  const drawnBy = (r: Run) => drawsOf(state, r.no).slice(drawsOf(r.before, r.no).length)
+  // 상품을 다 보여 주고 다음 장을 기다리던 중에 운영자가 끝냈거나, 기록을 지웠으면 더 보여 줄 것이 없다
+  const run = pressed && ((pressed.phase === 'rest' && isOver(pressed)) || drawnBy(pressed).length === 0) ? null : pressed
+  // 마지막 장이었는지 (또는 마지막 1등이 나왔거나 운영자가 끝내 멈췄는지)
+  const over = run !== null && isOver(run)
+  // 연출이 도는 동안에는 다음 팀의 뽑기를 시작하지 못하게 알린다
+  useTellInUse(run && run.phase !== 'rest' ? { at: 'opening', no: run.no } : null)
+
+  // 이번에 뽑은 기록
+  const drawn = run ? drawnBy(run) : []
   const grade = drawn[0]?.grade ?? null
   const jackpot = grade === JACKPOT_GRADE
 
+  // 캡슐이 나오는 중에 운영자가 멈춰도 그 시간을 처음부터 다시 재지 않는다
+  const last = run?.phase === 'shown' && over
   useEffect(() => {
-    const step = run && nextRun(run, over, jackpot)
+    const step = run && nextRun(run, last, jackpot)
     if (!step) return
     const timer = window.setTimeout(() => setRun(step[0]), step[1])
     return () => window.clearTimeout(timer)
-  }, [run, over, jackpot])
+  }, [run, last, jackpot])
 
   // 캡슐을 열 때까지는 뽑기 전 수량과 목록을 보여 준다 (어느 등급이 줄었는지로 상품이 먼저 드러나지 않게)
   const hidden = run !== null && !['shown', 'rest', 'tray'].includes(run.phase)
@@ -104,6 +122,8 @@ export default function Draw() {
   if (entry && view.box) {
     return (
       <Drawing
+        key={entry.no}
+        changed={entry.no !== firstNo}
         entry={entry}
         box={view.box}
         draws={drawsOf(view, entry.no)}
@@ -116,19 +136,13 @@ export default function Draw() {
     )
   }
   if (result) return <Result key={result.no} entry={result} />
-  return (
-    <div className="page-stack">
-      <h1 className="page-title">{ROUTES.draw.title}</h1>
-      <p className="draw-note">직원이 뽑기를 시작하면 이 화면에서 캡슐을 뽑아요.</p>
-      <Link to={ROUTES.home.path} replace className="button button--line">
-        처음으로
-      </Link>
-    </div>
-  )
+  // 뽑을 팀이 없다: 운영자가 멈췄거나, 번호를 잘못 불러 되돌렸다
+  return <Navigate to={ROUTES.home.path} replace />
 }
 
 /** 뽑는 중: 버튼은 화면 맨 아래에 붙어 있어 상품이 쌓여도 움직이지 않는다 */
 function Drawing({
+  changed,
   entry,
   box,
   draws,
@@ -138,6 +152,8 @@ function Drawing({
   over,
   onRun,
 }: {
+  /** 운영자가 뽑기를 시작해 다른 화면에서 저절로 바뀌었는지 */
+  changed: boolean
   entry: Entry
   box: CapsuleBox
   draws: DrawRecord[]
@@ -156,7 +172,9 @@ function Drawing({
   const pressedOn = useRef<AppState | null>(null)
   // 캡슐이 나오는 때부터 열어서 상품이 보이기 전까지
   const busy = run !== null && run.phase !== 'shown' && run.phase !== 'rest'
-  const canDraw = (run === null || run.phase === 'rest') && !saveFailed
+  // 다른 화면에서 '처음으로' 따위를 누르려던 손이, 막 바뀐 이 화면에서 한 장을 쓰지 않게 잠깐 막아 둔다
+  const { settled, waitAgain } = useSettled(SETTLE_MS, !changed)
+  const canDraw = (run === null || run.phase === 'rest') && !saveFailed && settled
   const canOpen = run?.phase === 'waiting'
   const cheering = run?.phase === 'cheering'
   // 한 장은 누른 순간 쓴 것이므로 바로 줄인다. 한꺼번에 뽑으면 마지막 1등에서 멈춰 장수가 남을 수도 있으므로 캡슐이 쏟아질 때까지 그대로 둔다
@@ -167,6 +185,14 @@ function Drawing({
   const total = countAll(box.prizes, fullRemaining(box.prizes))
   const leftInBox = countAll(box.prizes, box.remaining)
 
+  // 앞 팀의 결과에서 바로 바뀌면 누르던 버튼이 사라지므로, 맨 위의 번호부터 보고 읽게 한다
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!changed) return
+    window.scrollTo(0, 0)
+    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
+  }, [changed])
+
   // 펼친 칸을 내려 보던 중에 뽑아도 기계가 보이게 맨 위로 옮긴다. 크게 확대해 버튼에 가려지면 그만큼 더 내린다
   const runId = run?.id
   useLayoutEffect(() => {
@@ -176,10 +202,21 @@ function Drawing({
   }, [runId])
 
   const press = (all: boolean) => {
+    if (!settled) return waitAgain()
     if (!canDraw || pressedOn.current === state) return
     const now = new Date().toISOString()
-    // 저장된 경우에만 기계가 돈다. 저장하지 못한 결과는 버린다
-    if (!update((s) => (all ? drawRest(s, now) : drawForEntry(s, now)) ?? s)) return
+    let before: AppState | undefined
+    // 뽑은 기록보다 먼저 알려야, 열기 전에 운영자 화면에 상품이 드러나거나 다음 팀이 시작되는 틈이 없다
+    tellInUse({ at: 'opening', no: entry.no })
+    const saved = update((s) => {
+      // 누르는 순간 운영자가 멈췄거나 다른 번호로 바꿨으면 뽑지 않는다
+      if (drawingEntry(s)?.no !== entry.no) return s
+      const next = all ? drawRest(s, now) : drawForEntry(s, now)
+      if (next) before = s
+      return next ?? s
+    })
+    // 저장된 경우에만 기계가 돈다. 저장하지 못한 결과는 버리고, 뽑지 않았으면 화면만 바뀐다
+    if (!saved || !before) return tellInUse(null)
     pressedOn.current = state
     onRun({
       id: `${entry.no}-${draws.length}`,
@@ -187,7 +224,7 @@ function Drawing({
       all,
       color: all ? null : randomCapsuleColor(),
       still: prefersReducedMotion(),
-      before: state,
+      before,
       phase: 'running',
     })
   }
@@ -214,7 +251,8 @@ function Drawing({
       )
     }
     if (busy) return '캡슐을 열고 있어요.'
-    if (over) return '곧 뽑은 상품을 모아서 보여 드려요.'
+    // 운영자가 이벤트를 멈췄으면 모아 보는 화면 없이 첫 화면으로 간다
+    if (over) return resultEntry(state) ? '곧 뽑은 상품을 모아서 보여 드려요.' : ''
     // 뽑을 수 없는 까닭은 버튼 위에 나온다
     return saveFailed ? '' : `레버를 누르면 캡슐이 나와요.${draws.length === 0 ? ' 모든 캡슐에 상품이 있어요.' : ''}`
   }
@@ -235,7 +273,7 @@ function Drawing({
   return (
     <div className="page-with-bar draw-page" data-cheering={cheering}>
       {jackpot && (cheering || !busy) && <Jackpot />}
-      <Head no={entry.no} left={left} />
+      <Head titleRef={titleRef} no={entry.no} left={left} />
 
       <div ref={machineRef} className="draw-machine">
         <p className="draw-hint draw-hint--machine">{hint()}</p>
@@ -297,10 +335,10 @@ function Drawing({
   )
 }
 
-function Head({ no, left }: { no: number; left: number }) {
+function Head({ titleRef, no, left }: { titleRef?: Ref<HTMLHeadingElement>; no: number; left: number }) {
   return (
     <div className="draw-head">
-      <h1 className="page-title">{no}번 캡슐 뽑기</h1>
+      <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="page-title">{no}번 캡슐 뽑기</h1>
       <p className="draw-left">
         남은 뽑기 <strong>{left}장</strong>
       </p>
@@ -335,7 +373,7 @@ function Tray({
 
   useEffect(() => {
     // 누르던 버튼이 사라졌으면 키보드 위치를 '모두 열기'로 옮긴다
-    if (document.activeElement === document.body) allRef.current?.focus({ preventScroll: true })
+    if (document.activeElement === document.body && mayFocus()) allRef.current?.focus({ preventScroll: true })
     const timer = window.setTimeout(() => setPouring(false), still ? STILL_POUR_MS : TRAY_POUR_MS)
     return () => window.clearTimeout(timer)
   }, [still])
@@ -434,9 +472,8 @@ function Result({ entry }: { entry: Entry }) {
   const kept = ticketsLeft(entry)
 
   useEffect(() => {
-    // 누르던 버튼이 사라졌으므로 키보드와 화면 읽기 위치를 결과 제목으로 옮긴다.
-    // 직원이 '직원' 버튼을 누르고 있는 중이면 그대로 둔다. 옮기면 2초를 세던 것이 끊긴다
-    if (!(document.activeElement instanceof HTMLButtonElement)) titleRef.current?.focus({ preventScroll: true })
+    // 누르던 버튼이 사라졌으므로 키보드와 화면 읽기 위치를 결과 제목으로 옮긴다
+    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }, [])
 

@@ -69,7 +69,7 @@ const pairAtCheck = () => {
 /** 뽑기를 시작하면 볼러 화면에 그 장수가 그대로 나온다 (버튼에 적힌 수만 보지 않는다) */
 const startsWith = (tickets: number) => {
   press(`${tickets}장 뽑기 시작`)
-  wait(500)
+  goBowler()
   expect(screenText()).toContain(`남은 뽑기 ${tickets}장`)
 }
 /** 혼자 온 볼러가 tickets 장을 받아 뽑기 화면까지. 기본 2장에 성공한 미션마다 1장 */
@@ -81,13 +81,12 @@ const soloDraws = (tickets: 2 | 3 | 4) => {
   press('통과')
   picks.forEach((name) => press(name))
   press(`${tickets}장 뽑기 시작`)
-  wait(500)
+  goBowler()
   return no
 }
 
 beforeEach(() => {
   localStorage.clear()
-  window.history.replaceState(null, '', '#/')
   vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00+09:00') })
 })
 afterEach(() => {
@@ -230,7 +229,7 @@ describe('미션 고르기와 번호', () => {
       press('통과')
       press('더블 스타트')
       press('5장 뽑기 시작')
-      wait(500)
+      goBowler()
       expect(title()).toContain(no)
     }
     startFive('2번')
@@ -316,7 +315,6 @@ describe('뽑기', () => {
     press('한 장 뽑기')
     wait(500)
     cleanup()
-    window.history.replaceState(null, '', '#/')
     openApp()
     wait(500)
     expect(title()).toContain(no)
@@ -418,7 +416,7 @@ describe('회차가 끝날 때', () => {
     next(pickLast)
     pressIn('뽑기 대기', no)
     press('2장 이어서 뽑기')
-    wait(500)
+    goBowler()
     drawOne()
     drawOne()
     expect(title()).toBe(`뽑기를 마쳤어요 ${no}`)
@@ -452,7 +450,7 @@ describe('멈추기와 영업 끝내기', () => {
     wait(500)
     pressIn('뽑기 대기', no)
     press('2장 이어서 뽑기')
-    wait(500)
+    goBowler()
     drawOne()
     drawOne()
     expect(title()).toBe(`뽑기를 마쳤어요 ${no}`)

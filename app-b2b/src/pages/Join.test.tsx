@@ -1,13 +1,11 @@
 // Task 9-1 완료 확인: 미션 먼저 고르기 (B-16). 2명이 미션을 1개씩 고르면 번호와 고른 미션 2개가 보이고,
 // 이벤트가 멈춘 동안에는 시작할 수 없다. 한 사람씩 차례로·숫자 버튼·0개도 넘어가기 [확정 2026-12-21]
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { PRIZES_500 } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 import { addEntry } from '../domain/entry'
 import type { AppState, EventSetup } from '../domain/types'
 import { SETTLE_MS } from '../components/useSettled'
@@ -27,13 +25,7 @@ const withSetup = (part: Partial<EventSetup>): AppState => ({ ...OPEN, setup: { 
 /** 화면을 연다. '/join' 이면 규칙을 확인하고 인원 고르기부터 시작한다 */
 const show = (state: AppState = OPEN, path = '/join') => {
   expect(saveState(state)).toBe(true)
-  const view = render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  const view = openWindow(path)
   const ok = screen.queryByRole('button', { name: '확인했어요' })
   if (ok) fireEvent.click(ok)
   return view
@@ -414,11 +406,7 @@ describe('미션 고르기', () => {
 describe('번호 화면', () => {
   it('번호 아래에는 직원에게 보여 달라는 말만 있다. 뺀 안내는 도전 전 규칙에 있다 [확정 2026-12-29]', async () => {
     expect(saveState(OPEN)).toBe(true)
-    render(
-      <MemoryRouter initialEntries={['/join']}>
-        <AppRoutes />
-      </MemoryRouter>,
-    )
+    openWindow('/join')
     expect(screen.getByText('뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요')).toBeInTheDocument()
     await press('확인했어요')
     await press('1명')

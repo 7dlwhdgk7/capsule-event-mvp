@@ -1,14 +1,11 @@
 // Task 13 완료 확인: 새 회차 열기 (B-10). 1등이 1개 남은 구성에서 1등을 뽑으면 뽑기가 멈추고,
 // 지난 구성 그대로 열면 "제2회차 500/500"이 되어 보관한 2장을 이어서 뽑는다.
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
-import { holdStaff } from '../../tests/holdStaff'
+import { lookAt, openWindow } from '../../tests/windows'
 import { countAll } from '../domain/capsule'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeAndStart, pauseEvent, startDrawing } from '../domain/entry'
 import { openNextRound } from '../domain/event'
@@ -23,13 +20,7 @@ afterEach(() => {
 
 const show = (state: AppState, path = '/owner/round') => {
   expect(saveState(state)).toBe(true)
-  return render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  return openWindow(path)
 }
 const saved = () => {
   const result = loadState()
@@ -71,8 +62,14 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     show(ONE_LEFT, '/draw')
     await press('한 장 뽑기')
     expect(saved().status).toBe('awaiting-round')
-    // 캡슐이 나오는 중에도 직원은 들어갈 수 있다 (볼러 화면은 상품을 보여 준 뒤 결과 화면으로 간다 — Draw.test)
-    holdStaff()
+    // 볼러가 캡슐을 열어 볼 때까지 운영자 화면에는 드러나지 않는다
+    lookAt('operator')
+    expect(card('이벤트 상태')).toHaveTextContent('이벤트 진행 중')
+    expect(card('1번 뽑는 중')).toHaveTextContent('볼러용 화면에서 캡슐을 열고 있어요.')
+    // 볼러용 창을 껐다 켜면 연출은 끝나고 결과가 나온다
+    lookAt('bowler')
+    openWindow('/draw')
+    lookAt('operator')
     const state = card('이벤트 상태')
     expect(state).toHaveTextContent('1등이 모두 나왔어요. 사장님에게 새 회차 확인을 요청해 주세요.')
     await userEvent.click(within(state).getByRole('link', { name: '새 회차 열기' }))
@@ -96,14 +93,18 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     expect(await screen.findByText('제2회차를 열었어요. 뽑기 대기 번호부터 이어서 뽑아 주세요.')).toHaveAttribute('role', 'status')
     await userEvent.click(within(screen.getByRole('region', { name: /^뽑기 대기/ })).getByRole('link', { name: /^1번/ }))
     await press('2장 이어서 뽑기')
+    lookAt('bowler')
     expect(title()).toBe('1번 캡슐 뽑기')
     expect(document.querySelector('main')).toHaveTextContent(/남은 뽑기\s*2장/)
     expect(screen.getByRole('button', { name: /남은 캡슐/ })).toHaveTextContent('제2회차 남은 캡슐 500/500')
   })
 
-  it('이어서 뽑을 번호가 없으면 열고 나서 카운터 첫 화면으로 간다', async () => {
+  it('이어서 뽑을 번호가 없으면 열었다고만 알리고, 볼러용 화면은 새 회차로 바뀐다', async () => {
     show(OVER_ALL_DRAWN)
     await press(OPEN)
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('제2회차를 열었어요.')).toHaveAttribute('role', 'status')
+    lookAt('bowler')
     expect(title()).toBe(SETUP.name)
     await press('화면을 누르면 시작해요')
     expect(screen.getByText(/^제2회차 남은 캡슐/)).toHaveTextContent('10/10개')
@@ -259,11 +260,12 @@ describe('미션과 달성 점수 바꾸기 [확정 2026-12-22]', () => {
     expect(saved().entries.map((e) => e.pastSetup)).toEqual([0, 0, 0])
   })
 
-  it('볼링 중이거나 접수를 기다리는 번호만 있으면, 열고 나서 카운터 첫 화면으로 간다', async () => {
+  it('볼링 중이거나 접수를 기다리는 번호만 있으면, 이어서 뽑으라는 말 없이 열었다고만 알린다', async () => {
     show(WITH_TEAMS)
     await press(OPEN)
     expect(saved().box?.round).toBe(2)
-    expect(title()).toBe(SETUP.name)
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('제2회차를 열었어요.')).toBeInTheDocument()
   })
 
   it('진행 중인 번호가 없으면 번호 안내도 없다', () => {
@@ -341,9 +343,7 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
 
   it('한 장이라도 뽑았으면 취소 버튼이 없다', () => {
     const drawn = drawForEntry(startDrawing(openNextRound(OVER)!, 1)!, NOW, pickLast)!
-    show(drawn, '/draw')
-    holdStaff()
-    fireEvent.click(link('새 회차 열기'))
+    show(drawn)
     expect(card('제2회차가 열려 있어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
   })

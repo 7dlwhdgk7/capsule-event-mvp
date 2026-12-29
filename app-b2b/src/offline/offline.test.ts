@@ -105,7 +105,7 @@ describe('인터넷이 끊겨도 다시 열리기', () => {
     await worker.run('message', 'save-fonts')
     online = null
     expect((await worker.get('/', 'navigate'))?.body).toContain('버전 1')
-    expect((await worker.get('/?from=home', 'navigate'))?.body).toContain('버전 1')
+    expect((await worker.get('/?screen=operator', 'navigate'))?.body).toContain('버전 1')
     for (const name of [...APP, ...FONTS]) expect((await worker.get(name))?.body).toBe(name)
   })
 

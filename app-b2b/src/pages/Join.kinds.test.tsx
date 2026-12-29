@@ -1,10 +1,7 @@
 // 볼러마다 남자·여자를 누르고 프로면 체크하면, 앱이 팀의 달성 점수를 자동으로 더한다 [확정 2026-12-26] (B-16)
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { AppRoutes } from '../App'
 import { SHEET_SCORE_RULES } from '../data/sheetRules'
 import { SECOND_PRESS_MS } from '../components/press'
 import { acceptEntry, addEntry, drawForEntry, judgeAndStart } from '../domain/entry'
@@ -12,6 +9,7 @@ import type { AppState, ScoreRules } from '../domain/types'
 import { STORAGE_KEY, saveState } from '../storage/store'
 import { PRIZES_500, pickFirst } from '../../tests/fixtures/capsule'
 import { SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 
@@ -20,13 +18,7 @@ const withRules = (part: Partial<ScoreRules> = {}): AppState =>
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 const show = async (people: number, state: AppState = withRules()) => {
   expect(saveState(state)).toBe(true)
-  const view = render(
-    <StrictMode>
-      <MemoryRouter initialEntries={['/join']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  const view = openWindow('/join')
   await press('확인했어요')
   await press(`${people}명`)
   return view

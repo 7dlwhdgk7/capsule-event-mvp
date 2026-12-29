@@ -26,7 +26,6 @@ import { PRIZES_500, pickLast, seededRandom } from '../tests/fixtures/capsule'
 
 beforeEach(() => {
   localStorage.clear()
-  window.history.replaceState(null, '', '#/')
   vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00+09:00') })
 })
 afterEach(() => {
@@ -52,7 +51,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   press('이벤트 열기')
   expect(screenText()).toContain('상품 18종, 캡슐 500개로 제1회차를 열어요')
   press('이벤트 열기')
-  wait(500)
+  goBowler()
 
   // ── 손으로 세는 표
   /** 이번 회차에 나온 상품 이름들 */
@@ -125,7 +124,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   press('더블 스타트')
   expect(barText()).toContain('기본 4 + 사이드 1 = 5장')
   press('5장 뽑기 시작')
-  wait(500)
+  goBowler()
   drawOne()
   drawOne()
   drawOne()
@@ -164,7 +163,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     expect(textOf('#check-score-rule strong')).toBe(`${(6 * (350 + 5 * firstGrade)).toLocaleString('ko-KR')}점 이상`)
     expect(barText()).toBe('기본 12 + 사이드 0 = 12장')
     press('12장 뽑기 시작')
-    wait(500)
+    goBowler()
     if (firstGrade < 6) drawAll()
     else {
       // 마지막 1등은 뒤의 장면에서 나와야 하므로, 얼마 안 남으면 한 장씩 뽑으며 하나가 남는지 본다
@@ -195,7 +194,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   const last = getNumber([[], []])
   passScore(last)
   press('4장 뽑기 시작')
-  wait(500)
+  goBowler()
   random = pickLast
   drawOne()
   random = () => 0
@@ -235,7 +234,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   goStaff()
   pressIn('뽑기 대기', last)
   press('2장 이어서 뽑기')
-  wait(500)
+  goBowler()
   drawAll()
   // 1회차에 뽑아 이미 받은 2개 뒤에 새로 나온 2개
   expect(writeDown(last, 2)).toBe(2)

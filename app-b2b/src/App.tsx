@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { ChooseScreen } from './pages/ChooseScreen'
 import CounterHome from './pages/CounterHome'
 import Draw from './pages/Draw'
 import Join from './pages/Join'
@@ -11,29 +13,44 @@ import StaffCheck from './pages/StaffCheck'
 import StaffHome from './pages/StaffHome'
 import StaffPrizes from './pages/StaffPrizes'
 import Welcome from './pages/Welcome'
-import { ROUTES } from './routes'
+import { ROLE_NAME, roleOf } from './role'
+import type { Role } from './role'
+import { ROUTES, homeOf } from './routes'
 import { AppStateProvider } from './storage/AppStateProvider'
 import { WindowGuard } from './storage/WindowGuard'
 
-// 화면 연결. 테스트에서는 이 부분만 따로 띄운다.
-export function AppRoutes() {
+const PAGES = {
+  bowler: (
+    <>
+      <Route path={ROUTES.home.path} element={<Welcome />} />
+      <Route path={ROUTES.guide.path} element={<CounterHome />} />
+      <Route path={ROUTES.join.path} element={<Join />} />
+      <Route path={ROUTES.draw.path} element={<Draw />} />
+    </>
+  ),
+  operator: (
+    <>
+      <Route path={ROUTES.staff.path} element={<StaffHome />} />
+      <Route path={ROUTES.check.path} element={<StaffCheck />} />
+      <Route path={ROUTES.prizes.path} element={<StaffPrizes />} />
+      <Route path={ROUTES.box.path} element={<OwnerBox />} />
+      <Route path={ROUTES.missions.path} element={<OwnerMissions />} />
+      <Route path={ROUTES.open.path} element={<OwnerOpen />} />
+      <Route path={ROUTES.round.path} element={<OwnerRound />} />
+    </>
+  ),
+}
+
+// 화면 연결. 볼러용 창에는 볼러 화면만, 운영자용 창에는 직원과 사장님 화면만 있다 [확정 2026-12-29].
+// 테스트에서는 이 부분만 따로 띄운다.
+export function AppRoutes({ role }: { role: Role }) {
   return (
     <AppStateProvider>
-      <Layout>
+      <Layout role={role}>
         <Routes>
-          <Route path={ROUTES.home.path} element={<Welcome />} />
-          <Route path={ROUTES.guide.path} element={<CounterHome />} />
-          <Route path={ROUTES.join.path} element={<Join />} />
-          <Route path={ROUTES.draw.path} element={<Draw />} />
-          <Route path={ROUTES.staff.path} element={<StaffHome />} />
-          <Route path={ROUTES.check.path} element={<StaffCheck />} />
-          <Route path={ROUTES.prizes.path} element={<StaffPrizes />} />
-          <Route path={ROUTES.box.path} element={<OwnerBox />} />
-          <Route path={ROUTES.missions.path} element={<OwnerMissions />} />
-          <Route path={ROUTES.open.path} element={<OwnerOpen />} />
-          <Route path={ROUTES.round.path} element={<OwnerRound />} />
-          {/* 없는 주소는 카운터 첫 화면으로 */}
-          <Route path="*" element={<Navigate to={ROUTES.home.path} replace />} />
+          {PAGES[role]}
+          {/* 없는 주소와 다른 쪽 화면의 주소는 그 창의 첫 화면으로 */}
+          <Route path="*" element={<Navigate to={homeOf(role)} replace />} />
         </Routes>
       </Layout>
     </AppStateProvider>
@@ -41,10 +58,16 @@ export function AppRoutes() {
 }
 
 export default function App() {
+  const role = roleOf(window.location.search)
+  // 창 두 개를 함께 켜 두므로 창 이름으로도 가른다
+  useEffect(() => {
+    if (role) document.title = `${ROLE_NAME[role]} · 볼링장 캡슐 이벤트`
+  }, [role])
+  if (role === null) return <ChooseScreen />
   return (
-    <WindowGuard>
+    <WindowGuard role={role}>
       <HashRouter>
-        <AppRoutes />
+        <AppRoutes role={role} />
       </HashRouter>
     </WindowGuard>
   )

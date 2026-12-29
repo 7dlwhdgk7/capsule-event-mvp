@@ -1,14 +1,13 @@
 // Task 9-2 완료 확인: 접수, 성공 확인, 뽑기 시작 (B-06·B-16). 세 팀이 접수된 상태에서 2번을 골라 달성 점수와 미션 1개를 누르면
 // 5장이 되고 뽑기 화면에 "남은 뽑기 5장"이 보인다. 뽑는 동안 볼러는 다른 화면으로 갈 수 없다.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode, useEffect } from 'react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { PRIZES_10, PRIZES_500, pickFirst } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
-import { holdStaff } from '../../tests/holdStaff'
+import { lookAt, openWindow } from '../../tests/windows'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { acceptEntry, addEntry, cancelEntry, closeResult, drawForEntry, judgeAndStart, judgeEntry, pauseEvent, voidTickets } from '../domain/entry'
 import { cancelOpen, changeSetup, openEvent as openAgain } from '../domain/event'
@@ -48,14 +47,7 @@ function Go() {
 }
 const show = (state: AppState, path = '/staff') => {
   expect(saveState(state)).toBe(true)
-  return render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-        <Go />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  return openWindow(path, <Go />)
 }
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const entry = (no: number) => saved().entries.find((e) => e.no === no) as Entry
@@ -140,7 +132,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     let state = TWO_DRAWING
     for (let i = 0; i < 2; i++) state = drawForEntry(state, NOW, pickFirst)!
     show(state, '/draw')
-    holdStaff()
+    lookAt('operator')
     expect(eventState()).toHaveTextContent('이벤트 진행 중')
     // 멈추기는 직원 화면 맨 위에 [확정 2026-12-21]
     expect(main().querySelector('section')).toBe(eventState())
@@ -156,23 +148,28 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     expect(group('뽑기 대기 1팀')).toEqual(['2번 2장'])
     expect(screen.queryByRole('region', { name: '2번 뽑는 중' })).not.toBeInTheDocument()
 
-    // 볼러 화면은 번호 없이 멈춤 안내만 보이는 첫 화면
-    await userEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
+    // 뽑기 화면에 있던 볼러용 화면은 저절로, 번호 없이 멈춤 안내만 보이는 첫 화면이 된다
+    lookAt('bowler')
     expect(screen.getByRole('region', { name: '잠시 멈췄어요' })).toBeInTheDocument()
     expect(main()).not.toHaveTextContent('2번')
     expect(screen.queryByRole('link', { name: '도전하기' })).not.toBeInTheDocument()
 
-    holdStaff()
+    lookAt('operator')
     await pressIn(eventState(), '다시 시작')
     expect(screen.getByRole('status')).toHaveTextContent('이벤트를 다시 시작했어요.')
     expect(screen.getByRole('status')).toHaveFocus()
     expect(saved().status).toBe('open')
     await userEvent.click(screen.getByRole('link', { name: '2번 2장' }))
     await press('2장 이어서 뽑기')
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('2번의 뽑기를 시작했어요. 볼러용 화면에서 2장을 뽑아요.')).toHaveAttribute('role', 'status')
+    expect(group('뽑기 대기 0팀')).toEqual([])
+    lookAt('bowler')
     expect(title()).toBe('2번 캡슐 뽑기')
+    await waitFor(() => expect(button(/한꺼번에/)).not.toHaveAttribute('aria-disabled'), { timeout: 3000 })
     await press(/한꺼번에|모두/)
     expect(entry(2)).toMatchObject({ status: 'done', drawn: 4, voided: 0 })
-    holdStaff()
+    lookAt('operator')
     expect(group('뽑기 대기 0팀')).toEqual([])
   })
 
@@ -192,10 +189,10 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     let state = TWO_DRAWING
     for (let i = 0; i < 4; i++) state = drawForEntry(state, NOW, pickFirst)!
     show(state, '/draw')
-    holdStaff()
+    lookAt('operator')
     await press('잠시 멈추기')
     await pressIn(dialog(), '잠시 멈추기')
-    await userEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
+    lookAt('bowler')
     expect(title()).toBe('뽑기를 마쳤어요 2번')
   })
 
@@ -214,11 +211,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
       view.unmount()
     }
     localStorage.clear()
-    render(
-      <MemoryRouter initialEntries={['/staff']}>
-        <AppRoutes />
-      </MemoryRouter>,
-    )
+    openWindow('/staff')
     expect(screen.queryByRole('region', { name: '이벤트 상태' })).not.toBeInTheDocument()
   })
 
@@ -304,12 +297,12 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
 })
 
 describe('접수', () => {
-  it('접수 대기 번호를 누르면 고른 미션이 보이고, 접수하면 볼링 중으로 간다', async () => {
+  it('접수 대기 번호를 누르면 고른 미션의 이름만 보이고 [확정 2026-12-29], 접수하면 볼링 중으로 간다', async () => {
     show(THREE)
     await open(2)
     expect(title()).toBe('2번 접수 2명')
     expect([...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent)).toEqual([
-      '볼러 1더블 스타트 뽑기권 1장',
+      '볼러 1더블 스타트',
       '볼러 2고른 미션 없음',
     ])
     // 번호를 받으면 미션을 바꿀 수 없다 (낙장불입)
@@ -398,6 +391,10 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(bar()).toBe('기본 4 + 사이드 1 = 5장')
     await press('5장 뽑기 시작')
 
+    // 운영자용 화면은 직원 화면에 남고, 볼러용 화면이 뽑기 화면으로 바뀐다 [확정 2026-12-29]
+    expect(title()).toBe('직원 화면')
+    expect(await screen.findByText('2번의 뽑기를 시작했어요. 볼러용 화면에서 5장을 뽑아요.')).toBeInTheDocument()
+    lookAt('bowler')
     expect(title()).toBe('2번 캡슐 뽑기')
     expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 5장')
     expect(saved().entries.map((e) => [e.status, e.awarded])).toEqual([
@@ -577,10 +574,9 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
       '/staff/check?no=2',
       '3장 이어서 뽑기',
     ],
-    ['뽑는 중', TWO_DRAWING, '/draw', '성공 확인으로 돌아가기'],
+    ['뽑는 중', TWO_DRAWING, '/staff', '성공 확인으로 돌아가기'],
   ])('%s: 저장하지 못했다는 알림은 그 뒤에 저장이 되면 사라진다', async (_, state, path, name) => {
     show(state, path)
-    if (path === '/draw') holdStaff()
     if (screen.queryByRole('radio', { name: '통과' })) await choose('통과')
     const broken = breakStorage()
     await press(name)
@@ -616,42 +612,29 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
 })
 
 describe('뽑는 동안', () => {
-  it.each(['/', '/join', '/staff', '/staff/check?no=2', '/staff/check?no=3', '/owner/open', '/없는-주소'])(
-    '볼러가 주소를 %s 로 바꿔도 뽑기 화면으로 돌아온다',
-    (path) => {
-      show(TWO_DRAWING, path)
-      expect(title()).toBe('2번 캡슐 뽑기')
-      act(() => go(path))
-      expect(title()).toBe('2번 캡슐 뽑기')
-      expect(saved().entries).toEqual(TWO_DRAWING.entries)
-    },
-  )
+  it.each(['/', '/guide', '/join', '/없는-주소'])('볼러가 주소를 %s 로 바꿔도 뽑기 화면으로 돌아온다', (path) => {
+    show(TWO_DRAWING, path)
+    expect(title()).toBe('2번 캡슐 뽑기')
+    act(() => go(path))
+    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(saved().entries).toEqual(TWO_DRAWING.entries)
+  })
 
-  it("'직원'을 길게 누르면 직원 화면을 쓸 수 있고, 뽑기 화면으로 돌아가면 다시 막힌다", async () => {
-    show(TWO_DRAWING, '/draw')
-    holdStaff()
+  it('운영자용 화면은 그대로 쓴다. 다른 번호의 성공 확인은 저장만 한다', async () => {
+    show(TWO_DRAWING)
     expect(title()).toBe('직원 화면')
-    expect(screen.getByRole('region', { name: '2번 뽑는 중' })).toHaveTextContent('남은 뽑기 4장')
+    const card = screen.getByRole('region', { name: '2번 뽑는 중' })
+    expect(card).toHaveTextContent('남은 뽑기 4장')
+    expect(card).toHaveTextContent('볼러용 화면에서 뽑고 있어요.')
     await open(3)
     await choose('통과')
     expect(bar()).toContain('2번이 뽑는 중이라 지금은 저장만 해요. 2번이 끝난 뒤에 뽑아요.')
     await press('4장 저장하기')
-    await userEvent.click(screen.getByRole('link', { name: '뽑기 화면으로' }))
-    expect(title()).toBe('2번 캡슐 뽑기')
-    act(() => go('/staff'))
-    expect(title()).toBe('2번 캡슐 뽑기')
-  })
-
-  it("직원 화면에서 '볼러 화면'을 누르면 뽑기 화면으로 간다", async () => {
-    show(TWO_DRAWING, '/draw')
-    holdStaff()
-    await userEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('직원 화면')
   })
 
   it('남은 장수는 확인 창을 한 번 거쳐 취소한다. 뽑은 상품은 남는다', async () => {
-    show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!, '/draw')
-    holdStaff()
+    show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
     expect(screen.getByRole('region', { name: '2번 뽑는 중' })).toHaveTextContent('남은 뽑기 3장 · 1장 뽑음')
     await press('남은 3장 취소')
     expect(dialog()).toHaveTextContent('2번이 이미 뽑은 상품 1개는 그대로 남아요.')
@@ -664,15 +647,14 @@ describe('뽑는 동안', () => {
     expect(screen.queryByRole('region', { name: '2번 뽑는 중' })).not.toBeInTheDocument()
     expect(entry(2)).toMatchObject({ status: 'done', drawn: 1, voided: 3 })
     expect(saved().draws).toHaveLength(1)
-    // 볼러 화면으로 돌아가면 이미 뽑은 상품을 보여 준다
-    await userEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
+    // 볼러용 화면은 이미 뽑은 상품을 보여 준다
+    lookAt('bowler')
     expect(title()).toBe('뽑기를 마쳤어요 2번')
     expect(screen.getByRole('heading', { name: '뽑은 상품 1개' })).toBeInTheDocument()
   })
 
   it('번호를 잘못 불렀으면 장수를 그대로 두고 성공 확인으로 돌아가, 다른 번호로 시작할 수 있다', async () => {
-    show(judgeAndStart(BOWLING, 2, { ...PASS_ONLY, succeeded: [['double'], []] })!, '/draw')
-    holdStaff()
+    show(judgeAndStart(BOWLING, 2, { ...PASS_ONLY, succeeded: [['double'], []] })!)
     await press('성공 확인으로 돌아가기')
     expect(title()).toBe('2번 성공 확인 2명')
     // 앞에서 누른 것이 그대로 있으므로, 이미 저장된 것이고 어떻게 지우는지 맨 위에서 알린다
@@ -691,12 +673,12 @@ describe('뽑는 동안', () => {
     expect(main()).not.toHaveTextContent('이미 저장한')
     await choose('통과')
     await press('4장 뽑기 시작')
+    lookAt('bowler')
     expect(title()).toBe('3번 캡슐 뽑기')
   })
 
   it('한 장이라도 뽑았으면 성공 확인으로 돌아갈 수 없다', () => {
-    show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!, '/draw')
-    holdStaff()
+    show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
     expect(screen.queryByRole('button', { name: '성공 확인으로 돌아가기' })).not.toBeInTheDocument()
     act(() => go('/staff/check?no=2'))
     expect(title()).toBe('2번 뽑기 2명')
@@ -704,8 +686,7 @@ describe('뽑는 동안', () => {
   })
 
   it('저장하지 못하면 취소하거나 돌아가지 않고 알린다', async () => {
-    show(TWO_DRAWING, '/draw')
-    holdStaff()
+    show(TWO_DRAWING)
     breakStorage()
     await press('성공 확인으로 돌아가기')
     expect(title()).toBe('직원 화면')
@@ -715,10 +696,8 @@ describe('뽑는 동안', () => {
     expect(entry(2).status).toBe('drawing')
   })
 
-  it('뽑는 팀이 없으면 뽑기 화면은 직원을 기다린다고 알리고 첫 화면으로 갈 수 있다', async () => {
+  it('뽑는 팀이 없으면 뽑기 화면을 열어도 첫 화면으로 간다', () => {
     show(BOWLING, '/draw')
-    expect(screen.getByText('직원이 뽑기를 시작하면 이 화면에서 캡슐을 뽑아요.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('link', { name: '처음으로' }))
     expect(title()).toBe('연습 이벤트')
   })
 
@@ -735,6 +714,7 @@ describe('뽑는 동안', () => {
     const paused = pauseEvent(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)!
     show({ ...paused, status: 'open' }, '/staff/check?no=2')
     await press('3장 이어서 뽑기')
+    lookAt('bowler')
     expect(title()).toBe('2번 캡슐 뽑기')
     expect(entry(2)).toMatchObject({ status: 'drawing', drawn: 1, awarded: 4 })
   })

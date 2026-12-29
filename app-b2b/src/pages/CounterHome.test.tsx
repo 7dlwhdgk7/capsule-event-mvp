@@ -1,30 +1,22 @@
 // Task 8 완료 확인: 상품과 확률 (B-05). 진행 중에는 대기 화면(Welcome.test)을 눌러야 나온다. 처음에는 1등 "11/11 · 2.2%", 4번 뽑으면 남은 캡슐 496,
 // 상태(준비 중 / 진행 중 / 잠시 멈춤 / 새 회차 준비 중)마다 안내가 다르고 '도전하기'는 진행 중에만 보인다.
 // 규칙과 미션은 여기에 없고 '도전하기'를 누르면 나온다 [확정 2026-12-24] (components/EventRules.test).
-import { act, render, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeEntry, pauseEvent, startDrawing, voidTickets } from '../domain/entry'
 import type { AppState, Prize } from '../domain/types'
 import { createInitialState, saveState } from '../storage/store'
 import { pickLast } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 
 const showHome = (state: AppState) => {
   saveState(state)
-  return render(
-    <StrictMode>
-      <MemoryRouter initialEntries={['/guide']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  return openWindow('/guide')
 }
 
 /** 시트처럼 '2게임 합계'를 적고 연 1회차 (예시 상품 18종 500개) */

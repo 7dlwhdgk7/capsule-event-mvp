@@ -1,10 +1,7 @@
 // 대기 화면 [확정 2026-12-24]: 진행 중인 카운터 첫 화면은 달성 점수, 캡슐 기계, 1등 상품만 크게 보여 주고, 누르면 상품과 확률로 간다.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { SHEET_SCORE_RULES } from '../data/sheetRules'
 import { addEntry, pauseEvent } from '../domain/entry'
@@ -12,6 +9,7 @@ import type { AppState, DrawRecord, Prize } from '../domain/types'
 import indexCss from '../index.css?raw'
 import { createInitialState, saveState } from '../storage/store'
 import { SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => {
@@ -21,13 +19,7 @@ afterEach(() => {
 
 const show = (state: AppState) => {
   saveState(state)
-  return render(
-    <StrictMode>
-      <MemoryRouter initialEntries={['/']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  return openWindow('/')
 }
 const OPEN = openEvent(EXAMPLE_PRIZES, SETUP)
 const leave = (state: AppState, left: Record<string, number>): AppState => ({
@@ -74,10 +66,10 @@ describe('진행 중', () => {
     show(OPEN)
     // 누르는 자리의 크기는 스타일로만 정해져 이 시험 환경에서는 잴 수 없다. 실제 크기는 브라우저에서 확인한다
     expect(indexCss).toMatch(/\.welcome-start::after \{[^}]*position: absolute;[^}]*inset: 0;/)
-    // 막대까지 덮으면 '직원' 버튼이 눌리지 않는다
+    // 막대까지 덮으면 저장하지 못했을 때의 '다시 저장하기'가 눌리지 않는다
     expect(indexCss).toMatch(/\.app-main:has\(\.welcome\) \{[^}]*position: relative;/)
     expect(screen.getByRole('main')).toContainElement(start())
-    expect(screen.getByRole('main')).not.toContainElement(screen.getByRole('button', { name: /^직원/ }))
+    expect(screen.getByRole('main')).not.toContainElement(screen.getByRole('banner'))
   })
 
   it('오래 눌러도 시작하고, 기기의 메뉴는 뜨지 않는다', () => {

@@ -1,10 +1,11 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { PrizeTable } from '../components/PrizeTable'
 import { useIdle } from '../components/useIdle'
 import { countAll, fullRemaining } from '../domain/capsule'
 import type { EventStatus, Grade } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useTellInUse } from '../storage/inUse'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -34,11 +35,15 @@ const NOTICE: Record<Exclude<EventStatus, 'open' | 'preparing'>, { title: string
 export default function CounterHome() {
   const { state } = useAppState()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { box, status } = state
+  // 읽기만 하는 화면이라 앞 팀의 뽑기를 시작해도 잃는 것이 없다
+  useTellInUse(null)
 
-  // 앞사람이 아래까지 읽고 가면 다음 볼러는 중간부터 보게 된다
+  // 앞사람이 아래까지 읽고 가면 다음 볼러는 중간부터 보게 된다.
+  // 멈춰 있을 때도 첫 화면으로 간다: 다시 열리면 대기 화면이 저절로 나온다
   useIdle(REST_MS, () => {
-    if (status === 'open') void navigate(ROUTES.home.path, { replace: true })
+    if (pathname !== ROUTES.home.path) void navigate(ROUTES.home.path, { replace: true })
     else window.scrollTo(0, 0)
   })
 

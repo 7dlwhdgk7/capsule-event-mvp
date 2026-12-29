@@ -1,7 +1,6 @@
 // Task 6 완료 확인: 미션·달성 점수 화면 (B-04 미션 고르기, B-05 안내에 쓰는 이벤트 내용)
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import type { NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,18 +13,13 @@ import { BAD_PRO } from '../domain/setup'
 import type { EventSetup, Mission } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 const open = () =>
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={['/owner/missions']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  openWindow('/owner/missions')
 /** 앱을 껐다 켠다 */
 const reopen = (view: ReturnType<typeof open>) => {
   view.unmount()
@@ -308,7 +302,7 @@ describe('넘어갈 조건', () => {
     }
     render(
       <MemoryRouter initialEntries={['/owner/box', '/owner/missions']} initialIndex={1}>
-        <AppRoutes />
+        <AppRoutes role="operator" />
         <Grab />
       </MemoryRouter>,
     )

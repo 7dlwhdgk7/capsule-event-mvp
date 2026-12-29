@@ -3,14 +3,14 @@
 // Task 14 완료 확인: 레버와 버튼 모두로 캡슐이 떨어진다. 연출 중 여러 번 눌러도 1장만 줄어든다.
 // Task 15 완료 확인: 저장된 결과와 화면의 상품이 같다. 캡슐은 눌러야 열리고, 한꺼번에 뽑은 캡슐은 하나씩 또는 모두 연다.
 // Task 16 완료 확인: 등급마다 이펙트가 다르다. 1등은 “대박!” 뒤에 상품이 나오고, 이펙트가 끝난 뒤 새 회차 안내로 이어진다.
-import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
-import { StrictMode, useEffect } from 'react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { act, createEvent, fireEvent, screen, within } from '@testing-library/react'
+import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRoutes } from '../App'
 import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
-import { holdStaff } from '../../tests/holdStaff'
+import { openWindow, sync } from '../../tests/windows'
+import { SETTLE_MS } from '../components/useSettled'
 import { countAll } from '../domain/capsule'
 import { openNextRound } from '../domain/event'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeAndStart, startDrawing } from '../domain/entry'
@@ -59,15 +59,7 @@ function Go() {
   }, [navigate])
   return null
 }
-const open = (path = '/draw') =>
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-        <Go />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+const open = (path = '/draw') => openWindow(path, <Go />)
 const show = (state: AppState, path?: string) => {
   expect(saveState(state)).toBe(true)
   return open(path)
@@ -76,6 +68,12 @@ const show = (state: AppState, path?: string) => {
 const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
 const entry = (no: number) => saved().entries.find((e) => e.no === no)
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
+/** 운영자용 창에서 저장한 것처럼 기록을 바꾸고 알린다 */
+const otherSaves = (state: AppState | null) => {
+  expect(state).not.toBeNull()
+  expect(saveState(state!)).toBe(true)
+  sync()
+}
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const ONE = '한 장 뽑기'
 const REST = /한꺼번에 뽑기$/
@@ -243,6 +241,7 @@ describe('뽑는 중', () => {
     // 기기를 껐다 켜면 첫 화면 주소로 열린다
     open('/')
     unfold()
+    wait(SETTLE_MS)
     expect(title()).toBe('1번 캡슐 뽑기')
     expect(tickets()).toBe('남은 뽑기 2장')
     expect([latest(), list(), rows()]).toEqual(before)
@@ -1373,7 +1372,7 @@ describe('뽑기를 마친 뒤', () => {
     drawOne()
     const save = vi.spyOn(Storage.prototype, 'setItem')
     press('남은 3장 한꺼번에 뽑기')
-    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls.filter(([key]) => key === STORAGE_KEY)).toHaveLength(1)
     // 캡슐이 쏟아지기 전에 기계가 잠깐 흔들린다. 캡슐 하나가 나오지는 않는다
     expect(machine()).toHaveClass('gacha--running')
     expect(document.querySelector('.gacha-capsule')).toBeNull()
@@ -1414,34 +1413,6 @@ describe('뽑기를 마친 뒤', () => {
     expect(title()).toBe('뽑기를 마쳤어요 1번')
   })
 
-  it("직원이 '직원'을 누르고 있는 동안 화면이 바뀌어도 2초가 끊기지 않는다", () => {
-    show(drawing(2))
-    const staff = () => screen.getByRole('button', { name: /^직원/ })
-    const hold = () => {
-      staff().focus()
-      fireEvent.pointerDown(staff(), { button: 0 })
-    }
-    // 쏟아진 캡슐로 바뀌는 순간
-    press(REST)
-    hold()
-    wait(SHAKE)
-    expect(tray()).toHaveLength(2)
-    wait(2000 - SHAKE)
-    expect(title()).toBe('직원 화면')
-  })
-
-  it("직원이 '직원'을 누르고 있는 동안 결과 화면이 나와도 2초가 끊기지 않는다", () => {
-    show(drawing(1))
-    drawToCard()
-    const staff = screen.getByRole('button', { name: /^직원/ })
-    staff.focus()
-    fireEvent.pointerDown(staff, { button: 0 })
-    wait(LAST_CARD)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
-    wait(2000 - LAST_CARD)
-    expect(title()).toBe('직원 화면')
-  })
-
   it("'처음으로'를 누를 때까지 남는다. 새로고침해도, 다른 주소로 가도 결과가 보인다", () => {
     const first = show(drawing(2))
     drawAll()
@@ -1459,7 +1430,7 @@ describe('뽑기를 마친 뒤', () => {
     press('처음으로')
     expect(title()).toBe('연습 이벤트')
     act(() => go('/draw'))
-    expect(title()).toBe('캡슐 뽑기')
+    expect(title()).toBe('연습 이벤트')
     // 닫아도 기록은 남는다 (상품 지급에서 다시 본다)
     expect(saved().draws).toHaveLength(2)
     expect(entry(1)?.status).toBe('done')
@@ -1502,18 +1473,20 @@ describe('뽑기를 마친 뒤', () => {
     expect(title()).toBe('연습 이벤트')
   })
 
-  it('결과가 떠 있어도 직원은 길게 눌러 다음 번호를 시작할 수 있고, 화면은 다음 팀으로 바뀐다', () => {
+  it('결과가 떠 있어도 운영자가 다음 번호를 시작하면 화면이 저절로 다음 팀으로 바뀐다', () => {
     show(drawing(1))
     drawLast()
-    holdStaff()
-    expect(title()).toBe('직원 화면')
-    fireEvent.click(screen.getByRole('link', { name: '볼러 화면' }))
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-
-    const next = drawing(3, PRIZES_500, saved())
-    expect(next.resultNo).toBeNull()
-    show(next)
-    expect(screen.getAllByRole('heading', { level: 1 }).at(-1)).toHaveTextContent('2번 캡슐 뽑기')
+    otherSaves(drawing(3, PRIZES_500, saved()))
+    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    // '처음으로'를 누르려던 손이 막 바뀐 화면에서 다음 팀의 한 장을 쓰지 않는다
+    expect(button(ONE)).toHaveAttribute('aria-disabled', 'true')
+    press(ONE)
+    expect(entry(2)?.drawn).toBe(0)
+    wait(SETTLE_MS)
+    press(ONE)
+    expect(entry(2)?.drawn).toBe(1)
   })
 })
 
@@ -1648,8 +1621,7 @@ describe('저장하지 못할 때', () => {
   })
 })
 
-it('뽑는 팀도 결과도 없으면 기다리라고 알린다', () => {
+it('뽑는 팀도 결과도 없으면 첫 화면으로 간다', () => {
   show(closeResult(drawForEntry(drawing(1), NOW)!))
-  expect(title()).toBe('캡슐 뽑기')
-  expect(screen.getByText('직원이 뽑기를 시작하면 이 화면에서 캡슐을 뽑아요.')).toBeInTheDocument()
+  expect(title()).toBe('연습 이벤트')
 })

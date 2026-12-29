@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { MISSION_CATALOG } from '../data/missions'
 import { isBeforeFirstDraw } from '../domain/entry'
-import { changeSetup, isSetupLocked } from '../domain/event'
+import { changeSetup } from '../domain/event'
 import { parseQuantity } from '../domain/prizeRows'
 import {
   BASE_DRAWS_RANGE,
@@ -80,10 +80,17 @@ type Cell = { mission: Mission; on: boolean }
 
 // 볼러가 볼 이벤트 시트를 꾸미는 칸 (Task 6, B-04·B-05). 실제 볼링장 시트처럼 미션을 ○로 보여 주고 눌러 ●로 켠다.
 // 적는 대로 저장한다.
-export function SetupEditor({ nextLabel, onNext }: { nextLabel: string; onNext: () => void }) {
-  const { state, saveFailed, update, unsaved } = useAppState()
+export function SetupEditor({
+  locked,
+  nextLabel,
+  onNext,
+}: {
   /** 이벤트가 열린 동안: 글자(이벤트 이름, 점수 안내, 미션 이름과 뜻)만 고친다 (Task 7) */
-  const locked = isSetupLocked(state)
+  locked: boolean
+  nextLabel: string
+  onNext: () => void
+}) {
+  const { state, saveFailed, update, unsaved } = useAppState()
   /** 바꿔도 받을 때의 내용으로 확인하는 번호 (Task 13) */
   const inProgress = state.entries.filter(isBeforeFirstDraw).length
   // 저장하지 못한 채 화면을 나갔다 오면, 그때 적은 내용부터 다시 보여 준다

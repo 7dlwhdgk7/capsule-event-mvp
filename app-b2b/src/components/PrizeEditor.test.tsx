@@ -1,7 +1,6 @@
 // Task 5 완료 확인: 상품 입력 화면 (B-02)
 import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import type { NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +10,7 @@ import { GRADES } from '../domain/capsule'
 import type { Grade, Prize } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
+import { openWindow } from '../../tests/windows'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeEntry, startDrawing, voidTickets } from '../domain/entry'
 import { cancelOpen } from '../domain/event'
 
@@ -18,13 +18,7 @@ beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 const open = () =>
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={['/owner/box']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </StrictMode>,
-  )
+  openWindow('/owner/box')
 /** 앱을 껐다 켠다 */
 const reopen = (view: ReturnType<typeof open>) => {
   view.unmount()
@@ -182,7 +176,7 @@ it('다음으로 간 뒤 뒤로 가기를 눌러도 상품 입력으로 돌아�
   }
   render(
     <MemoryRouter initialEntries={['/owner/box']}>
-      <AppRoutes />
+      <AppRoutes role="operator" />
       <Grab />
     </MemoryRouter>,
   )

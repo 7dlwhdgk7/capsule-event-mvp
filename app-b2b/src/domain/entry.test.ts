@@ -513,6 +513,10 @@ describe('영업을 끝낼 때 남은 뽑기권 취소 (Task 12)', () => {
     expect({ ...closed, entries: [] }).toEqual({ ...state, entries: [] })
     expect(isAppState(JSON.parse(JSON.stringify(closed)))).toBe(true)
     expect(voidLeftovers(closed)).toBeNull()
+    // 볼러가 아직 캡슐을 여는 번호는 세지도 취소하지도 않는다
+    const [first] = state.entries.filter((e) => e.status === 'ready')
+    expect(leftoverTickets(state, first.no)).toBe(5 - ticketsLeft(first))
+    expect(voidLeftovers(state, first.no)?.entries.find((e) => e.no === first.no)).toEqual(first)
   })
 
   it('지금 뽑는 팀의 장수는 세지도 취소하지도 않는다', () => {

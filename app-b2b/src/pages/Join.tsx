@@ -1,15 +1,17 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { EventRules } from '../components/EventRules'
 import { Fold } from '../components/Fold'
 import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
+import { PickedLines } from '../components/PickedLines'
+import { mayFocus } from '../components/mayFocus'
 import { PickedNames } from '../components/PickedNames'
 import { Sheet } from '../components/Sheet'
 import { TeamScore, TeamSum, TeamTarget } from '../components/TeamTarget'
-import { KIND_NAME, NO_INFO, kindId, kindOf } from '../components/kinds'
+import { NO_INFO, kindId, kindOf } from '../components/kinds'
 import type { BowlerInfo } from '../components/kinds'
 import { isFirstPress } from '../components/press'
 import { useIdle } from '../components/useIdle'
@@ -21,6 +23,7 @@ import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useTellInUse } from '../storage/inUse'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 const isChosen = (kind: PlayerKind | null) => kind !== null
@@ -29,6 +32,8 @@ const isChosen = (kind: PlayerKind | null) => kind !== null
 export const ASK_MS = 90_000
 /** 묻고 나서 이만큼 더 지나면 첫 화면으로 돌아간다 [제안] */
 export const LEAVE_MS = 20_000
+/** 번호가 접수됐다고 알리고 첫 화면으로 돌아가기까지 [확정 2026-12-29] */
+export const ACCEPTED_MS = 5000
 
 type Step =
   | { at: 'rules' }
@@ -46,6 +51,7 @@ type Step =
 // 번호를 받으면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 받기 전에 한 번 더 보여 준다.
 // 이름과 연락처는 묻지 않는다. 번호를 받기 전에 나가면 고른 것은 남지 않는다.
 // 받은 번호는 새로고침해도 '처음으로'를 누를 때까지 다시 보여 준다 [제안 2026-12-22]. 못 본 채 번호를 하나 더 받지 않게.
+// 운영자용 화면에서 그 번호를 접수하면 바로 접수됐다고 알리고, 5초 뒤 첫 화면으로 돌아간다 [확정 2026-12-29].
 export default function Join() {
   const { state, update } = useAppState()
   const navigate = useNavigate()
@@ -60,13 +66,15 @@ export default function Join() {
 
   // 단계가 바뀌면 맨 위로 올리고, 화면 읽기·키보드 위치도 새 제목으로 옮긴다
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const shown = useRef(step)
+  /** 고르는 중에 이벤트가 멈췄거나 회차가 끝났다. 안내가 저절로 나왔다 사라질 때도 단계가 바뀐 것과 같다 */
+  const closed = state.status !== 'open' && step.at !== 'done'
+  const shown = useRef({ step, closed })
   useEffect(() => {
-    if (shown.current === step) return
-    shown.current = step
+    if (shown.current.step === step && shown.current.closed === closed) return
+    shown.current = { step, closed }
     window.scrollTo(0, 0)
-    titleRef.current?.focus({ preventScroll: true })
-  }, [step])
+    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
+  }, [step, closed])
 
   const goHome = () => void navigate(ROUTES.home.path, { replace: true })
   const go = (next: Step) => {
@@ -81,6 +89,17 @@ export default function Join() {
 
   const { status } = state
   const numbered = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
+  // 운영자가 앞 팀의 뽑기를 시작하면 고르던 것이나 번호가 사라지므로, 쓰는 동안은 시작하지 못하게 알린다.
+  // 접수까지 끝난 번호는 더 볼 것이 없고, 규칙만 읽는 중이면 잃을 것이 없다
+  useTellInUse(
+    step.at !== 'done'
+      ? status === 'open' && (step.at !== 'rules' || picks.length > 0)
+        ? { at: 'choosing' }
+        : null
+      : numbered?.status === 'waiting'
+        ? { at: 'number', no: step.no }
+        : null,
+  )
   /** 번호를 받은 뒤에는 받을 때의 내용. 그사이 사장님이 바꿨어도 받은 점수와 미션은 그대로다 [확정 2026-12-22] */
   const setup = numbered ? setupOf(state, numbered) : state.setup
   const people = picks.length
@@ -98,10 +117,22 @@ export default function Join() {
   )
   const limit = Math.min(setup.maxPicks, side.length)
 
-  if (status !== 'open' && step.at !== 'done') {
+  // 고르는 중에 사장님이 열기를 취소하거나 기록을 지웠다. 다시 열면 미션과 점수가 다를 수 있어 처음부터 고른다.
+  // 2회차부터는 열기를 취소하면 준비 중이 아니라 새 회차 대기로 돌아간다. 멈춤은 글자만 바꿀 수 있어 그대로 둔다
+  if (closed && status !== 'paused' && (step.at !== 'rules' || picks.length > 0)) {
+    setPicks([])
+    setBowlers([])
+    setAsking(false)
+    setStep({ at: 'rules' })
+  }
+  // 받은 번호의 기록이 지워졌다 (사장님이 연습 기록을 지움)
+  if (step.at === 'done' && !numbered) return <Navigate to={ROUTES.home.path} replace />
+  if (closed) {
     return (
       <section className="page-stack join-page">
-        <h1 className="page-title">{ROUTES.join.title}</h1>
+        <h1 ref={titleRef} className="page-title" tabIndex={-1}>
+          {ROUTES.join.title}
+        </h1>
         <p className="page-lead">지금은 도전할 수 없어요. 이벤트가 열리면 미션을 고르고 번호를 받을 수 있어요.</p>
         <div>
           <button type="button" className="button button--accent" onClick={goHome}>
@@ -284,13 +315,21 @@ export default function Join() {
         </section>
       )}
 
-      {step.at === 'done' && (
+      {numbered?.status === 'waiting' && (
         <NumberStep
           titleRef={titleRef}
-          no={step.no}
+          no={numbered.no}
           picks={picks}
           side={side}
-          target={<TeamScore setup={setup} kinds={known} raised={numbered?.raised ?? 0} />}
+          target={<TeamScore setup={setup} kinds={known} raised={numbered.raised ?? 0} />}
+          onLeave={goHome}
+        />
+      )}
+      {numbered && numbered.status !== 'waiting' && (
+        <NumberEnd
+          no={numbered.no}
+          cancelled={numbered.status === 'cancelled'}
+          target={<TeamScore setup={setup} kinds={known} raised={numbered.raised ?? 0} />}
           onLeave={goHome}
         />
       )}
@@ -329,49 +368,6 @@ export default function Join() {
 function numberGiven(state: AppState, moved: unknown) {
   const no = (moved as { no?: unknown } | null)?.no
   return state.entries.find((e) => e.no === no && e.status === 'waiting')
-}
-
-/** 확인 화면의 고른 미션: 볼러마다 한 줄에 구분과 미션 이름, 오른쪽에 '미션 고치기' [확정 2026-12-29] */
-function PickedLines({
-  picks,
-  kinds,
-  side,
-  onFix,
-}: {
-  picks: readonly (readonly string[])[]
-  /** 볼러마다 고른 남자·여자·프로. 묻지 않은 팀은 undefined */
-  kinds: readonly (PlayerKind | undefined)[]
-  side: readonly Mission[]
-  onFix: (player: number) => void
-}) {
-  return (
-    <ul className="card picked-lines" aria-label="고른 미션">
-      {picks.map((ids, i) => {
-        const name = picks.length === 1 ? '고른 미션' : `볼러 ${i + 1}`
-        // 혼자면 달성 점수 칸에 적혀 있다
-        const kind = picks.length > 1 ? kinds[i] : undefined
-        return (
-          <li key={i}>
-            <h2>
-              {name}
-              {kind && <span className="picked-kind"> {KIND_NAME[kind]}</span>}
-            </h2>
-            <p>
-              <PickedNames ids={ids} side={side} />
-            </p>
-            <button
-              type="button"
-              className="button button--line"
-              aria-label={picks.length === 1 ? '고른 미션 고치기' : `${name} 미션 고치기`}
-              onClick={(e) => isFirstPress(e) && onFix(i)}
-            >
-              미션 고치기
-            </button>
-          </li>
-        )
-      })}
-    </ul>
-  )
 }
 
 /**
@@ -430,6 +426,59 @@ function NumberStep({
           onPointerDown={waitAgain}
           onClick={() => (settled ? onLeave() : waitAgain())}
         >
+          처음으로
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** 떠 있던 번호를 운영자용 화면에서 접수하거나 취소했을 때. 잠깐 알리고 다음 팀을 위해 첫 화면으로 돌아간다 [확정 2026-12-29] */
+function NumberEnd({
+  no,
+  cancelled,
+  target,
+  onLeave,
+}: {
+  no: number
+  cancelled: boolean
+  target: ReactNode
+  onLeave: () => void
+}) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const leave = useEffectEvent(onLeave)
+  useEffect(() => {
+    // 앞 화면의 버튼이 사라졌으므로 키보드와 화면 읽기 위치를 새 제목으로 옮긴다
+    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+    const timer = window.setTimeout(leave, ACCEPTED_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return (
+    <section className="join-page page-with-bar">
+      <div className="page-stack">
+        <div className="card join-number">
+          <h1 ref={titleRef} tabIndex={-1} className="join-title">
+            <strong>
+              <span className="join-no">{no}</span>번
+            </strong>{' '}
+            <span className="join-end">{cancelled ? '취소됐어요' : '접수됐어요'}</span>
+          </h1>
+          <p className="join-show">
+            {cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 직원에게 번호를 말해 주세요.'}
+          </p>
+        </div>
+        {!cancelled && (
+          <section className="card join-summary" aria-label="달성 점수">
+            <dl className="rule-list">
+              <dt>달성 점수</dt>
+              <dd>{target}</dd>
+            </dl>
+          </section>
+        )}
+      </div>
+      <div className="action-bar join-bar join-bar--one">
+        <button type="button" className="button button--accent action-next" onClick={(e) => isFirstPress(e) && onLeave()}>
           처음으로
         </button>
       </div>
