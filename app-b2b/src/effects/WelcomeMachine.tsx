@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import { LeverPicture } from './Lever'
-import { MachineBody } from './MachineBody'
+import { MachinePicture } from './MachinePicture'
 import { prefersReducedMotion } from './reducedMotion'
-import './gacha.css'
 
 /** 가만히 있는 시간과 흔들리는 시간 [제안]. 흔들리는 모습은 gacha.css 의 gacha--running (레버 0.7초, 캡슐 0.68초) */
 const REST_MS = 5000
@@ -17,14 +15,5 @@ export function WelcomeMachine({ left, total }: { left: number; total: number })
     return () => window.clearTimeout(timer)
   }, [shaking])
 
-  return (
-    <div className={`gacha welcome-machine${shaking ? ' gacha--running' : ''}`} aria-hidden="true">
-      <div className="gacha-machine">
-        <MachineBody left={left} total={total} />
-        <div className="gacha-lever" data-disabled="true">
-          <LeverPicture />
-        </div>
-      </div>
-    </div>
-  )
+  return <MachinePicture className={`welcome-machine${shaking ? ' gacha--running' : ''}`} left={left} total={total} />
 }

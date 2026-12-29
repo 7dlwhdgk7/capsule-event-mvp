@@ -1,18 +1,45 @@
-/* 한꺼번에 뽑은 캡슐들 (B-07 연출, Task 15). 볼러 앱에서 복사해 왔다. 기계가 있던 자리를 그대로 쓰고, 많으면 아래로 길어진다.
+/* 한꺼번에 뽑은 캡슐들 (B-07 연출, Task 15). 작아진 기계 아래에 쏟아지고 [확정 2026-12-29], 많으면 아래로 길어진다.
    한 줄에 3개(넓은 화면은 4개), 덜 찬 줄은 가운데로 */
-.tray {
+.tray-stage {
   --columns: 3;
   --capsule: 56px;
+  --cell: 84px;
+}
+
+/* 캡슐이 몇 개든 아래 버튼까지 한 화면에 보이게, 남는 높이만큼만 커진다. 너무 많으면 가장 작은 크기로 두고 화면이 길어진다.
+   --tray-rest = 기계와 캡슐을 뺀 나머지 높이 */
+.tray-machine {
+  --tray-rest: 316px;
+  --largest: 210px;
+  /* 올림을 모르는 옛 브라우저에서는 조금 넉넉히 센다 */
+  --rows: calc((var(--capsules) + var(--columns) - 1) / var(--columns));
+  --machine-height: clamp(
+    110px,
+    calc(var(--screen) - var(--tray-rest) - var(--rows) * (var(--cell) + 8px)),
+    var(--largest)
+  );
+}
+
+@supports (width: round(up, 1px, 1px)) {
+  .tray-machine {
+    --rows: round(up, var(--capsules) / var(--columns), 1);
+  }
+}
+
+/* 아주 짧은 휴대폰이나 크게 확대한 화면에서는 캡슐이 먼저다 */
+@media (max-height: 600px) {
+  .tray-stage .tray-machine {
+    display: none;
+  }
+}
+
+.tray {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-content: center;
   justify-content: center;
   justify-self: center;
   width: min(100%, 720px);
-  min-height: var(--machine-height);
-  /* 위로는 "캡슐 5개가 나왔어요"와 안내 한 줄, 아래로는 '모두 열기'까지 함께 보이게 */
-  scroll-margin-block: 77px 95px;
   /* 많아서 화면을 끝까지 내려도 마지막 줄이 아래 버튼 막대에 붙지 않게 */
   margin: 0 0 16px;
   padding: 0;
@@ -26,7 +53,7 @@
   display: grid;
   flex: 0 0 calc((100% - 8px * (var(--columns) - 1)) / var(--columns));
   min-width: 0;
-  min-height: 84px;
+  min-height: var(--cell);
   /* 차례로 여는 캡슐이 아래에 붙은 '모두 열기'에 가리지 않게 */
   scroll-margin-block: 12px 96px;
 }
@@ -105,13 +132,14 @@
 }
 
 @media (min-width: 768px) {
-  .tray {
+  .tray-stage {
     --columns: 4;
     --capsule: 80px;
+    --cell: 116px;
   }
 
-  .tray-cell {
-    min-height: 116px;
+  .tray-machine {
+    --largest: 340px;
   }
 
   .tray-name {
@@ -121,12 +149,18 @@
 
 /* 200%로 확대했을 때 */
 @media (max-width: 259px) {
-  .tray {
+  .tray-stage {
     --columns: 2;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* 바깥(.gacha)은 1등일 때 흔들리므로(win.css) 안쪽을 움직인다. 바깥에 두면 축하가 끝날 때마다 다시 작아진다 */
+  .tray-machine .gacha-machine {
+    transform-origin: top;
+    animation: tray-machine 0.3s ease-out;
+  }
+
   .tray[data-pouring='true'] .tray-capsule {
     animation: tray-fall 0.45s var(--fall-delay) backwards;
   }
@@ -137,6 +171,13 @@
 
   .tray-cell:has(> .tray-prize) .capsule {
     transition: opacity 0.2s;
+  }
+}
+
+/* 크게 있던 기계가 위로 물러나며 작아진다 */
+@keyframes tray-machine {
+  from {
+    transform: scale(1.5);
   }
 }
 

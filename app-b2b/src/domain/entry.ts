@@ -224,6 +224,11 @@ export function stopDrawing(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['drawing'], (entry) => (entry.drawn > 0 ? null : { status: 'ready' }))
 }
 
+/** 뽑다가 자리를 비운 팀의 남은 장수를 뽑기 대기로 옮긴다 [확정 2026-12-29]. 이벤트는 멈추지 않고, 팀이 돌아오면 이어서 뽑는다 */
+export function postponeDrawing(state: AppState, no: number): AppState | null {
+  return changeEntry(state, no, ['drawing'], () => ({ status: 'ready' }))
+}
+
 /**
  * 뽑고 있는 팀의 뽑기권 1장으로 캡슐 1개를 뽑는다. 결과는 draws 의 마지막 기록이다.
  * 캡슐통, 이벤트 상태, 남은 장수, 뽑기 기록을 한 번에 바꿔서 서로 어긋나지 않게 한다.

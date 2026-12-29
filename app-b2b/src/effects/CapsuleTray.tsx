@@ -53,8 +53,8 @@ export function CapsuleTray({
     ;(cell ?? afterLast.current)?.focus()
   }, [states, afterLast])
 
-  // 짧은 휴대폰에서도 캡슐이 떨어지는 모습이 되도록 다 보이게
-  useEffect(() => bringIntoView(list.current), [])
+  // 크게 확대했거나 아주 낮은 화면에서도 캡슐이 떨어지는 모습이 보이게. 그 밖에는 위의 기계가 보이는 그대로 둔다
+  useEffect(() => bringIntoView(list.current?.children[0]), [])
 
   // 이번에 열리기 시작한 마지막 캡슐
   const latest = states.lastIndexOf('opening')

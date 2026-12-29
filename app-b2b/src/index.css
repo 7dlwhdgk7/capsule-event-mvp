@@ -2909,42 +2909,37 @@ a.button {
   font-variant-numeric: tabular-nums;
 }
 
-.award-sum,
-.award-names {
-  display: grid;
-  gap: 8px;
+/* 볼러마다 몇 장인지 크게, 왜 그런지는 그 아래에 작게 [확정 2026-12-29] */
+.award-shares {
   width: min(100%, 420px);
   margin: 0;
-}
-
-.award-sum > div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--gap);
-}
-
-.award-sum dd {
-  margin: 0;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 어떤 미션인지는 셈 아래에 볼러마다 한 줄 */
-.award-names {
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
+  padding: 0;
   list-style: none;
 }
 
-.award-names li {
-  display: flex;
-  gap: var(--gap);
+.award-shares li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--gap);
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
 }
 
-.award-names strong {
-  flex: none;
-  min-width: 3.5em;
-  font-weight: 700;
+.award-tickets {
+  font-size: var(--fs-title);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.award-why {
+  color: var(--text-sub);
+  text-align: center;
+}
+
+.award-shares .award-why {
+  grid-column: 1 / -1;
+  text-align: start;
 }
 
 .award-page .award-fix {
@@ -3335,12 +3330,6 @@ a.button {
 
   .stepper-head {
     flex-wrap: wrap;
-  }
-
-  /* 뽑기권 알리기: 이름은 볼러 아래 줄에 */
-  .award-names li {
-    flex-direction: column;
-    gap: 0;
   }
 
   .award-card h1 strong {

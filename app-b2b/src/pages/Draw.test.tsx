@@ -758,8 +758,16 @@ describe('여러 장 뽑기 (Task 15)', () => {
     // 색은 등급과 상관없이 무작위로 고른다 (이 테스트에서 무작위 값은 늘 마지막 것)
     const colors = Array.from({ length: 4 }, () => '5')
     expect(trayColors()).toEqual(colors)
-    // 기계와 접어 둔 칸 대신 캡슐만 보인다. 열기 전에는 상품도 빛의 색도 드러나지 않는다
-    expect(machine()).toBeNull()
+    // 기계는 위에 작게 남고 [확정 2026-12-29], 접어 둔 칸은 없다. 열기 전에는 상품도 빛의 색도 드러나지 않는다
+    const picture = document.querySelector('.tray-machine')!
+    expect(picture.compareDocumentPosition(document.querySelector('.tray')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(picture).toHaveAttribute('aria-hidden', 'true')
+    // 기계는 캡슐 개수만큼 작아져 아래 버튼까지 한 화면에 보인다. 1등의 흔들림이 끝난 뒤 다시 작아지지 않게 안쪽만 움직인다
+    expect(document.querySelector<HTMLElement>('.tray-stage')!.style.getPropertyValue('--capsules')).toBe('4')
+    expect(trayCss).toMatch(/--rows: round\(up, var\(--capsules\) \/ var\(--columns\), 1\)/)
+    expect(trayCss).toMatch(/\.tray-machine \.gacha-machine \{[^}]*animation: tray-machine/)
+    expect(trayCss).not.toMatch(/\.tray-machine \{[^}]*animation:/)
+    expect(screen.queryByText(/남은 캡슐/)).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(FIRST)
     expect(document.querySelector('[style*="--light"]')).toBeNull()
 
@@ -982,7 +990,8 @@ describe('여러 장 뽑기 (Task 15)', () => {
     show(drawing(12))
     const into = vi.spyOn(Element.prototype, 'scrollIntoView')
     pour()
-    expect(into.mock.contexts.at(-1)).toBe(document.querySelector('.tray'))
+    // 쏟아질 때는 첫 캡슐만 보이면 움직이지 않는다. 위의 기계가 가려지지 않게
+    expect(into.mock.contexts.at(-1)).toBe(document.querySelectorAll('.tray-cell')[0])
     const calls = into.mock.calls.length
     press('3번째 캡슐 열기')
     wait(POP)

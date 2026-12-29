@@ -351,6 +351,73 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     expect(title()).toBe('뽑기를 마쳤어요 1번')
   })
 
+  it("'나중에 이어 뽑기'를 누르면 첫 화면으로 가고, 이어서 뽑으면 뽑기권 안내 없이 남은 장수부터다", () => {
+    start(DRAWING)
+    drop()
+    openCapsule()
+    lookAt('operator')
+    press('나중에 이어 뽑기')
+    expect(screen.getByRole('status')).toHaveTextContent(/^1번의 남은 뽑기 1장을 뽑기 대기로 옮겼어요\.$/)
+    lookAt('bowler')
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(readInUse()).toBeNull()
+
+    lookAt('operator')
+    follow(/^1번 1장/)
+    press('1장 이어서 뽑기')
+    lookAt('bowler')
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 1장')
+  })
+
+  it('열지 않은 캡슐이 있으면 다 열어야 다음 팀이 시작한다고 알리고, 다 열면 그 말도 사라진다', () => {
+    start(DRAWING)
+    drop()
+    lookAt('operator')
+    press('나중에 이어 뽑기')
+    expect(screen.getByRole('status')).toHaveTextContent(/^1번의 남은 뽑기 1장을 뽑기 대기로 옮겼어요\.$/)
+    expect(region('1번 뽑는 중')).toHaveTextContent(
+      '볼러용 화면에서 캡슐을 열고 있어요.팀이 자리에 없으면 대신 열어 주세요. 다 열어야 다음 팀이 시작할 수 있어요.',
+    )
+    lookAt('bowler')
+    openCapsule()
+    wait(1500)
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    lookAt('operator')
+    expect(screen.queryByRole('region', { name: '1번 뽑는 중' })).not.toBeInTheDocument()
+    expect(group('뽑기 대기')).toHaveTextContent('1번 1장')
+    expect(screen.getByRole('main')).not.toHaveTextContent('열어 주세요')
+  })
+
+  it('누르는 사이에 마지막 1등이 나왔으면 보관한 장수를 알리고, 무엇이 나왔는지는 드러내지 않는다', () => {
+    start(ONE_LEFT)
+    lookAt('operator')
+    expect(saveState(drawForEntry(saved(), NOW.toString(), pickFirst)!)).toBe(true)
+    press('나중에 이어 뽑기')
+    expect(entry(1)).toMatchObject({ status: 'ready', awarded: 4, drawn: 3 })
+    expect(screen.getByRole('status')).toHaveTextContent('1번의 남은 뽑기 1장을 뽑기 대기로 옮겼어요.')
+  })
+
+  it('열지 않은 캡슐이 있을 때 이벤트를 멈췄으면 팀이 자리에 없다고 하지 않는다', () => {
+    start(DRAWING)
+    drop()
+    lookAt('operator')
+    press('잠시 멈추기')
+    confirm('잠시 멈추기')
+    expect(region('1번 뽑는 중')).toHaveTextContent('볼러용 화면에서 캡슐을 열고 있어요.')
+    expect(region('1번 뽑는 중')).not.toHaveTextContent('자리에 없으면')
+  })
+
+  it('누르는 사이에 볼러가 마지막 장을 뽑았으면 옮길 것이 없다고 알린다', () => {
+    start(drawForEntry(DRAWING, NOW.toString())!)
+    lookAt('operator')
+    // 운영자용 화면이 새로 그려지기 전에 볼러용 화면이 저장했다
+    expect(saveState(drawForEntry(saved(), NOW.toString())!)).toBe(true)
+    press('나중에 이어 뽑기')
+    expect(screen.getByRole('status')).toHaveTextContent('그사이 1번이 모두 뽑아 남은 뽑기가 없어요.')
+    expect(entry(1).status).toBe('done')
+  })
+
   it("'성공 확인으로 돌아가기'를 누르면 첫 화면으로 가고, 뽑기권은 쓰지 않는다", () => {
     start(DRAWING)
     lookAt('operator')

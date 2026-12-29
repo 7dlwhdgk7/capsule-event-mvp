@@ -11,6 +11,7 @@ import {
   leftoverTickets,
   pauseEvent,
   resumeEvent,
+  postponeDrawing,
   stopDrawing,
   ticketsLeft,
   voidLeftovers,
@@ -75,6 +76,8 @@ export default function StaffHome() {
   // 다 뽑았지만 볼러가 아직 열지 않은 번호. 열 때까지는 뽑는 중으로 두고, 무엇이 나왔는지 드러내지 않는다 [제안]
   const openingNo = useOpening()
   const opening = openingNo !== drawing?.no ? openingNo : null
+  // 마지막 1등이 나와 보관된 것과 구별한다. 무엇이 나왔는지는 다 열 때까지 드러내지 않는다
+  const postponed = state.status === 'open' && entries.some((e) => e.no === opening && e.status === 'ready')
   // 뽑기를 시작했다는 알림은 그 팀이 끝나면 거둔다. 이 화면은 하루 종일 켜 두므로 지난 말이 남아 있으면 헷갈린다
   const drawingNo = drawing?.no ?? opening
   const [seenNo, setSeenNo] = useState(drawingNo)
@@ -117,13 +120,15 @@ export default function StaffHome() {
       </p>
 
       {!notOpened && <EventState drawing={drawing} onDone={report} />}
-      {drawingCard && <Drawing entry={drawingCard} onAsk={(asking) => setVoiding(asking ? drawingCard : null)} onVoid={report} />}
+      {drawingCard && <Drawing entry={drawingCard} onAsk={(asking) => setVoiding(asking ? drawingCard : null)} onDone={report} />}
       {opening !== null && !drawingCard && (
         <section className="card staff-drawing" aria-labelledby="staff-opening-title">
           <h2 id="staff-opening-title" className="section-title">
             {opening}번 뽑는 중
           </h2>
           <p>볼러용 화면에서 캡슐을 열고 있어요.</p>
+          {/* 뽑기를 미룬 팀은 자리에 없을 수 있다. 다 열면 이 칸과 함께 사라진다 */}
+          {postponed && <p>팀이 자리에 없으면 대신 열어 주세요. 다 열어야 다음 팀이 시작할 수 있어요.</p>}
         </section>
       )}
 
@@ -368,11 +373,11 @@ function NumberLink({ no, to, isNew = false, children }: { no: number; to: strin
 function Drawing({
   entry,
   onAsk,
-  onVoid,
+  onDone,
 }: {
   entry: Entry
   onAsk: (asking: boolean) => void
-  onVoid: (done: string) => void
+  onDone: (done: string) => void
 }) {
   const { update, saveFailed } = useAppState()
   const navigate = useNavigate()
@@ -380,6 +385,19 @@ function Drawing({
   if (failed && !saveFailed) setFailed(false) // 다시 저장이 되면 알림을 거둔다
   const { no, drawn } = entry
   const left = ticketsLeft(entry)
+  const postpone = () => {
+    // 누르는 순간 볼러가 더 뽑았을 수 있어, 옮긴 장수를 알린다
+    let kept = 0
+    const saved = update((s) => {
+      const next = postponeDrawing(s, no)
+      const now = s.entries.find((e) => e.no === no)
+      // 그 순간 마지막 1등이 나왔으면 이미 뽑기 대기로 옮겨져 있다. 그때도 남은 장수를 알린다
+      if (now) kept = ticketsLeft(now)
+      return next ?? s
+    })
+    if (!saved) return setFailed(true)
+    onDone(kept > 0 ? `${no}번의 남은 뽑기 ${kept}장을 뽑기 대기로 옮겼어요.` : `그사이 ${no}번이 모두 뽑아 남은 뽑기가 없어요.`)
+  }
 
   return (
     <section className="card staff-drawing" aria-labelledby="staff-drawing-title">
@@ -407,6 +425,12 @@ function Drawing({
             성공 확인으로 돌아가기
           </button>
         )}
+        {/* 뽑다가 자리를 비운 팀 때문에 다음 팀이 기다리지 않게 [확정 2026-12-29]. 다시 시작할 수 있으므로 확인 창은 없다 */}
+        {drawn > 0 && (
+          <button type="button" className="button button--line" onClick={(e) => isFirstPress(e) && postpone()}>
+            나중에 이어 뽑기
+          </button>
+        )}
         <ConfirmButton
           label={`남은 ${left}장 취소`}
           title={`남은 ${left}장을 취소할까요?`}
@@ -428,7 +452,7 @@ function Drawing({
               return next ?? s
             })
             if (saved) {
-              onVoid(voided > 0 ? `${no}번의 남은 뽑기권 ${voided}장을 취소했어요.` : `그사이 ${no}번이 모두 뽑아 취소할 뽑기권이 없어요.`)
+              onDone(voided > 0 ? `${no}번의 남은 뽑기권 ${voided}장을 취소했어요.` : `그사이 ${no}번이 모두 뽑아 취소할 뽑기권이 없어요.`)
             }
             return saved
           }}

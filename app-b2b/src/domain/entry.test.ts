@@ -24,6 +24,7 @@ import {
   resumeEvent,
   setupOf,
   startDrawing,
+  postponeDrawing,
   stopDrawing,
   ticketsLeft,
   timesAllowed,
@@ -385,6 +386,18 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
     expect(stopDrawing(must(drawForEntry(two, NOW, pickFirst)), 1)).toBeNull()
   })
 
+  it('뽑다가 자리를 비운 팀은 남은 장수를 그대로 두고 뽑기 대기로 옮겨, 이벤트를 멈추지 않고 다른 팀을 부른다 [확정 2026-12-29]', () => {
+    const both = must(judgeEntry(join(bowling(), [[]]), 1, PASSED))
+    const drawing = must(drawForEntry(must(startDrawing(both, 1)), NOW, pickFirst))
+    const later = must(postponeDrawing(drawing, 1))
+    expect(entryOf(later, 1)).toEqual({ ...entryOf(drawing, 1), status: 'ready' })
+    expect(later).toMatchObject({ status: 'open', draws: drawing.draws, box: drawing.box, resultNo: null })
+    expect(entryOf(must(startDrawing(later, 1)), 1)).toEqual(entryOf(drawing, 1))
+    // 뽑는 중인 번호만 옮긴다
+    expect(postponeDrawing(later, 1)).toBeNull()
+    expect(postponeDrawing(drawing, 2)).toBeNull()
+  })
+
   it('다른 팀 번호에 잘못 눌렀으면 성공 확인을 지우고 볼링 중으로 되돌린다', () => {
     const before = bowling()
     const both: Judgement = { ...PASSED, teamSucceeded: ['two-480'] }
@@ -639,6 +652,7 @@ describe('여러 팀', () => {
     drawForEntry(drawing.state, NOW, pickFirst)
     drawRest(drawing.state, NOW, pickFirst)
     stopDrawing(drawing.state, 1)
+    postponeDrawing(drawing.state, 1)
     clearJudgement(drawing.state, 1)
     pauseEvent(drawing.state)
     drawing.unchanged()
@@ -676,6 +690,7 @@ describe('여러 팀', () => {
           }),
         () => startDrawing(state, no),
         () => (int(5) === 0 ? stopDrawing(state, no) : null),
+        () => (int(5) === 0 ? postponeDrawing(state, no) : null),
         () => (int(5) === 0 ? clearJudgement(state, no) : null),
         () => drawForEntry(state, NOW, random),
         () => drawForEntry(state, NOW, random),

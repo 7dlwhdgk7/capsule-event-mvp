@@ -18,6 +18,7 @@ import {
   startDrawing,
   stopDrawing,
 } from '../domain/entry'
+import { cancelOpen, changeSetup, openEvent as openAgain } from '../domain/event'
 import type { AppState, EventSetup } from '../domain/types'
 import { STORAGE_KEY, saveState } from '../storage/store'
 
@@ -40,13 +41,13 @@ const GO = '뽑으러 가기'
 const NEXT_MS = 500
 const FIX = '맞지 않으면 뽑기 전에 직원에게 말해 주세요.'
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
-/** 셈 줄: "기본 4장" */
-const sums = () => [...document.querySelectorAll('.award-sum > div')].map((row) => [...row.children].map((c) => c.textContent).join(' '))
-/** 성공한 미션 줄: "볼러 1 더블 스타트 · 터키" */
-const names = () =>
+/** 볼러마다의 줄: "볼러 1 4장 기본 2장 + 더블 스타트 · 터키" */
+const shares = () =>
   screen
     .queryAllByRole('listitem')
     .map((li) => li.textContent!.replace(/\s+/g, ' ').trim())
+/** 볼러가 한 명이면 줄을 나누지 않고 까닭만 적는다 */
+const why = () => document.querySelector('p.award-why')?.textContent!.replace(/\s+/g, ' ')
 /** 운영자용 창에서 저장한 것이 볼러용 창에 전해진다 */
 const otherSaves = (state: AppState) => {
   act(() => void saveState(state))
@@ -65,46 +66,58 @@ afterEach(() => {
 })
 
 describe('무엇을 알리는지', () => {
-  it('뽑기권 장수, 기본과 성공한 미션의 장수, 볼러마다 성공한 미션의 이름을 보여 준다', () => {
+  it('팀의 뽑기권 장수와, 볼러마다 몇 장이고 왜 그런지 보여 준다', () => {
     show(judged(TWO, [['double', 'turkey'], ['zero']]))
     expect(title()).toBe('1번 성공 확인 뽑기권 7장')
-    expect(sums()).toEqual(['기본 4장', '성공한 미션 3장'])
-    expect(names()).toEqual(['볼러 1 더블 스타트 · 터키', '볼러 2 끝자리 0'])
+    expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 3장 기본 2장 + 끝자리 0'])
     expect(document.body).toHaveTextContent(FIX)
     // 아직 뽑기 화면이 아니다
     expect(screen.queryByRole('button', { name: '한 장 뽑기' })).not.toBeInTheDocument()
   })
 
-  it('성공한 미션이 없는 볼러는 적지 않는다. 고르고 실패한 미션도 적지 않는다', () => {
+  it('성공한 미션이 없는 볼러도 기본 장수를 알린다. 고르고 실패한 미션은 적지 않는다', () => {
     show(judged(TWO, [[], ['zero']]))
-    expect(sums()).toEqual(['기본 4장', '성공한 미션 1장'])
-    expect(names()).toEqual(['볼러 2 끝자리 0'])
+    expect(shares()).toEqual(['볼러 1 2장 기본 2장', '볼러 2 3장 기본 2장 + 끝자리 0'])
     expect(document.body).not.toHaveTextContent('더블 스타트')
   })
 
-  it('히든 미션은 볼러의 줄에 함께 적고, 여러 번 성공했으면 횟수를, 팀 미션은 팀 줄에 적는다', () => {
+  it('히든 미션은 그 볼러의 장수에, 팀 미션은 팀 줄에 센다. 여러 번 성공했으면 횟수를 적고, 모두 더하면 받은 장수다', () => {
     show(judged(TWO, [['double', 'perfect'], ['seven-ten', 'seven-ten']], ['two-480', 'two-480', 'team-perfect']))
     expect(title()).toBe('1번 성공 확인 뽑기권 11장')
-    expect(sums()).toEqual(['기본 4장', '성공한 미션 7장'])
-    expect(names()).toEqual(['볼러 1 더블 스타트 · 퍼펙트', '볼러 2 칠 텐 2번', '팀 2인 480점 이상 2번 · 팀 퍼펙트'])
+    expect(shares()).toEqual([
+      '볼러 1 4장 기본 2장 + 더블 스타트 · 퍼펙트',
+      '볼러 2 4장 기본 2장 + 칠 텐 2번',
+      '팀 3장 2인 480점 이상 2번 · 팀 퍼펙트',
+    ])
   })
 
-  it('혼자 온 볼러에게는 볼러 1이라고 하지 않는다', () => {
+  it('번호를 받은 뒤 이벤트 내용이 바뀌었어도 받을 때의 규칙으로 센 장수를 적는다', () => {
+    const before = cancelOpen(TWO)!
+    const missions = SETUP.missions.filter((m) => m.id !== 'double')
+    const reopened = openAgain(changeSetup(before, { ...before.setup, baseDraws: 3, missions }))!
+    show(judged(reopened, [['double', 'turkey'], ['zero']]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 7장')
+    expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 3장 기본 2장 + 끝자리 0'])
+  })
+
+  it('혼자 온 볼러에게는 볼러 1이라고 하지 않고 까닭만 적는다', () => {
     show(judged(bowling([['double']]), [['double']]))
     expect(title()).toBe('1번 성공 확인 뽑기권 3장')
-    expect(names()).toEqual(['더블 스타트'])
+    expect(shares()).toEqual([])
+    expect(why()).toBe('기본 2장 + 더블 스타트')
+    expect(screen.getByRole('main')).not.toHaveTextContent('볼러 1')
   })
 
-  it('성공한 미션이 없으면 0장이라고 알리고 이름 줄을 비워 두지 않는다', () => {
-    show(judged(TWO, [[], []]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 4장')
-    expect(sums()).toEqual(['기본 4장', '성공한 미션 0장'])
-    expect(screen.queryByRole('list', { name: '성공한 미션' })).not.toBeInTheDocument()
+  it('기본 뽑기권이 없는 이벤트에서는 기본을 말하지 않고, 0장인 볼러에게는 까닭을 적는다', () => {
+    const noBase = { ...SETUP, baseDraws: 0 }
+    show(judged(bowling([['double'], ['zero']], noBase), [['double'], []]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 1장')
+    expect(shares()).toEqual(['볼러 1 1장 더블 스타트', '볼러 2 0장 성공한 미션 없음'])
   })
 
   it('미션이 없는 이벤트에서는 미션을 말하지 않는다', () => {
     show(judged(bowling([[], []], { ...SETUP, missions: [] }), [[], []]))
-    expect(sums()).toEqual(['기본 4장'])
+    expect(shares()).toEqual(['볼러 1 2장 기본 2장', '볼러 2 2장 기본 2장'])
     expect(screen.getByRole('main')).not.toHaveTextContent('미션')
   })
 })
@@ -199,7 +212,7 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
     otherSaves(judged(saved(), [['double', 'turkey'], []]))
     lookAt('bowler')
     expect(title()).toBe('1번 성공 확인 뽑기권 6장')
-    expect(names()).toEqual(['볼러 1 더블 스타트 · 터키'])
+    expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 2장 기본 2장'])
   })
 
   it('장수가 같아도 성공한 미션이 달라졌으면 다시 알린다', () => {
@@ -208,7 +221,7 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
     // 볼러용 창이 잠깐 끊겨 돌아간 때를 못 본 채로 고친 내용만 받았다
     otherSaves(judged(stopDrawing(saved(), 1)!, [['turkey'], []]))
     expect(title()).toBe('1번 성공 확인 뽑기권 5장')
-    expect(names()).toEqual(['볼러 1 터키'])
+    expect(shares()).toEqual(['볼러 1 3장 기본 2장 + 터키', '볼러 2 2장 기본 2장'])
   })
 
   it('잠시 멈추면 첫 화면으로 가고, 다시 시작하면 처음부터 알린다', () => {

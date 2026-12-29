@@ -11,6 +11,7 @@ import { SETTLE_MS, useSettled } from './useSettled'
 /**
  * 성공 확인을 마친 팀에게, 뽑기 전에 뽑기권이 몇 장이고 왜 그런지 먼저 알린다 [확정 2026-12-29].
  * 직원이 '뽑기 시작'을 누르면 볼러용 화면에 저절로 나오고, 볼러가 '뽑으러 가기'를 누르면 뽑기 화면으로 간다.
+ * 누가 몇 장을 뽑으면 되는지 볼러마다 적는다. 뽑는 순서는 팀이 정한다 [확정 2026-12-29].
  * 첫 캡슐을 뽑으면 성공 확인을 고칠 수 없으므로, 맞지 않으면 그 전에 말하게 한다 [제안].
  */
 export function AwardPage({
@@ -25,23 +26,24 @@ export function AwardPage({
 }) {
   const { state } = useAppState()
   const setup = setupOf(state, entry)
-  const { base } = countAward(setup, {
-    passed: entry.passed === true,
-    succeeded: entry.players.map((p) => p.succeeded),
-    teamSucceeded: entry.teamSucceeded,
-  })
-  const extra = entry.awarded - base
 
   /** "9/X", 여러 번 성공한 히든 미션은 "퍼펙트 2번". 횟수만 다음 줄로 넘어가지 않게 붙임 빈칸을 쓴다 */
   const namesIn = (ids: readonly string[], isTeam: boolean) =>
     setup.missions
       .filter((m) => (m.kind === 'team') === isTeam && ids.includes(m.id))
       .map((m) => (timesOf(ids, m.id) > 1 ? `${nameOf(m)}\u00a0${timesOf(ids, m.id)}번` : nameOf(m)))
-  const alone = entry.players.length === 1
-  const lines = [
-    ...entry.players.map((p, i) => ({ who: `볼러 ${i + 1}`, names: namesIn(p.succeeded, false) })),
-    { who: '팀', names: namesIn(entry.teamSucceeded, true) },
-  ].filter(({ names }) => names.length > 0)
+  const count = (succeeded: string[][], teamSucceeded: string[]) =>
+    countAward(setup, { passed: entry.passed === true, succeeded, teamSucceeded }).total
+  const { baseDraws } = setup
+  const shares = entry.players.map((p, i) => ({
+    who: `볼러 ${i + 1}`,
+    tickets: count([p.succeeded], []),
+    base: baseDraws,
+    names: namesIn(p.succeeded, false),
+  }))
+  // 팀 미션의 뽑기권은 누구의 것도 아니므로 따로 적는다
+  const team = count([], entry.teamSucceeded)
+  if (team > 0) shares.push({ who: '팀', tickets: team, base: 0, names: namesIn(entry.teamSucceeded, true) })
 
   // 다른 화면의 버튼을 누르던 손이, 막 바뀐 이 화면을 읽기도 전에 넘기지 않게 잠깐 막아 둔다
   const { settled, waitAgain } = useSettled(SETTLE_MS, !changed)
@@ -58,25 +60,17 @@ export function AwardPage({
         <h1 ref={titleRef} tabIndex={-1} className="join-title">
           {entry.no}번 성공 확인 <strong>뽑기권 {entry.awarded}장</strong>
         </h1>
-        <dl className="award-sum">
-          <div>
-            <dt>기본</dt>
-            <dd>{base}장</dd>
-          </div>
-          {setup.missions.length > 0 && (
-            <div>
-              <dt>성공한 미션</dt>
-              <dd>{extra}장</dd>
-            </div>
-          )}
-        </dl>
-        {lines.length > 0 && (
-          <ul className="award-names" aria-label="성공한 미션">
-            {lines.map(({ who, names }) => (
-              <li key={who}>
-                {!alone && <strong>{who}</strong>}{' '}
-                <span>
-                  <NameLine names={names} />
+        {shares.length === 1 ? (
+          <p className="award-why">
+            <Why {...shares[0]} />
+          </p>
+        ) : (
+          <ul className="award-shares" aria-label="볼러마다 뽑는 장수">
+            {shares.map((share) => (
+              <li key={share.who}>
+                <strong>{share.who}</strong> <strong className="award-tickets">{share.tickets}장</strong>{' '}
+                <span className="award-why">
+                  <Why {...share} />
                 </span>
               </li>
             ))}
@@ -96,5 +90,17 @@ export function AwardPage({
         </button>
       </div>
     </div>
+  )
+}
+
+/** 왜 이 장수인지: "기본 2장 + 9/X · XXX" */
+function Why({ base, names }: { base: number; names: readonly string[] }) {
+  if (base === 0 && names.length === 0) return '성공한 미션 없음'
+  return (
+    <>
+      {base > 0 && `기본 ${base}장`}
+      {base > 0 && names.length > 0 && ' + '}
+      <NameLine names={names} />
+    </>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { Ref } from 'react'
+import type { CSSProperties, Ref } from 'react'
 import { Navigate, useNavigate, useNavigationType } from 'react-router-dom'
 import { AwardPage } from '../components/AwardPage'
 import { Fold } from '../components/Fold'
@@ -16,6 +16,7 @@ import { CHEER_MS, JACKPOT_GRADE, JACKPOT_MS } from '../effects/confetti'
 import { CAPSULE_OPEN_MS, CAPSULE_STOP_MS, GachaMachine } from '../effects/GachaMachine'
 import type { GachaPhase, GachaRun } from '../effects/GachaMachine'
 import { Jackpot } from '../effects/Jackpot'
+import { MachinePicture } from '../effects/MachinePicture'
 import { prefersReducedMotion } from '../effects/reducedMotion'
 import { useTray } from '../effects/useTray'
 import { ROUTES } from '../routes'
@@ -45,7 +46,7 @@ type Run = GachaRun & {
   all: boolean
   /** 뽑기 전 상태. 캡슐을 열 때까지는 이것을 보여 준다 */
   before: AppState
-  /** 기계의 모습에 더해, cheering: 1등이라 “대박!”이 떠 있음 / rest: 상품이 앞에 있고 다음 장을 뽑을 수 있음 / tray: 기계 대신 쏟아진 캡슐들을 보여 줌 */
+  /** 기계의 모습에 더해, cheering: 1등이라 “대박!”이 떠 있음 / rest: 상품이 앞에 있고 다음 장을 뽑을 수 있음 / tray: 작아진 기계 아래에 쏟아진 캡슐들을 보여 줌 */
   phase: Exclude<GachaPhase, 'ready'> | 'cheering' | 'rest' | 'tray'
 }
 
@@ -75,10 +76,11 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // 한꺼번에 뽑으면 캡슐이 쏟아지고 하나씩 또는 '모두 열기'로 열기 / 연출을 건너뛰는 '빠르게 열기'는 두지 않기 /
 // 1등은 “대박!”이 먼저 나온 뒤 상품과 폭죽(약 4초) / 2~4등은 등급이 높을수록 화려하게 / '모두 열기'는 1등에서 멈춰 축하하고 이어서.
 // [확정 2026-12-24]: 비스듬히 본 기계 / 다른 화면과 같은 밝은 바탕, 1등의 “대박!” 1초만 어둡게 / 캡슐이 나오는 2초 동안 “두근두근 / 캡슐을 뽑고 있어요”.
-// [확정 2026-12-29]: 첫 캡슐을 뽑기 전에, 뽑기권이 몇 장이고 어떤 미션이 성공했는지 먼저 알린다 (AwardPage).
+// [확정 2026-12-29]: 첫 캡슐을 뽑기 전에, 뽑기권이 몇 장이고 어떤 미션이 성공했는지 볼러마다 먼저 알린다 (AwardPage) /
+// 한꺼번에 뽑으면 기계가 위에 작게 남고 그 아래에 캡슐이 쏟아진다 / 캡슐이 쏟아진 뒤에도 '남은 뽑기 0장'은 그대로 둔다.
 // 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
 // 저장하지 못한 결과는 보이지 않는다.
-// 운영자용 화면에서 이벤트를 멈추거나 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
+// 운영자용 화면에서 이벤트를 멈추거나, 뽑기를 나중으로 미루거나, 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
 // 이미 뽑은 캡슐은 끝까지 열어 보여 준 뒤에 결과나 첫 화면으로 간다.
 /** 어느 번호의 어떤 성공 확인인지. 직원이 고쳐서 다시 시작하면 달라진다 */
 const awardOf = (e: Entry) => JSON.stringify([e.no, e.awarded, e.players.map((p) => p.succeeded), e.teamSucceeded])
@@ -126,8 +128,8 @@ export default function Draw() {
   const entry = run ? view.entries.find((e) => e.no === run.no) : drawingEntry(view)
   const result = resultEntry(state)
 
-  if (run?.phase === 'tray' && entry && drawn.length > 0) {
-    return <Tray key={run.id} entry={entry} records={drawn} still={run.still} onRun={setRun} />
+  if (run?.phase === 'tray' && entry && view.box && drawn.length > 0) {
+    return <Tray key={run.id} entry={entry} box={view.box} records={drawn} still={run.still} onRun={setRun} />
   }
   if (entry && view.box) {
     const award = awardOf(entry)
@@ -153,7 +155,7 @@ export default function Draw() {
     )
   }
   if (result) return <Result key={result.no} entry={result} />
-  // 뽑을 팀이 없다: 운영자가 멈췄거나, 번호를 잘못 불러 되돌렸다
+  // 뽑을 팀이 없다: 운영자가 멈췄거나, 나중에 이어 뽑기로 했거나, 번호를 잘못 불러 되돌렸다
   return <Navigate to={ROUTES.home.path} replace />
 }
 
@@ -273,7 +275,7 @@ function Drawing({
       )
     }
     if (busy) return '캡슐을 열고 있어요.'
-    // 운영자가 이벤트를 멈췄으면 모아 보는 화면 없이 첫 화면으로 간다
+    // 운영자가 이벤트를 멈췄거나 나중으로 미뤘으면 모아 보는 화면 없이 첫 화면으로 간다
     if (over) return resultEntry(state) ? '곧 뽑은 상품을 모아서 보여 드려요.' : ''
     // 뽑을 수 없는 까닭은 버튼 위에 나온다
     return saveFailed ? '' : `레버를 누르면 캡슐이 나와요.${draws.length === 0 ? ' 모든 캡슐에 상품이 있어요.' : ''}`
@@ -371,11 +373,13 @@ function Head({ titleRef, no, left }: { titleRef?: Ref<HTMLHeadingElement>; no: 
 /** 한꺼번에 뽑은 뒤: 쏟아져 나온 캡슐들을 하나씩, 또는 '모두 열기'로 연다 [확정 2026-12-22]. 다 열면 결과 화면으로 넘어간다 */
 function Tray({
   entry,
+  box,
   records,
   still,
   onRun,
 }: {
   entry: Entry
+  box: CapsuleBox
   records: DrawRecord[]
   still: boolean
   onRun: (run: null) => void
@@ -437,7 +441,12 @@ function Tray({
     <div className="page-with-bar draw-page" data-cheering={tray.states.includes('cheering')}>
       {tray.jackpot !== null && <Jackpot key={tray.jackpot} />}
       <Head no={entry.no} left={ticketsLeft(entry)} />
-      <div className="draw-machine">
+      <div className="draw-machine tray-stage" style={{ '--capsules': records.length } as CSSProperties}>
+        <MachinePicture
+          className="tray-machine"
+          left={countAll(box.prizes, box.remaining)}
+          total={countAll(box.prizes, fullRemaining(box.prizes))}
+        />
         <p className="draw-count">캡슐 {records.length}개가 나왔어요</p>
         {/* 캡슐이 많아도 하나씩 열 수 있다는 것이 보이게 캡슐 위에 둔다 */}
         <p className="draw-hint">{hint()}</p>
