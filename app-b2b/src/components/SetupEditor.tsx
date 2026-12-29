@@ -20,13 +20,17 @@ import type { EventSetup, Mission, ScoreRules } from '../domain/types'
 import { useAppState } from '../storage/appStateContext'
 import { createInitialState } from '../storage/store'
 import { Choices } from './Choices'
+import { Fold } from './Fold'
+import { InfoButton, MissionInfoSheet } from './MissionInfo'
 import { ScoreRulesFields } from './ScoreRulesFields'
 import type { ProTexts } from './ScoreRulesFields'
 import { Sheet } from './Sheet'
 import { Stepper } from './Stepper'
 import { TeamScores } from './TeamScores'
+import { noticeText } from './foldText'
+import { nameOf } from './missionText'
 import { PRO_ERROR, setupProblemText } from './problemText'
-import { isFirstPress } from './press'
+import { ignoreHeldEnter, isFirstPress } from './press'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -44,7 +48,7 @@ const SECTIONS: readonly { kind: Kind; title: string; note: string; add: string 
   {
     kind: 'personal',
     title: '사이드 미션',
-    note: `볼러가 미리 고른 미션만 인정해요. 성공하면 ${DRAWS_PER_MISSION}장을 주고, 같은 미션은 한 번만 줘요.`,
+    note: `볼러가 미리 고른 미션만 인정해요. 성공하면 ${DRAWS_PER_MISSION}장, 같은 미션은 한 번만 줘요.`,
     add: '사이드 미션 직접 추가',
   },
   {
@@ -77,6 +81,8 @@ const isBadPro = (text: string) => proOf(text) !== 0 && !isValidScore(proOf(text
 const proText = (score: number) => (score === 0 ? '' : score === BAD_PRO ? '?' : String(score))
 
 type Cell = { mission: Mission; on: boolean }
+
+const isRulesProblem = ({ kind }: SetupProblem) => kind === 'big-handicap' || kind === 'bad-pro'
 
 // 볼러가 볼 이벤트 시트를 꾸미는 칸 (Task 6, B-04·B-05). 실제 볼링장 시트처럼 미션을 ○로 보여 주고 눌러 ●로 켠다.
 // 적는 대로 저장한다.
@@ -115,8 +121,14 @@ export function SetupEditor({
   const [checked, setChecked] = useState<{ missionIds: readonly string[] } | null>(null)
   /** 미션을 빼기 직전의 목록. 다른 것을 고치면 사라진다 */
   const [undo, setUndo] = useState<{ text: string; missions: Mission[] } | null>(null)
-  /** 고치는 중인 미션과 창을 열 때의 모습. 막 추가한 미션(fresh)이면 이름 칸부터 적는다 */
-  const [editTarget, setEditTarget] = useState<{ id: string; fresh: boolean; before: Mission } | null>(null)
+  /** '모두 끄기'로 끈 묶음의 미션. 그 묶음을 다시 모두 켜면 고쳐 둔 글자와 직접 추가한 미션까지 돌아온다 [제안] */
+  const turnedOff = useRef<Partial<Record<Kind, Mission[]>>>({})
+  /** 고치는 중인 미션과 창을 열 때의 모습. 막 추가한 미션(fresh)이면 이름 칸부터 적고, 설명 창에서 넘어왔으면(still) 또 올라오지 않는다 */
+  const [editTarget, setEditTarget] = useState<{ id: string; fresh: boolean; before: Mission; still?: boolean } | null>(null)
+  /** 뜻을 보는 중인 미션 */
+  const [info, setInfo] = useState<Cell | null>(null)
+  /** 점수 규칙은 접어 둔다. 고칠 것이 남은 채로 들어왔거나 다음을 눌러 고치러 가면 펼친다 */
+  const [rulesOpen, setRulesOpen] = useState(() => findSetupProblems(initial).some(isRulesProblem))
 
   const setup: EventSetup = {
     name,
@@ -177,11 +189,17 @@ export function SetupEditor({
   const shownCells = (kind: Kind): Cell[] =>
     locked ? missions.filter((m) => m.kind === kind).map((mission) => ({ mission, on: true })) : cells(kind)
 
+  /** 하나씩 뺀 미션은 뺄 뜻이 있던 것이라, 모두 켜기로 되살리지 않는다 */
+  const forget = (ids: readonly string[]) => {
+    for (const { kind } of SECTIONS) turnedOff.current[kind] = turnedOff.current[kind]?.filter((m) => !ids.includes(m.id))
+  }
+
   const toggle = ({ mission, on }: Cell, byPointer: boolean) => {
     if (!on) {
       change([...missions, mission])
       return
     }
+    forget([mission.id])
     // 직접 추가한 미션은 끄면 시트에서 사라지므로 추가 버튼으로 옮긴다.
     // 칸을 바꾼 추천 미션은 끄면 원래 칸으로 돌아가므로 그 자리로 따라간다
     if (isCustom(mission)) focusTo.current = { id: `add-${mission.kind}`, stay: byPointer }
@@ -189,6 +207,25 @@ export function SetupEditor({
     change(
       missions.filter((m) => m.id !== mission.id),
       `${title(mission)} ${isCustom(mission) ? '지웠어요' : '뺐어요'}.`,
+    )
+  }
+  /** 묶음의 미션을 모두 켠다. 이미 모두 켜져 있으면 모두 끈다 [확정 2026-12-29]. 잘못 눌러도 한 번에 되돌린다 */
+  const toggleAll = (kind: Kind, title: string) => {
+    const all = cells(kind)
+    const off = all.filter((cell) => !cell.on).map((cell) => cell.mission)
+    if (off.length > 0) {
+      const kept = (turnedOff.current[kind] ?? []).filter((m) => !missions.some((on) => on.id === m.id))
+      const added = [...kept, ...off.filter((m) => !kept.some((k) => k.id === m.id))]
+      change([...missions, ...added], `${title} ${count(added.length)}개를 켰어요.`)
+      return
+    }
+    // 칸을 옮긴 미션이 옛 칸의 기억에서 되살아나지 않게, 지금 칸에만 기억한다
+    forget(all.map((cell) => cell.mission.id))
+    turnedOff.current[kind] = all.map((cell) => cell.mission)
+    const mine = all.filter((cell) => isCustom(cell.mission)).length
+    change(
+      missions.filter((m) => m.kind !== kind),
+      `${title} ${count(all.length)}개를 껐어요.${mine > 0 ? ` 직접 추가한 ${count(mine)}개는 지웠어요.` : ''}`,
     )
   }
   const addCustom = (kind: Kind) => {
@@ -230,6 +267,7 @@ export function SetupEditor({
   const removeEditing = () => {
     if (!editing) return
     setEditTarget(null)
+    forget([editing.id])
     const settled = settle(editing)
     const rest = missions.filter((m) => m.id !== editing.id)
     focusTo.current = { id: isCustom(editing) ? `add-${editing.kind}` : `${editing.id}-toggle` }
@@ -260,14 +298,17 @@ export function SetupEditor({
       return
     }
     setChecked({ missionIds: missions.map((m) => m.id) })
-    focusTo.current = { id: firstToFix() }
+    const id = firstToFix()
+    // 접어 둔 칸에 있으면 펼친 뒤에 데려간다
+    if (id === 'setup-handicap-less' || id.startsWith('setup-pro-')) setRulesOpen(true)
+    focusTo.current = { id }
   }
 
   /** 아래에 보이는 이유(setupProblemText)와 같은 문제를 가리키는 칸. 미션이 여럿이면 화면에 보이는 순서로 첫 번째 */
   const firstToFix = (): string => {
     if (has('no-name')) return 'setup-name'
     if (has('bad-score')) return 'setup-score'
-    if (has('big-handicap')) return 'setup-rules-title'
+    if (has('big-handicap')) return 'setup-handicap-less'
     if (has('bad-pro')) return badPro.man ? 'setup-pro-man' : 'setup-pro-woman'
     const inOrder = SECTIONS.flatMap(({ kind }) => missions.filter((m) => m.kind === kind))
     const missing = inOrder.find((m) => has('mission-no-name', m.id))
@@ -415,34 +456,42 @@ export function SetupEditor({
           )}
         </section>
 
-        <ScoreRulesFields
-          rules={setup.scoreRules}
-          pro={proTexts}
-          locked={locked}
-          handicapError={has('big-handicap') ? setupProblemText([{ kind: 'big-handicap' }], false) : null}
-          proErrors={{ man: badPro.man ? PRO_ERROR : null, woman: badPro.woman ? PRO_ERROR : null }}
-          onChange={(part: Partial<ScoreRules>) => edit(setRules)({ ...rules, ...part })}
-          onPro={(part) => edit(setProTexts)({ ...proTexts, ...part })}
-        />
+        <div className="card setup-folds">
+          <ScoreRulesFields
+            rules={setup.scoreRules}
+            pro={proTexts}
+            locked={locked}
+            open={rulesOpen}
+            handicapError={has('big-handicap') ? setupProblemText([{ kind: 'big-handicap' }], false) : null}
+            proErrors={{ man: badPro.man ? PRO_ERROR : null, woman: badPro.woman ? PRO_ERROR : null }}
+            onOpen={setRulesOpen}
+            onChange={(part: Partial<ScoreRules>) => edit(setRules)({ ...rules, ...part })}
+            onPro={(part) => edit(setProTexts)({ ...proTexts, ...part })}
+          />
+          <section className="setup-fold" aria-label="이용 안내">
+            <Fold title="이용 안내" heading note={noticeText(notice)} reveal>
+              <div className="field">
+                <label htmlFor="setup-notice" className="field-label">
+                  참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)
+                </label>
+                <textarea
+                  id="setup-notice"
+                  className="input setup-notice"
+                  rows={9}
+                  maxLength={1000}
+                  value={notice}
+                  onChange={(e) => edit(setNotice)(e.target.value)}
+                />
+              </div>
+            </Fold>
+          </section>
+        </div>
 
-        <section className="card" aria-labelledby="setup-notice-title">
-          <h2 id="setup-notice-title" className="section-title">
-            이용 안내
-          </h2>
-          <div className="field">
-            <label htmlFor="setup-notice" className="field-label">
-              참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)
-            </label>
-            <textarea
-              id="setup-notice"
-              className="input setup-notice"
-              rows={9}
-              maxLength={1000}
-              value={notice}
-              onChange={(e) => edit(setNotice)(e.target.value)}
-            />
-          </div>
-        </section>
+        {!locked && (
+          <p className="mission-hint">
+            넣을 미션을 눌러 ●로 켜 주세요. 뜻은 i를 누르면 보이고, 켠 미션은 거기서 고칠 수 있어요.
+          </p>
+        )}
 
         {SECTIONS.map((section) => (
           <section
@@ -455,6 +504,7 @@ export function SetupEditor({
                 {section.title}
               </h2>
               <p>{section.note}</p>
+              {!locked && <AllButton cells={cells(section.kind)} title={section.title} onPress={() => toggleAll(section.kind, section.title)} />}
             </div>
             {section.kind === 'personal' && locked && (
               <p className="field-static">
@@ -474,10 +524,10 @@ export function SetupEditor({
               />
             )}
             {locked && !missions.some((m) => m.kind === section.kind) && <p className="mission-empty">켠 미션이 없어요.</p>}
-            <ul className="mission-grid">
+            <ul className="mission-grid pick-grid">
               {shownCells(section.kind).map((cell) => {
                 const { mission: m, on } = cell
-                const label = m.name.trim() || '이름 없는 미션'
+                const label = nameOf(m)
                 const error = on ? missionError(m) : null
                 const title = (
                   <>
@@ -498,26 +548,25 @@ export function SetupEditor({
                         type="button"
                         className="mission-toggle"
                         aria-pressed={on}
-                        aria-describedby={`${m.id}-level ${m.id}-meaning${error ? ` ${m.id}-error` : ''}`}
+                        aria-describedby={`${m.id}-level${error ? ` ${m.id}-error` : ''}`}
                         onClick={(e) => isFirstPress(e) && toggle(cell, e.detail > 0)}
                       >
                         {title}
                       </button>
                     )}
-                    <p id={`${m.id}-meaning`} className="mission-meaning">
-                      {m.meaning.trim() || '뜻을 적지 않았어요'}
-                    </p>
+                    {/* 뜻과 고치기는 볼러 화면과 같은 i 창에 둔다 [확정 2026-12-29] */}
+                    <InfoButton of={label} onOpen={() => setInfo(cell)} />
                     {error && (
                       <p id={`${m.id}-error`} className="field-error">
                         {error}
                       </p>
                     )}
-                    {/* 켜도 칸 높이가 바뀌지 않게 난이도 줄에 고치기를 둔다: 칸이 커지면 다음 칸을 누르려던 손가락이 이 칸에 닿는다 */}
                     <div className="mission-foot">
                       <span id={`${m.id}-level`} className="mission-level">
                         {m.level}
                       </span>
-                      {on && (
+                      {/* 글자를 고치러 온 화면과 고칠 것이 있는 미션에는 상자에서 바로 누르게 둔다 [제안] */}
+                      {(locked || error) && (
                         <button
                           id={`${m.id}-edit`}
                           type="button"
@@ -550,10 +599,27 @@ export function SetupEditor({
         <p className="mission-footnote">모든 미션은 한 게임 안에서 판정해요.</p>
       </div>
 
+      {info && (
+        <MissionInfoSheet
+          mission={info.mission}
+          ticket={info.mission.kind === 'team' ? '팀에 뽑기권' : undefined}
+          onEdit={
+            info.on
+              ? () => {
+                  setInfo(null)
+                  setEditTarget({ id: info.mission.id, fresh: false, before: info.mission, still: true })
+                }
+              : undefined
+          }
+          onClose={() => setInfo(null)}
+        />
+      )}
+
       {editing && (
         <Sheet
           title="미션 고치기"
           closeIcon
+          still={editTarget?.still}
           initialFocusId={editTarget?.fresh ? 'mission-name' : undefined}
           onClose={closeEditor}
         >
@@ -599,6 +665,30 @@ export function SetupEditor({
           </p>
         )}
       </div>
+    </div>
+  )
+}
+
+/** 묶음에서 켠 수와, 한 번에 켜고 끄는 버튼 */
+function AllButton({ cells, title, onPress }: { cells: readonly Cell[]; title: string; onPress: () => void }) {
+  if (cells.length === 0) return null
+  const on = cells.filter((cell) => cell.on).length
+  const text = on === cells.length ? '모두 끄기' : '모두 켜기'
+  return (
+    <div className="mission-all">
+      <span>
+        {count(cells.length)}개 중 <strong>{count(on)}개</strong>
+      </span>
+      <button
+        type="button"
+        className="button button--line"
+        aria-label={`${title} ${text}`}
+        data-toggle
+        onKeyDown={ignoreHeldEnter}
+        onClick={(e) => isFirstPress(e) && onPress()}
+      >
+        {text}
+      </button>
     </div>
   )
 }

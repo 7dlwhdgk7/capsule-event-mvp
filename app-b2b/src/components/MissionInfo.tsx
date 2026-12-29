@@ -29,27 +29,38 @@ export function InfoButton({ of, onOpen }: { of: string; onOpen: () => void }) {
   )
 }
 
-/** 미션 하나의 설명 창 */
+/** 미션 하나의 설명 창. onEdit 이 있으면 '고치기'도 둔다 (사장님 화면에서 켠 미션) [확정 2026-12-29] */
 export function MissionInfoSheet({
   mission,
   ticket = '뽑기권',
+  onEdit,
   onClose,
 }: {
   mission: Mission
   /** 장수 앞말. 팀이 받는 미션은 '팀에 뽑기권' */
   ticket?: string
+  onEdit?: () => void
   onClose: () => void
 }) {
   return (
     <Sheet title={nameOf(mission)} onClose={onClose}>
-      <p className="sheet-text mission-info-text">{meaningOf(mission)}</p>
+      <p className="sheet-text mission-info-text">{mission.meaning.trim() || '뜻을 적지 않았어요.'}</p>
       <p className="mission-info-foot">
         <span>{mission.level}</span>{' '}
         <strong>
           {ticket} {DRAWS_PER_MISSION}장
         </strong>
       </p>
-      <InfoClose />
+      {onEdit ? (
+        <div className="mission-info-actions">
+          <button type="button" className="button button--line" onClick={onEdit}>
+            고치기
+          </button>
+          <InfoClose />
+        </div>
+      ) : (
+        <InfoClose />
+      )}
     </Sheet>
   )
 }

@@ -1049,12 +1049,43 @@ nav a {
   overflow-wrap: anywhere;
 }
 
-.card .mission-meaning {
-  color: var(--text-sub);
-  font-size: var(--fs-sub);
+/* 파란 띠 안의 켠 수와 '모두 켜기'. 좁으면 규칙 아래 한 줄, 넓으면 오른쪽에 둔다 */
+.mission-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px var(--gap);
+  margin-top: 8px;
+  color: var(--text);
 }
 
-/* 아래쪽 줄: 난이도와 (켠 칸이면) 고치기. 칸 맨 아래에 붙는다 */
+.mission-all .button {
+  background: var(--surface);
+}
+
+@media (min-width: 768px) {
+  .mission-banner:has(> .mission-all) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--gap);
+  }
+
+  .mission-all {
+    grid-area: 1 / 2 / span 2;
+    margin-top: 0;
+  }
+}
+
+.mission-hint {
+  margin: 8px 0 0;
+  color: var(--text-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 아래쪽 줄: 난이도와 (글자만 고칠 때나 고칠 것이 있으면) 고치기. 칸 맨 아래에 붙는다 */
 .mission-foot {
   display: flex;
   align-items: center;
@@ -1085,6 +1116,11 @@ nav a {
   color: var(--accent-on-soft);
 }
 
+/* i 와 고치기가 함께 있는 상자: 누름 영역 44px 두 개가 겹치지 않을 높이 (테두리 2px 포함) */
+.mission-cell:has(.mission-edit) {
+  min-height: calc(var(--touch-icon) * 2 + 2px);
+}
+
 .mission-footnote {
   margin: 0;
   color: var(--text-sub);
@@ -1093,7 +1129,7 @@ nav a {
   overflow-wrap: anywhere;
 }
 
-.setup-cards :is(input, button) {
+.setup-cards :is(input, textarea, button) {
   scroll-margin-block: 80px 160px;
 }
 
@@ -2174,31 +2210,63 @@ a.button {
   margin-top: 2px;
 }
 
-/* 접어 둔 히든 미션: 카드 가장자리까지 누를 수 있게 여백을 줄 안으로 넣는다 */
-.join-hidden-fold {
+/* 접어 둔 히든 미션(미션 고르기)과 점수 규칙·이용 안내(사장님): 카드 가장자리까지 누를 수 있게 여백을 줄 안으로 넣는다 */
+.join-hidden-fold,
+.setup-folds {
+  gap: 0;
   padding: 0;
 }
 
-.join-hidden-fold .fold {
+.setup-fold + .setup-fold {
+  border-top: 1px solid var(--line);
+}
+
+:is(.join-hidden-fold, .setup-fold) .fold {
   /* 펼치면 끝까지 보이게 옮길 때, 아래 막대에 가려지지 않게 */
   scroll-margin-block: 12px 160px;
 }
 
-.join-hidden-fold .fold-button {
+:is(.join-hidden-fold, .setup-fold) .fold-button {
   min-height: 56px;
   padding-inline: 16px;
   border-radius: var(--radius-card);
 }
 
 /* 줄이 카드를 꽉 채우므로 키보드 테두리는 안쪽에 그린다 */
-.join-hidden-fold .fold-button:focus-visible {
+:is(.join-hidden-fold, .setup-fold) .fold-button:focus-visible {
   outline-offset: -3px;
 }
 
-.join-hidden-fold .fold-body {
+:is(.join-hidden-fold, .setup-fold) .fold-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   padding: 0 16px 16px;
+}
+
+/* 지금 값이 둘째 줄에 있어 위아래 여백을 둔다 */
+.setup-fold .fold-button {
+  padding-block: 12px;
+}
+
+.setup-fold .fold-title {
+  font-size: var(--fs-section);
+}
+
+.setup-fold .fold-note {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* 이유는 길어도 끝까지 보인다: 뒤쪽에 고치는 방법이 있다 */
+.setup-fold .fold-note--error {
+  display: block;
+  color: var(--danger);
 }
 
 /* 미션 설명 창 */
@@ -2222,13 +2290,20 @@ a.button {
   min-height: var(--touch-main);
 }
 
+/* 사장님 화면의 설명 창: 고치기와 닫기 */
+.mission-info-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
 /* 모두 골라 더 고를 수 없는 칸 */
 .mission-cell--blocked {
   border-color: var(--line);
   background: var(--surface-muted);
 }
 
-.mission-cell--blocked :is(.mission-toggle, .mission-meaning, .counter-mission-foot) {
+.mission-cell--blocked :is(.mission-toggle, .counter-mission-foot) {
   color: var(--text-faint);
 }
 
@@ -3414,14 +3489,31 @@ a.button {
   }
 
   /* 미션 이름이 두세 글자마다 끊기지 않게, 동그라미와 i 아래에서 온 줄을 쓴다 */
-  .mission-cell.check-cell:has(> .mission-info) .mission-toggle {
+  .mission-cell:has(> .mission-info) .mission-toggle {
     flex-wrap: wrap;
     row-gap: 4px;
     padding-right: 0;
   }
 
-  .check-cell .mission-name {
+  .mission-cell:has(> .mission-info) .mission-name {
     flex-basis: 100%;
+  }
+
+  .mission-info-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 난이도와 고치기가 글자 중간에서 끊기지 않게, 한 줄에 안 들어가면 고치기를 아래로 내린다 */
+  .mission-foot {
+    flex-wrap: wrap;
+  }
+
+  :is(.mission-level, .mission-edit) {
+    white-space: nowrap;
+  }
+
+  .mission-edit {
+    margin-left: auto;
   }
 
   .check-cell .mission-info {

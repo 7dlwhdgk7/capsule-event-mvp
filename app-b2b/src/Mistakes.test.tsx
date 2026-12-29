@@ -211,6 +211,30 @@ describe('계속 두드리기 (태블릿)', () => {
     tapAt([1000], cell)
     expect(cell()).toHaveAttribute('aria-pressed', 'false')
   })
+
+  it('사장님이 묶음의 모두 켜기를 두 번 눌러도 켜진 채로 있고, 잠시 뒤 누르면 모두 꺼진다', () => {
+    show(cancelOpen(OPEN)!, '/owner/missions')
+    const all = () => button(/^히든 미션 · 팀 모두 (켜|끄)기$/)
+    const on = () => saved().setup.missions.filter((m) => m.kind === 'team').length
+    tapAt([0, 180], all)
+    expect(all()).toHaveAccessibleName('히든 미션 · 팀 모두 끄기')
+    expect(on()).toBeGreaterThan(3)
+    tapAt([1000], all)
+    expect(on()).toBe(0)
+  })
+
+  it('휴대폰에서 두 번째 누름이 방금 나온 되돌리기에 닿아도 되돌리지 않고, 잠시 뒤 누르면 되돌린다', () => {
+    show(cancelOpen(OPEN)!, '/owner/missions')
+    const before = saved().setup.missions
+    const undo = () => button('되돌리기')
+    tapAt([0], () => button('히든 미션 · 팀 모두 켜기'))
+    const on = saved().setup.missions
+    expect(on.length).toBeGreaterThan(before.length)
+    tapAt([180], undo)
+    expect(saved().setup.missions).toEqual(on)
+    tapAt([1000], undo)
+    expect(saved().setup.missions).toEqual(before)
+  })
 })
 
 describe('기기의 뒤로 가기', () => {

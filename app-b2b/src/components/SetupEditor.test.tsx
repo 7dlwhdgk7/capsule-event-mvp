@@ -15,7 +15,12 @@ import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
 import { openWindow } from '../../tests/windows'
 
-beforeEach(() => localStorage.clear())
+/** 상품은 다 넣고 미션을 정하러 온 때. 상품이 없으면 다음 버튼이 최종 확인으로 가지 않는다 */
+const PRIZES_READY = { ...createInitialState(), prizes: [...EXAMPLE_PRIZES] }
+beforeEach(() => {
+  localStorage.clear()
+  saveState(PRIZES_READY)
+})
 afterEach(() => vi.restoreAllMocks())
 
 const open = () =>
@@ -27,7 +32,7 @@ const reopen = (view: ReturnType<typeof open>) => {
 }
 const SHEET = createInitialState().setup
 const startWith = (setup: Partial<EventSetup>) => {
-  saveState({ ...createInitialState(), setup: { ...SHEET, ...setup } })
+  saveState({ ...PRIZES_READY, setup: { ...SHEET, ...setup } })
   return open()
 }
 const saved = () => {
@@ -56,10 +61,19 @@ const isOn = (name: string) => button(name).getAttribute('aria-pressed') === 'tr
 const total = () => document.getElementById('mission-total')?.textContent
 const dialog = () => screen.getByRole('dialog', { name: '미션 고치기' })
 const inDialog = () => within(dialog())
+/** 켠 미션은 i 를 눌러 뜻을 보는 창에서 고친다 */
+const openEditor = async (name: string) => {
+  await press(`${name} 설명 보기`)
+  await userEvent.click(within(screen.getByRole('dialog', { name })).getByRole('button', { name: '고치기' }))
+}
+const RULES = '점수 규칙'
+const NOTICE = '이용 안내'
+const isOpen = (name: string) => button(name).getAttribute('aria-expanded') === 'true'
 const NEXT = '최종 확인하기'
 
 describe('처음 값', () => {
   it('처음 값이 채워져 있고, 시트의 미션은 모두 꺼진(○) 채로 보인다', () => {
+    localStorage.clear()
     open()
     expect(title()).toBe('미션·달성 점수')
     expect(box('이벤트 이름')).toHaveValue('캡슐 이벤트')
@@ -77,10 +91,11 @@ describe('처음 값', () => {
     expect(screen.getByText('모든 미션은 한 게임 안에서 판정해요.')).toBeInTheDocument()
   })
 
-  it('사장님 화면에는 미션의 뜻과 난이도가 칸 안에 보이고, 뽑기권은 모두 1장이라고 칸마다 알린다', () => {
+  it('미션 상자에는 이름과 난이도만 있고, 뽑기권은 모두 1장이라고 묶음마다 알린다', () => {
     open()
-    expect(button('9/X')).toHaveAccessibleDescription('보통 9핀 스페어 다음 프레임에 스트라이크')
-    for (const name of ['사이드 미션', '히든 미션 · 개인', '히든 미션 · 팀'] as const) expect(section(name)).toHaveTextContent(/1장(을|씩)/)
+    expect(button('9/X')).toHaveAccessibleDescription('보통')
+    expect(document.body).not.toHaveTextContent('9핀 스페어 다음 프레임에 스트라이크')
+    for (const name of ['사이드 미션', '히든 미션 · 개인', '히든 미션 · 팀'] as const) expect(section(name)).toHaveTextContent(/1장(을|씩|,)/)
     expect(document.body).not.toHaveTextContent('2장짜리')
   })
 
@@ -127,13 +142,38 @@ describe('미션 켜고 끄기', () => {
     expect(cellNames('사이드 미션').at(-1)).toBe('7핀 처리')
   })
 
-  it('히든 미션도 눌러 켠다. 켠 칸에만 고치기 버튼이 있다', async () => {
+  it('히든 미션도 눌러 켠다. 뜻은 i 를 누르면 창으로 보이고, 고치기는 켠 미션의 창에만 있다 [확정 2026-12-29]', async () => {
     open()
-    expect(screen.queryByRole('button', { name: '3인 720점 이상 고치기' })).not.toBeInTheDocument()
-    await press('3인 720점 이상')
-    expect(saved().missions).toEqual([catalog('3인 720점 이상')])
+    const name = '3인 720점 이상'
+    const info = () => screen.getByRole('dialog', { name })
+    await press(`${name} 설명 보기`)
+    expect(info()).toHaveTextContent('3명의 한 게임 점수 합계 720점 이상')
+    expect(info()).toHaveTextContent('어려움 팀에 뽑기권 1장')
+    expect(within(info()).getAllByRole('button').map((b) => b.textContent)).toEqual(['닫기'])
+    await userEvent.click(within(info()).getByRole('button', { name: '닫기' }))
+    // 뜻을 보기만 해서는 켜지지 않는다
+    expect(saved().missions).toEqual([])
+
+    await press(name)
+    expect(saved().missions).toEqual([catalog(name)])
     expect(total()).toBe('넣은 미션 1개 사이드 0 · 히든 1')
-    expect(button('3인 720점 이상 고치기')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `${name} 고치기` })).not.toBeInTheDocument()
+    await press(`${name} 설명 보기`)
+    expect(within(info()).getAllByRole('button').map((b) => b.textContent)).toEqual(['고치기', '닫기'])
+    await userEvent.click(within(info()).getByRole('button', { name: '고치기' }))
+    expect(screen.queryByRole('dialog', { name })).not.toBeInTheDocument()
+    expect(inDialog().getByRole('textbox', { name: '미션 이름' })).toHaveValue(name)
+  })
+
+  it('뜻을 적지 않은 미션도 창에서 고칠 수 있고, 뜻이 없다고 알린다', async () => {
+    startWith({ missions: [{ id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'personal' }] })
+    await press('7핀 처리 설명 보기')
+    expect(screen.getByRole('dialog', { name: '7핀 처리' })).toHaveTextContent('뜻을 적지 않았어요.')
+    await userEvent.click(screen.getByRole('button', { name: '고치기' }))
+    await userEvent.type(inDialog().getByRole('textbox', { name: /^뜻/ }), '7핀이 남으면 스페어')
+    await userEvent.click(inDialog().getByRole('button', { name: '완료' }))
+    expect(saved().missions[0].meaning).toBe('7핀이 남으면 스페어')
+    expect(button('7핀 처리')).toHaveFocus()
   })
 
   it('끈 미션은 되돌리면 다시 켜지고, 키보드 위치는 넣은 미션 수로 간다', async () => {
@@ -162,10 +202,141 @@ describe('미션 켜고 끄기', () => {
   })
 })
 
+describe('묶음마다 모두 켜기 [확정 2026-12-29]', () => {
+  const allOf = (name: '사이드 미션' | '히든 미션 · 개인' | '히든 미션 · 팀') =>
+    within(section(name)).getByRole('button', { name: new RegExp(`^${name} 모두 (켜|끄)기$`) })
+  const banner = () => section('사이드 미션').querySelector('.mission-all')
+
+  it('그 묶음만 모두 켜고, 켠 수와 버튼 이름이 바뀐다. 다시 누르면 모두 끈다', async () => {
+    startWith({ missions: [catalog('XXX'), catalog('퍼펙트')] })
+    expect(banner()).toHaveTextContent('27개 중 1개모두 켜기')
+    await userEvent.click(allOf('사이드 미션'))
+    expect(saved().missions).toEqual([...MISSION_CATALOG.filter((m) => m.kind === 'personal'), catalog('퍼펙트')])
+    expect(total()).toBe('넣은 미션 28개 사이드 27 · 히든 1')
+    expect(banner()).toHaveTextContent('27개 중 27개모두 끄기')
+    expect(screen.getByText('사이드 미션 26개를 켰어요.')).toBeInTheDocument()
+
+    await userEvent.click(allOf('사이드 미션'))
+    expect(saved().missions).toEqual([catalog('퍼펙트')])
+    expect(screen.getByText('사이드 미션 27개를 껐어요.')).toBeInTheDocument()
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(total()).toBe('넣은 미션 8개 사이드 0 · 히든 8')
+  })
+
+  it('되돌리면 누르기 전으로 돌아간다. 전에 고쳐 둔 이름도 그대로다', async () => {
+    const before = [{ ...catalog('9/X'), name: '9 스페어 X' }, catalog('XXX')]
+    startWith({ missions: before })
+    await userEvent.click(allOf('사이드 미션'))
+    expect(saved().missions[0].name).toBe('9 스페어 X')
+    await press('되돌리기')
+    expect(saved().missions).toEqual(before)
+  })
+
+  it('모두 끄면 직접 추가한 미션은 지워진다고 알리고, 되돌리면 돌아온다', async () => {
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'team' }
+    startWith({ missions: [...MISSION_CATALOG.filter((m) => m.kind === 'team'), mine] })
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual([])
+    expect(screen.getByText('히든 미션 · 팀 4개를 껐어요. 직접 추가한 1개는 지웠어요.')).toBeInTheDocument()
+    await press('되돌리기')
+    expect(saved().missions).toHaveLength(4)
+    expect(saved().missions.at(-1)).toEqual(mine)
+  })
+
+  it('잘못 끈 뒤 같은 버튼을 다시 누르면, 고쳐 둔 글자와 직접 추가한 미션까지 끄기 전 그대로 돌아온다', async () => {
+    const team = MISSION_CATALOG.filter((m) => m.kind === 'team')
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '7핀이 남으면 스페어', level: '보통', kind: 'team' }
+    const before = [{ ...team[0], meaning: '고친 뜻' }, ...team.slice(1), mine]
+    startWith({ missions: before })
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual([])
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(before)
+    expect(allOf('히든 미션 · 팀')).toHaveAccessibleName('히든 미션 · 팀 모두 끄기')
+    expect(screen.getByText('히든 미션 · 팀 4개를 켰어요.')).toBeInTheDocument()
+    // 켠 것을 되돌렸다가 또 켜도 잃지 않는다
+    await press('되돌리기')
+    expect(saved().missions).toEqual([])
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(before)
+  })
+
+  it('모두 끈 뒤 다른 묶음을 켜고 끄거나 다른 칸을 고쳐도, 다시 모두 켜면 끄기 전 글자로 돌아온다', async () => {
+    const solo = MISSION_CATALOG.filter((m) => m.kind === 'solo')
+    const team = MISSION_CATALOG.filter((m) => m.kind === 'team')
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'team' }
+    const before = [{ ...team[0], meaning: '고친 뜻' }, ...team.slice(1), mine]
+    startWith({ missions: before })
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    // 다른 묶음의 버튼은 자기 묶음만 켜고 끈다
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    expect(saved().missions).toEqual(solo)
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    await press('1인당 고를 수 있는 사이드 미션 늘리기')
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(before)
+  })
+
+  it('모두 끄고 켠 뒤에 하나만 뺀 미션은, 다시 모두 켜도 되살아나지 않는다', async () => {
+    const team = MISSION_CATALOG.filter((m) => m.kind === 'team')
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'team' }
+    const other: Mission = { ...mine, id: 'm-2', name: '10핀 처리' }
+    startWith({ missions: [...team, mine, other] })
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    await press('7핀 처리')
+    await openEditor('10핀 처리')
+    await userEvent.click(inDialog().getByRole('button', { name: '이 미션 빼기' }))
+    await press(team[0].name)
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(team)
+  })
+
+  it('모두 끄고 켠 뒤에 칸을 옮긴 미션은, 옮긴 칸에서만 다시 켜진다', async () => {
+    const team = MISSION_CATALOG.filter((m) => m.kind === 'team')
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'team' }
+    startWith({ missions: [...team, mine] })
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    await openEditor('7핀 처리')
+    await userEvent.click(inDialog().getByRole('radio', { name: '히든 미션 (개인)' }))
+    await userEvent.click(inDialog().getByRole('button', { name: '완료' }))
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    expect(saved().missions).toEqual(team)
+    await press(team[0].name)
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(team)
+    await userEvent.click(allOf('히든 미션 · 개인'))
+    expect(saved().missions.at(-1)).toEqual({ ...mine, kind: 'solo' })
+  })
+
+  it('방금 하나만 지운 미션은 모두 켜기로 되살아나지 않는다', async () => {
+    const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '보통', kind: 'team' }
+    startWith({ missions: [mine] })
+    await press('7핀 처리')
+    await userEvent.click(allOf('히든 미션 · 팀'))
+    expect(saved().missions).toEqual(MISSION_CATALOG.filter((m) => m.kind === 'team'))
+  })
+
+  it('엔터를 누르고 있어도 한 번만 켜진다', () => {
+    startWith({ missions: [] })
+    expect(fireEvent.keyDown(allOf('히든 미션 · 팀'), { key: 'Enter' })).toBe(true)
+    expect(fireEvent.keyDown(allOf('히든 미션 · 팀'), { key: 'Enter', repeat: true })).toBe(false)
+  })
+
+  it('이벤트가 열린 동안에는 없다', () => {
+    saveState(openEvent())
+    open()
+    expect(screen.queryByRole('button', { name: /모두 (켜|끄)기/ })).not.toBeInTheDocument()
+  })
+})
+
 describe('미션 고치기', () => {
   it('이름, 뜻, 칸, 난이도를 고치는 대로 저장한다. 뽑기권 장수는 고를 수 없다. 히든으로 옮기면 히든 칸에 보인다', async () => {
     startWith({ missions: [catalog('9/X')] })
-    await press('9/X 고치기')
+    await openEditor('9/X')
     const name = inDialog().getByRole('textbox', { name: '미션 이름' })
     await userEvent.clear(name)
     await userEvent.type(name, '9 스페어 X')
@@ -183,7 +354,7 @@ describe('미션 고치기', () => {
 
   it('추천 미션의 이름을 모두 지우고 닫으면 원래 이름으로 돌아온다', async () => {
     startWith({ missions: [catalog('9/X')] })
-    await press('9/X 고치기')
+    await openEditor('9/X')
     await userEvent.clear(inDialog().getByRole('textbox', { name: '미션 이름' }))
     await userEvent.click(inDialog().getByRole('button', { name: '완료' }))
     expect(savedNames()).toEqual(['9/X'])
@@ -219,7 +390,7 @@ describe('미션 고치기', () => {
   it('직접 추가한 미션의 이름을 지우고 닫으면 지우기 전 이름으로 돌아온다 (말없이 없애지 않는다)', async () => {
     const mine: Mission = { id: 'm-1', name: '7핀 처리', meaning: '', level: '어려움', kind: 'team' }
     startWith({ missions: [mine] })
-    await press('7핀 처리 고치기')
+    await openEditor('7핀 처리')
     await userEvent.clear(inDialog().getByRole('textbox', { name: '미션 이름' }))
     await userEvent.click(inDialog().getByRole('button', { name: '완료' }))
     expect(saved().missions).toEqual([mine])
@@ -228,7 +399,7 @@ describe('미션 고치기', () => {
 
   it('이름을 고쳐 둔 추천 미션의 이름을 지우고 닫으면, 고쳐 둔 이름으로 돌아온다', async () => {
     startWith({ missions: [{ ...catalog('9/X'), name: '9 스페어 X' }] })
-    await press('9 스페어 X 고치기')
+    await openEditor('9 스페어 X')
     await userEvent.clear(inDialog().getByRole('textbox', { name: '미션 이름' }))
     act(() => (dialog() as HTMLDialogElement).close())
     expect(savedNames()).toEqual(['9 스페어 X'])
@@ -236,7 +407,7 @@ describe('미션 고치기', () => {
 
   it('이름을 지운 채 이 미션 빼기를 눌러도, 되돌리면 이름이 있는 채로 돌아온다', async () => {
     startWith({ missions: [catalog('9/X')] })
-    await press('9/X 고치기')
+    await openEditor('9/X')
     await userEvent.clear(inDialog().getByRole('textbox', { name: '미션 이름' }))
     await userEvent.click(inDialog().getByRole('button', { name: '이 미션 빼기' }))
     expect(screen.getByText('‘9/X’ 미션을 뺐어요.')).toBeInTheDocument()
@@ -265,7 +436,7 @@ describe('미션 고치기', () => {
 
   it('이 미션 빼기를 누르면 빼고 되돌릴 수 있다', async () => {
     startWith({ missions: [catalog('9/X'), catalog('XXX')] })
-    await press('XXX 고치기')
+    await openEditor('XXX')
     await userEvent.click(inDialog().getByRole('button', { name: '이 미션 빼기' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(savedNames()).toEqual(['9/X'])
@@ -287,6 +458,14 @@ describe('미션 고치기', () => {
 })
 
 describe('넘어갈 조건', () => {
+  it('상품을 아직 다 넣지 않았으면 최종 확인 대신 이벤트 준비로 돌아간다 [제안 2026-12-29]', async () => {
+    saveState({ ...PRIZES_READY, prizes: PRIZES_READY.prizes.map((p, i) => (i === 0 ? { ...p, quantity: 0 } : p)) })
+    open()
+    expect(screen.queryByRole('button', { name: NEXT })).not.toBeInTheDocument()
+    await press('이벤트 준비로')
+    expect(title()).toBe('이벤트 준비')
+  })
+
   it('이벤트 이름과 달성 점수만 있으면 미션이 없어도 최종 확인으로 간다', async () => {
     open()
     expect(button(NEXT)).not.toHaveAccessibleDescription()
@@ -453,8 +632,35 @@ describe('기본 뽑기권과 고를 수 있는 미션 수', () => {
 describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
   const amount = (label: string) => screen.getByRole('group', { name: label }).querySelector('output')?.textContent
 
+  it('접어 둔 채로 지금 값만 한 줄로 보이고, 고치면 그 줄도 바뀐다 [확정 2026-12-29]', async () => {
+    open()
+    expect([isOpen(RULES), isOpen(NOTICE)]).toEqual([false, false])
+    expect(screen.queryByRole('group', { name: '여자 핸디 (게임당)' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /한 줄에 하나씩/ })).not.toBeInTheDocument()
+    expect(button(RULES)).toHaveAccessibleDescription('1등마다 5점씩 올라요 · 여자 핸디 30점 · 프로 남자 410점, 여자 400점')
+    // 참가비는 볼링장마다 달라, 펼치지 않아도 보이게 첫 줄을 적는다
+    expect(button(NOTICE)).toHaveAccessibleDescription('7줄 · 참가비는 1조(2게임)당 6,000원이에요. 게임비는 따로 내요.')
+
+    await press(RULES)
+    await press('1등이 나올 때마다 오르는 점수 늘리기')
+    await userEvent.clear(box('프로 남자'))
+    await press(RULES)
+    expect(isOpen(RULES)).toBe(false)
+    expect(button(RULES)).toHaveAccessibleDescription('1등마다 6점씩 올라요 · 여자 핸디 30점 · 프로 여자 400점')
+
+    await press(NOTICE)
+    await userEvent.clear(screen.getByRole('textbox', { name: /한 줄에 하나씩/ }))
+    expect(button(NOTICE)).toHaveAccessibleDescription('적은 것이 없어요')
+  })
+
+  it('쓰는 점수 규칙이 없으면 없다고 적는다', () => {
+    startWith({ scoreRules: { rise: 0, womanHandicap: 0, games: 2, proMan: 0, proWoman: 0 } })
+    expect(button(RULES)).toHaveAccessibleDescription('쓰는 규칙이 없어요')
+  })
+
   it('시트 값이 채워져 있고, 고치면 바로 저장된다', async () => {
     open()
+    await press(RULES)
     expect(amount('1등이 나올 때마다 오르는 점수')).toBe('5점')
     expect(screen.getByText('1인당 점수예요. 월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.')).toBeInTheDocument()
     expect(amount('여자 핸디 (게임당)')).toBe('15점')
@@ -472,6 +678,7 @@ describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
 
   it('쓰지 않는 규칙의 칸은 숨기고, 프로 점수를 비우면 쓰지 않는다', async () => {
     startWith({ scoreRules: { ...SHEET.scoreRules, rise: 0, womanHandicap: 0 } })
+    await press(RULES)
     expect(screen.queryByRole('group', { name: '핸디를 주는 게임 수' })).not.toBeInTheDocument()
     await userEvent.clear(box('프로 남자'))
     expect(box('프로 남자')).not.toHaveAccessibleDescription()
@@ -480,20 +687,26 @@ describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
     expect(title()).toBe('최종 확인과 이벤트 열기')
   })
 
-  it('프로 점수에 숫자가 아닌 글자를 적으면 알리고, 다음을 누르면 그 칸으로 데려간다', async () => {
+  it('프로 점수에 숫자가 아닌 글자를 적으면 알리고, 접어 두었어도 다음을 누르면 펼쳐 그 칸으로 데려간다', async () => {
     open()
+    await press(RULES)
     await userEvent.clear(box('프로 여자'))
     await userEvent.type(box('프로 여자'), '사백')
     const error = '프로 점수는 1부터 3,000까지 숫자로 적거나 비워 주세요.'
     expect(box('프로 여자')).toHaveAccessibleDescription(error)
     expect(button(NEXT)).toHaveAccessibleDescription(error)
+    await press(RULES)
+    expect(isOpen(RULES)).toBe(false)
+    expect(button(RULES)).toHaveAccessibleDescription(error)
     await press(NEXT)
     expect(title()).toBe('미션·달성 점수')
+    expect(isOpen(RULES)).toBe(true)
     expect(box('프로 여자')).toHaveFocus()
   })
 
-  it('프로 점수를 잘못 적은 채 다른 길로 나가도 이벤트를 열 수 없고, 돌아오면 고칠 칸이 보인다', async () => {
+  it('프로 점수를 잘못 적은 채 다른 길로 나가도 이벤트를 열 수 없고, 돌아오면 펼쳐진 채 고칠 칸이 보인다', async () => {
     const view = open()
+    await press(RULES)
     await userEvent.clear(box('프로 남자'))
     await userEvent.type(box('프로 남자'), '410점')
     expect(saved().scoreRules.proMan).toBe(BAD_PRO)
@@ -508,15 +721,38 @@ describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
     expect(saved().scoreRules.proMan).toBe(410)
   })
 
-  it('핸디가 시작 점수보다 크면 넘어가지 않고 점수 규칙으로 데려간다', async () => {
-    startWith({ basePerPerson: 30 })
-    expect(screen.getByText('여자 핸디가 시작 점수보다 작아야 해요.', { selector: '.field-error' })).toBeInTheDocument()
+  it('핸디가 시작 점수보다 크면 접힌 줄에 알리고, 다음을 누르면 펼쳐 핸디를 줄이는 버튼으로 데려간다', async () => {
+    const error = '여자 핸디가 시작 점수보다 작아야 해요.'
+    open()
+    await userEvent.clear(box('1인당 시작 점수'))
+    await userEvent.type(box('1인당 시작 점수'), '30')
+    expect(isOpen(RULES)).toBe(false)
+    expect(button(RULES)).toHaveAccessibleDescription(error)
     await press(NEXT)
-    expect(screen.getByRole('heading', { name: '점수 규칙' })).toHaveFocus()
+    const less = button('여자 핸디 (게임당) 줄이기')
+    expect(less).toHaveFocus()
+    expect(less).toHaveAccessibleDescription(error)
+    await userEvent.click(less)
+    expect(less).not.toHaveAccessibleDescription()
+    await press(NEXT)
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('핸디가 시작 점수보다 큰 채로 들어오면 점수 규칙이 펼쳐져 있다. 화면은 맨 위에 그대로 있다', async () => {
+    const into = vi.spyOn(Element.prototype, 'scrollIntoView')
+    startWith({ basePerPerson: 30 })
+    expect(isOpen(RULES)).toBe(true)
+    expect(screen.getByText('여자 핸디가 시작 점수보다 작아야 해요.', { selector: '.field-error' })).toBeInTheDocument()
+    expect(into).not.toHaveBeenCalled()
+    // 접었다가 직접 펼칠 때는 아래 버튼에 가려지지 않게 옮긴다
+    await press(RULES)
+    await press(RULES)
+    expect(into).toHaveBeenCalledTimes(1)
   })
 
   it('이용 안내는 여러 줄로 고치고, Enter 를 눌러도 다음 칸으로 가지 않는다', async () => {
     open()
+    await press(NOTICE)
     const notice = box('참가비, 이용 제한처럼 볼러가 알아야 할 것 (한 줄에 하나씩)')
     await userEvent.clear(notice)
     await userEvent.type(notice, '첫 줄{Enter}둘째 줄')
@@ -528,8 +764,10 @@ describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
     const state = openEvent(undefined, { ...SHEET, missions: [] })
     saveState(state)
     open()
-    const rules = screen.getByRole('region', { name: '점수 규칙' })
-    expect(within(rules).queryByRole('button')).not.toBeInTheDocument()
+    await press(RULES)
+    await press(NOTICE)
+    const rules = screen.getByRole('region', { name: RULES })
+    expect(within(rules).getAllByRole('button')).toEqual([button(RULES)])
     expect(within(rules).queryByRole('textbox')).not.toBeInTheDocument()
     expect(rules).toHaveTextContent('1등이 나올 때마다1인당 5점씩 올라요월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.')
     expect(rules).toHaveTextContent('여자 핸디게임당 15점 × 2게임 = 30점')
@@ -577,9 +815,13 @@ describe('두 번 빨리 누르기', () => {
     expect(saved().missions).toEqual([])
   })
 
-  it('고치기를 두 번 빨리 눌러 두 번째가 막 올라온 창에 닿아도, 선택지나 빼기 버튼이 눌리지 않는다', () => {
+  it('i 와 고치기를 두 번 빨리 눌러 두 번째가 막 나온 창에 닿아도, 선택지나 버튼이 눌리지 않는다', () => {
     startWith({ missions: [catalog('9/X')] })
-    fireEvent.click(button('9/X 고치기'), { detail: 1 })
+    fireEvent.click(button('9/X 설명 보기'), { detail: 1 })
+    const info = () => screen.getByRole('dialog', { name: '9/X' })
+    fireEvent.click(within(info()).getByRole('button', { name: '고치기' }), { detail: 2 })
+    expect(info()).toBeInTheDocument()
+    fireEvent.click(within(info()).getByRole('button', { name: '고치기' }), { detail: 1 })
     fireEvent.click(inDialog().getByRole('radio', { name: '히든 미션 (팀)' }), { detail: 2 })
     fireEvent.click(inDialog().getByText('어려움'), { detail: 2 })
     fireEvent.click(inDialog().getByRole('button', { name: '이 미션 빼기' }), { detail: 2 })

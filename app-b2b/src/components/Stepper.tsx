@@ -11,6 +11,7 @@ export function Stepper({
   min,
   max,
   unit,
+  errorId,
   onChange,
 }: {
   id: string
@@ -23,6 +24,8 @@ export function Stepper({
   min: number
   max: number
   unit: string
+  /** 이 칸을 고쳐야 할 때, 까닭을 적은 글의 id */
+  errorId?: string
   onChange: (value: number) => void
 }) {
   const step = (by: number) => {
@@ -44,8 +47,10 @@ export function Stepper({
       </span>
       <span className="stepper-control">
         <button
+          id={`${id}-less`}
           type="button"
           className="stepper-button"
+          aria-describedby={errorId}
           aria-label={`${label} 줄이기`}
           aria-disabled={value <= min}
           onClick={() => step(-1)}

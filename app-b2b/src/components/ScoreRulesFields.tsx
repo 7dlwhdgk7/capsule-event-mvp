@@ -1,108 +1,129 @@
 import { GAMES_RANGE, HANDICAP_RANGE, RISE_RANGE, handicapOf } from '../domain/score'
 import { BAD_PRO, noticeLines } from '../domain/setup'
 import type { ScoreRules } from '../domain/types'
+import { Fold } from './Fold'
 import { Stepper } from './Stepper'
+import { scoreRulesText } from './foldText'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
 /** 프로 점수는 적은 글자를 그대로 둔다. 빈칸이면 쓰지 않는 것이다 */
 export type ProTexts = { man: string; woman: string }
 
-/** 볼러에게 보일 점수 규칙 [확정 2026-12-24]: 1등이 나올 때마다 오르는 점수, 여자 핸디, 프로 점수. 열린 동안에는 볼 수만 있다 */
+/**
+ * 볼러에게 보일 점수 규칙 [확정 2026-12-24]: 1등이 나올 때마다 오르는 점수, 여자 핸디, 프로 점수. 열린 동안에는 볼 수만 있다.
+ * 지금 값만 한 줄로 보이게 접어 둔다 [확정 2026-12-29]
+ */
 export function ScoreRulesFields({
   rules,
   pro,
   locked,
+  open,
   handicapError,
   proErrors,
+  onOpen,
   onChange,
   onPro,
 }: {
   rules: ScoreRules
   pro: ProTexts
   locked: boolean
+  open: boolean
   handicapError: string | null
   proErrors: Record<keyof ProTexts, string | null>
+  onOpen: (open: boolean) => void
   onChange: (part: Partial<ScoreRules>) => void
   onPro: (part: Partial<ProTexts>) => void
 }) {
   return (
-    <section className="card setup-rules" aria-labelledby="setup-rules-title">
-      <h2 id="setup-rules-title" className="section-title" tabIndex={-1}>
-        점수 규칙
-      </h2>
-      {locked ? (
-        <dl className="summary-list">
-          <ScoreRulesSummary rules={rules} />
-        </dl>
-      ) : (
-        <>
-          <Stepper
-            id="setup-rise"
-            label="1등이 나올 때마다 오르는 점수"
-            notes={['1인당 점수예요. 월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.', '0점이면 오르지 않아요.']}
-            value={rules.rise}
-            min={RISE_RANGE.min}
-            max={RISE_RANGE.max}
-            unit="점"
-            onChange={(rise) => onChange({ rise })}
-          />
-          <Stepper
-            id="setup-handicap"
-            label="여자 핸디 (게임당)"
-            notes={['달성 점수에서 빼요. 0점이면 쓰지 않아요.']}
-            value={rules.womanHandicap}
-            min={HANDICAP_RANGE.min}
-            max={HANDICAP_RANGE.max}
-            unit="점"
-            onChange={(womanHandicap) => onChange({ womanHandicap })}
-          />
-          {rules.womanHandicap > 0 && (
+    <section className="setup-fold" aria-label="점수 규칙">
+      <Fold
+        title="점수 규칙"
+        heading
+        note={scoreRulesText(rules)}
+        noteError={handicapError ?? proErrors.man ?? proErrors.woman}
+        reveal
+        open={open}
+        onOpen={onOpen}
+      >
+        {locked ? (
+          <dl className="summary-list">
+            <ScoreRulesSummary rules={rules} />
+          </dl>
+        ) : (
+          <>
             <Stepper
-              id="setup-games"
-              label="핸디를 주는 게임 수"
-              notes={[`1인당 모두 ${count(handicapOf(rules))}점이에요.`]}
-              value={rules.games}
-              min={GAMES_RANGE.min}
-              max={GAMES_RANGE.max}
-              unit="게임"
-              onChange={(games) => onChange({ games })}
+              id="setup-rise"
+              label="1등이 나올 때마다 오르는 점수"
+              notes={['1인당 점수예요. 월요일마다, 그리고 새 회차에 시작 점수로 돌아가요.', '0점이면 오르지 않아요.']}
+              value={rules.rise}
+              min={RISE_RANGE.min}
+              max={RISE_RANGE.max}
+              unit="점"
+              onChange={(rise) => onChange({ rise })}
             />
-          )}
-          {handicapError && <p className="field-error">{handicapError}</p>}
-          <fieldset className="score-fields">
-            <legend className="field-label">프로 점수 (오르지 않고 늘 같아요. 비워 두면 쓰지 않아요)</legend>
-            {(['man', 'woman'] as const).map((who) => (
-              <div key={who} className="field">
-                <label htmlFor={`setup-pro-${who}`} className="field-label">
-                  {who === 'man' ? '프로 남자' : '프로 여자'}
-                </label>
-                <span className="score-input">
-                  <input
-                    id={`setup-pro-${who}`}
-                    className="input"
-                    aria-invalid={proErrors[who] !== null}
-                    aria-describedby={proErrors[who] ? `setup-pro-${who}-error` : undefined}
-                    inputMode="numeric"
-                    maxLength={5}
-                    autoComplete="off"
-                    enterKeyHint="done"
-                    value={pro[who]}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => onPro({ [who]: e.target.value })}
-                  />
-                  점 이상
-                </span>
-                {proErrors[who] && (
-                  <p id={`setup-pro-${who}-error`} className="field-error">
-                    {proErrors[who]}
-                  </p>
-                )}
-              </div>
-            ))}
-          </fieldset>
-        </>
-      )}
+            <Stepper
+              id="setup-handicap"
+              label="여자 핸디 (게임당)"
+              notes={['달성 점수에서 빼요. 0점이면 쓰지 않아요.']}
+              value={rules.womanHandicap}
+              min={HANDICAP_RANGE.min}
+              max={HANDICAP_RANGE.max}
+              unit="점"
+              errorId={handicapError ? 'setup-handicap-error' : undefined}
+              onChange={(womanHandicap) => onChange({ womanHandicap })}
+            />
+            {handicapError && (
+              <p id="setup-handicap-error" className="field-error">
+                {handicapError}
+              </p>
+            )}
+            {rules.womanHandicap > 0 && (
+              <Stepper
+                id="setup-games"
+                label="핸디를 주는 게임 수"
+                notes={[`1인당 모두 ${count(handicapOf(rules))}점이에요.`]}
+                value={rules.games}
+                min={GAMES_RANGE.min}
+                max={GAMES_RANGE.max}
+                unit="게임"
+                onChange={(games) => onChange({ games })}
+              />
+            )}
+            <fieldset className="score-fields">
+              <legend className="field-label">프로 점수 (오르지 않고 늘 같아요. 비워 두면 쓰지 않아요)</legend>
+              {(['man', 'woman'] as const).map((who) => (
+                <div key={who} className="field">
+                  <label htmlFor={`setup-pro-${who}`} className="field-label">
+                    {who === 'man' ? '프로 남자' : '프로 여자'}
+                  </label>
+                  <span className="score-input">
+                    <input
+                      id={`setup-pro-${who}`}
+                      className="input"
+                      aria-invalid={proErrors[who] !== null}
+                      aria-describedby={proErrors[who] ? `setup-pro-${who}-error` : undefined}
+                      inputMode="numeric"
+                      maxLength={5}
+                      autoComplete="off"
+                      enterKeyHint="done"
+                      value={pro[who]}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => onPro({ [who]: e.target.value })}
+                    />
+                    점 이상
+                  </span>
+                  {proErrors[who] && (
+                    <p id={`setup-pro-${who}-error`} className="field-error">
+                      {proErrors[who]}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </fieldset>
+          </>
+        )}
+      </Fold>
     </section>
   )
 }
