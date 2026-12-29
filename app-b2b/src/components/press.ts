@@ -25,7 +25,7 @@ export const pressOf = (e: MouseEvent): Press => {
 
 /**
  * 화면이 바뀌며 먼저 누른 버튼이 사라졌거나 그 버튼이 연 창이 위를 덮었고, 두 번째 누름이 같은 자리에 새로 나온 다른 버튼에 닿았는지.
- * 또는 켜고 끄는 같은 칸을 두 번 눌렀는지.
+ * 또는 켜고 끄는 같은 칸을 두 번 눌렀는지, 접어 둔 칸을 누른 자리를 다시 눌렀는지.
  * PC 는 두 번째에 detail 2를 주지만 태블릿은 1을 주기도 해서 시간과 자리로도 알아본다.
  * 자리가 없는 누름(키보드, 프로그램이 대신 누른 것)은 세지 않는다.
  */
@@ -36,7 +36,9 @@ export function isStrayPress(e: MouseEvent, last: Press | null): boolean {
   const covered = dialog !== null && !dialog.contains(last.control)
   // 켜고 끄는 칸을 두 번 누르면 켜졌다가 바로 꺼진다
   const toggledAgain = last.control.hasAttribute('aria-pressed') && last.control.contains(e.target as Element)
-  if (last.control.isConnected && !covered && !toggledAgain) return false
+  // 펼치거나 접으면 화면 길이가 달라져 줄이 밀린다. 두 번째 누름이 손가락 밑으로 들어온 다른 칸(미션 상자)에 닿는다
+  const moved = last.control.hasAttribute('aria-expanded')
+  if (last.control.isConnected && !covered && !toggledAgain && !moved) return false
   if (e.detail >= 2) return true
   const placed = e.detail === 1 && (e.clientX !== 0 || e.clientY !== 0)
   const near = Math.hypot(e.clientX - last.x, e.clientY - last.y) < SAME_SPOT

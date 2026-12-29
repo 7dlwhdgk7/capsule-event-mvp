@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { EventRules } from '../components/EventRules'
+import { Fold } from '../components/Fold'
 import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
@@ -16,6 +17,7 @@ import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { MAX_PLAYERS, addEntry } from '../domain/entry'
 import { kindsToAsk, raisedScore, teamTarget } from '../domain/score'
+import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
@@ -409,13 +411,27 @@ function Head({
   )
 }
 
-/** 고르지 않아도 되는 미션 안내. 보여 줄 미션이 없으면 칸도 없다 */
+const HIDDEN_TITLE = '고르지 않아도 되는 히든 미션'
+
+/** 볼러마다 나오는 미션 고르기에서는 한 줄로 접어 두고, 눌러서 펼친다 [확정 2026-12-29] */
+function HiddenFold({ missions }: { missions: readonly Mission[] }) {
+  if (missions.length === 0) return null
+  return (
+    <section className="card join-hidden-fold" aria-label={HIDDEN_TITLE}>
+      <Fold title={`${HIDDEN_TITLE} ${missions.length}개`} heading reveal>
+        <HiddenMissions missions={missions} />
+      </Fold>
+    </section>
+  )
+}
+
+/** 번호를 받기 전 확인 화면에서 한 번만 보이는 히든 미션 안내. 보여 줄 미션이 없으면 칸도 없다 */
 function HiddenCard({ missions }: { missions: readonly Mission[] }) {
   if (missions.length === 0) return null
   return (
     <section className="card join-hidden" aria-labelledby="join-hidden-title">
       <h2 id="join-hidden-title" className="section-title">
-        고르지 않아도 되는 미션
+        {HIDDEN_TITLE}
       </h2>
       <HiddenMissions missions={missions} />
     </section>
@@ -473,6 +489,8 @@ function PickStep({
           사이드 미션은 고른 것만 인정해요.
           <br />
           {limit}개까지 골라 주세요.
+          <br />
+          성공한 미션마다 뽑기권 {DRAWS_PER_MISSION}장을 드려요.
         </Head>
 
         <MissionPicker
@@ -486,7 +504,7 @@ function PickStep({
           onBlocked={() => setBlocked(true)}
         />
 
-        <HiddenCard missions={hidden} />
+        <HiddenFold missions={hidden} />
         <p className="card-note">모든 미션은 한 게임 안에서 판정해요.</p>
       </div>
 

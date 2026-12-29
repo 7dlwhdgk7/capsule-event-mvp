@@ -12,6 +12,7 @@ import { addEntry } from '../domain/entry'
 import type { AppState, EventSetup } from '../domain/types'
 import { SETTLE_MS } from '../components/useSettled'
 import { STORAGE_KEY, saveState } from '../storage/store'
+import indexCss from '../index.css?raw'
 import { ASK_MS, LEAVE_MS } from './Join'
 
 beforeEach(() => localStorage.clear())
@@ -49,6 +50,8 @@ const isOn = (name: string) => button(name).getAttribute('aria-pressed') === 'tr
 const status = () => screen.getByRole('status').textContent
 /** 번호를 볼 만큼 손을 멈춘 뒤: '처음으로'가 눌리게 된다 */
 const settled = () => waitFor(() => expect(button('처음으로')).not.toHaveAttribute('aria-disabled'), { timeout: SETTLE_MS + 1000 })
+/** 미션 고르기에 한 줄로 접혀 있는 히든 미션 */
+const hiddenFold = () => button(/^고르지 않아도 되는 히든 미션 \d+개$/)
 /** 볼러마다 고른 미션 카드의 글자 */
 const cards = () =>
   [...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent?.replace('미션 고치기', ''))
@@ -133,9 +136,9 @@ describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확
 })
 
 // 태블릿은 두 번 빨리 눌러도 두 번째에 detail 1을 주기도 한다. 그때는 자리와 시간으로 알아본다
-describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
-  const tap = (el: HTMLElement, at: MouseEventInit = {}) => fireEvent.click(el, { detail: 1, clientX: 200, clientY: 760, ...at })
+const tap = (el: HTMLElement, at: MouseEventInit = {}) => fireEvent.click(el, { detail: 1, clientX: 200, clientY: 760, ...at })
 
+describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
   it("'번호 받기'를 두 번 누르면 번호가 그대로 보인다", async () => {
     show()
     await press('1명')
@@ -179,7 +182,7 @@ describe('두 번째 누름이 새로 나온 버튼에 닿을 때', () => {
 })
 
 describe('미션 고르기', () => {
-  it('켠 사이드 미션만 난이도·뽑기권과 함께 고를 수 있고, 히든 미션은 안내만 보인다', async () => {
+  it('켠 사이드 미션만 난이도와 함께 고를 수 있고, 히든 미션은 접어 둔 안내만 있다', async () => {
     show()
     await press('2명')
     expect(screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed')).map((b) => b.textContent)).toEqual([
@@ -189,13 +192,59 @@ describe('미션 고르기', () => {
       '5프레임 X',
       '1 1',
     ])
-    expect(button('더블 스타트')).toHaveAccessibleDescription('보통 뽑기권 1장')
-    expect(button('1 1')).toHaveAccessibleDescription('보통 뽑기권 1장')
-    const info = screen.getByRole('region', { name: '고르지 않아도 되는 미션' })
+    expect(button('더블 스타트')).toHaveAccessibleDescription('보통')
+    expect(button('1 1')).toHaveAccessibleDescription('보통')
+    const info = screen.getByRole('region', { name: '고르지 않아도 되는 히든 미션' })
+    expect(hiddenFold()).toHaveAttribute('aria-expanded', 'false')
+    expect(within(info).queryAllByRole('group')).toEqual([])
+    await userEvent.click(hiddenFold())
     // 히든 미션은 고르는 곳이 아니다 (설명을 보는 i 만 있다)
     expect(info.querySelector('[aria-pressed]')).toBeNull()
     expect(within(info).getByRole('group', { name: '히든 미션 · 개인' })).toHaveTextContent('칠 텐')
     expect(within(info).getByRole('group', { name: '히든 미션 · 팀' })).toHaveTextContent('2인 480점 이상')
+  })
+
+  it('뽑기권 1장은 화면 위에 한 번만 적고 상자마다 적지 않는다 [확정 2026-12-29]', async () => {
+    show()
+    await press('2명')
+    await userEvent.click(hiddenFold())
+    expect(screen.getByText(/고른 것만 인정해요/)).toHaveTextContent('성공한 미션마다 뽑기권 1장을 드려요.')
+    const boxes = screen.getAllByRole('listitem')
+    expect(boxes.length).toBeGreaterThan(SETUP.missions.filter((m) => m.kind === 'personal').length)
+    for (const box of boxes) expect(box).not.toHaveTextContent('뽑기권')
+  })
+
+  it('히든 미션은 볼러마다 접힌 채로 시작하고, 이어서 두드려도 펼친 채로 남는다 [확정 2026-12-29]', async () => {
+    const into = vi.spyOn(Element.prototype, 'scrollIntoView')
+    show()
+    await press('2명')
+    expect(into).not.toHaveBeenCalled()
+    // 칸에 배치(display)를 따로 정해 두어서, 접힌 칸을 감추는 규칙이 없으면 접어도 보인다
+    expect(indexCss).toMatch(/\[hidden\] \{\s*display: none !important;/)
+    // 접혀 있어도 제목으로 찾을 수 있다
+    expect(within(screen.getByRole('heading', { level: 2, name: /^고르지 않아도 되는 히든 미션 \d+개$/ })).getByRole('button')).toBe(hiddenFold())
+    tap(hiddenFold())
+    tap(hiddenFold())
+    expect(hiddenFold()).toHaveAttribute('aria-expanded', 'true')
+    expect(into).toHaveBeenCalledWith({ block: 'nearest' })
+    await press('고르지 않고 넘어가기')
+    expect(title()).toBe('볼러 2 / 2명')
+    expect(hiddenFold()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('펼친 히든 미션을 두 번 두드려 접어도, 손가락 밑으로 밀려 온 미션은 골라지지 않는다', async () => {
+    show()
+    await press('1명')
+    await userEvent.click(hiddenFold())
+    // 접으면 화면이 짧아져 같은 자리에 미션 상자가 온다
+    tap(hiddenFold())
+    tap(button('더블 스타트'))
+    expect(hiddenFold()).toHaveAttribute('aria-expanded', 'false')
+    expect(isOn('더블 스타트')).toBe(false)
+    // 다른 자리에서 바로 고른 것은 센다
+    tap(hiddenFold())
+    tap(button('더블 스타트'), { clientY: 300 })
+    expect(isOn('더블 스타트')).toBe(true)
   })
 
   it('미션의 뜻은 상자에 적지 않고, 오른쪽 위 i 를 누르면 창으로 보여 준다 [확정 2026-12-24]', async () => {
@@ -207,6 +256,7 @@ describe('미션 고르기', () => {
     show(withSetup({ missions, maxPicks: 1 }))
     await press('2명')
     expect(screen.queryByText(WHAT)).not.toBeInTheDocument()
+    await userEvent.click(hiddenFold())
     expect(screen.queryByText(HARD)).not.toBeInTheDocument()
     // 뜻을 적지 않은 미션에는 i 가 없다
     expect(screen.getAllByRole('button', { name: /설명 보기$/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -240,18 +290,20 @@ describe('미션 고르기', () => {
     expect(within(screen.getByRole('list', { name: '고른 미션' })).getByText(WHAT)).toBeInTheDocument()
   })
 
-  it('히든 미션은 주는 규칙, 난이도, 뽑기권을 함께 안내하고, 이름을 비운 미션은 뺀다', async () => {
+  it('히든 미션은 주는 규칙과 난이도를 함께 안내하고, 이름을 비운 미션은 뺀다', async () => {
     const blank = { ...SETUP.missions.find((m) => m.kind === 'solo')!, id: 'blank', name: '  ' }
     show(withSetup({ missions: [...SETUP.missions, blank] }))
     await press('2명')
+    // 이름을 비운 미션은 개수에도 넣지 않는다
+    const named = SETUP.missions.filter((m) => m.kind !== 'personal').length
+    expect(hiddenFold()).toHaveAccessibleName(`고르지 않아도 되는 히든 미션 ${named}개`)
+    await userEvent.click(hiddenFold())
     const group = (name: string) => screen.getByRole('group', { name })
-    expect(group('히든 미션 · 개인')).toHaveTextContent(
-      '고르지 않아도 성공할 때마다 1장씩 줘요.',
-    )
-    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트보통뽑기권 1장/)
-    expect(group('히든 미션 · 팀')).toHaveTextContent('고르지 않아도 2명 이상인 팀이 함께 성공할 때마다 팀에 1장을 줘요.')
+    expect(group('히든 미션 · 개인')).toHaveTextContent('성공할 때마다 뽑기권 1장을 드려요.')
+    expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트보통/)
     // 히든(팀) 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다
-    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트보통팀에 뽑기권 1장$/)
+    expect(group('히든 미션 · 팀')).toHaveTextContent('2명 이상인 팀이 함께 성공할 때마다 팀에 뽑기권 1장을 드려요.')
+    expect(group('히든 미션 · 팀')).toHaveTextContent(/팀 퍼펙트보통$/)
     expect(screen.queryByText('이름 없는 미션')).not.toBeInTheDocument()
     expect(screen.getByText('모든 미션은 한 게임 안에서 판정해요.')).toBeInTheDocument()
   })
@@ -316,6 +368,7 @@ describe('미션 고르기', () => {
     show()
     await press('1명')
     expect(title()).toBe('미션 고르기')
+    await userEvent.click(hiddenFold())
     expect(screen.getByRole('group', { name: '히든 미션 · 개인' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '히든 미션 · 팀' })).not.toBeInTheDocument()
   })
@@ -323,7 +376,7 @@ describe('미션 고르기', () => {
   it('팀 미션만 켰으면 혼자 온 볼러에게는 빈 안내 상자를 보이지 않는다', async () => {
     show(withSetup({ missions: SETUP.missions.filter((m) => m.kind !== 'solo') }))
     await press('1명')
-    expect(screen.queryByRole('region', { name: '고르지 않아도 되는 미션' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '고르지 않아도 되는 히든 미션' })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -346,7 +399,7 @@ describe('미션 고르기', () => {
 
 describe('확인 화면', () => {
   it('고를 미션이 없어 미션 고르기를 건너뛰면 히든 미션을 여기서 안내한다. 혼자면 팀 미션은 뺀다', async () => {
-    const hidden = () => screen.queryByRole('region', { name: '고르지 않아도 되는 미션' })
+    const hidden = () => screen.queryByRole('region', { name: '고르지 않아도 되는 히든 미션' })
     const view = show(withSetup({ missions: SETUP.missions.filter((m) => m.kind !== 'personal') }))
     await press('2명')
     expect(title()).toBe('이대로 번호를 받을까요?')

@@ -13,8 +13,8 @@ export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
         <MissionGroup
           id="mission-solo"
           title="히든 미션 · 개인"
-          // 고르지 않아도 인정 [확정 2026-12-21], 성공할 때마다 [확정 2026-12-17], 1장씩 [확정 2026-12-24]
-          rule={`고르지 않아도 성공할 때마다 ${DRAWS_PER_MISSION}장씩 줘요.`}
+          // 고르지 않아도 인정하는 것은 [확정 2026-12-21] 바로 위 제목이 말한다. 성공할 때마다 [확정 2026-12-17], 1장씩 [확정 2026-12-24]
+          rule={`성공할 때마다 뽑기권 ${DRAWS_PER_MISSION}장을 드려요.`}
           missions={solo}
           ticket="뽑기권"
         />
@@ -23,7 +23,7 @@ export function HiddenMissions({ missions }: { missions: readonly Mission[] }) {
         <MissionGroup
           id="mission-team"
           title="히든 미션 · 팀"
-          rule={`고르지 않아도 2명 이상인 팀이 함께 성공할 때마다 팀에 ${DRAWS_PER_MISSION}장을 줘요.`}
+          rule={`2명 이상인 팀이 함께 성공할 때마다 팀에 뽑기권 ${DRAWS_PER_MISSION}장을 드려요.`}
           missions={team}
           // 팀 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다 [제안] (domain/entry.ts countAward, PRD_B2B 9장)
           ticket="팀에 뽑기권"
@@ -38,7 +38,7 @@ type GroupProps = {
   title: string
   rule: string
   missions: Mission[]
-  /** 상자 아래 줄의 장수 앞말. 한 사람이 받으면 '뽑기권', 팀이 받으면 '팀에 뽑기권' */
+  /** 설명 창의 장수 앞말. 상자에는 장수를 적지 않는다 [확정 2026-12-29]. 한 사람이 받으면 '뽑기권', 팀이 받으면 '팀에 뽑기권' */
   ticket: string
 }
 
@@ -55,12 +55,7 @@ function MissionGroup({ id, title, rule, missions, ticket }: GroupProps) {
           <li key={m.id} className="counter-mission">
             <p className="counter-mission-name">{m.name.trim() || '이름 없는 미션'}</p>
             <MissionInfoButton mission={m} onOpen={() => setInfo(m)} />
-            <p className="counter-mission-foot">
-              <span>{m.level}</span>
-              <strong>
-                {ticket} {DRAWS_PER_MISSION}장
-              </strong>
-            </p>
+            <p className="counter-mission-foot">{m.level}</p>
           </li>
         ))}
       </ul>

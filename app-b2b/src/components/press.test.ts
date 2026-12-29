@@ -63,6 +63,18 @@ describe('화면이 바뀐 뒤 새 버튼에 닿은 두 번째 누름', () => {
     expect(isStrayPress(press(cell, { detail: 0, clientX: 0, clientY: 0, timeStamp: 1100 }), last)).toBe(false)
   })
 
+  it('접어 둔 칸을 펼치거나 접으면 줄이 밀리므로, 같은 자리의 두 번째 누름은 어느 칸에 닿아도 버린다', () => {
+    document.body.innerHTML = '<button aria-expanded="true">접기</button><button aria-pressed="false">더블</button>'
+    const [fold, cell] = document.querySelectorAll('button')
+    const last = pressOf(press(fold))
+    expect(isStrayPress(press(cell, { timeStamp: 1399 }), last)).toBe(true)
+    expect(isStrayPress(press(fold, { timeStamp: 1399 }), last)).toBe(true)
+    // 다른 자리나 잠시 뒤에 누른 것, 키보드로 누른 것은 센다
+    expect(isStrayPress(press(cell, { clientY: 600, timeStamp: 1100 }), last)).toBe(false)
+    expect(isStrayPress(press(cell, { timeStamp: 1400 }), last)).toBe(false)
+    expect(isStrayPress(press(fold, { detail: 0, clientX: 0, clientY: 0, timeStamp: 1100 }), last)).toBe(false)
+  })
+
   it('처음 누른 것은 버리지 않는다', () => {
     expect(isStrayPress(press(next), null)).toBe(false)
   })

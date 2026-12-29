@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { Mission } from '../domain/types'
 import { MissionInfoButton, MissionInfoSheet } from './MissionInfo'
 import { isFirstPress } from './press'
@@ -7,7 +6,8 @@ import { isFirstPress } from './press'
 /**
  * 볼러 한 명이 사이드 미션을 고르는 칸 (Task 9-1, B-16). 상자 어디를 눌러도 고르고, 한 번 더 누르면 뺀다.
  * limit 개를 모두 고르면 나머지는 흐려지고, 눌러도 고르지 않고 onBlocked 로 알린다.
- * 뜻은 오른쪽 위 i 를 누르면 창으로 보여 준다 [확정 2026-12-24]. 고를 수 없는 상자의 뜻도 볼 수 있다
+ * 뜻은 오른쪽 위 i 를 누르면 창으로 보여 준다 [확정 2026-12-24]. 고를 수 없는 상자의 뜻도 볼 수 있다.
+ * 뽑기권은 모두 1장이라 상자마다 적지 않는다. 화면 위의 안내에 한 번만 있다 [확정 2026-12-29]
  */
 export function MissionPicker({
   missions,
@@ -56,7 +56,7 @@ export function MissionPicker({
               </button>
               <MissionInfoButton mission={m} onOpen={() => setInfo(m)} />
               <p id={`pick-${m.id}-foot`} className="counter-mission-foot">
-                <span>{m.level}</span> <strong>뽑기권 {DRAWS_PER_MISSION}장</strong>
+                {m.level}
               </p>
             </li>
           )

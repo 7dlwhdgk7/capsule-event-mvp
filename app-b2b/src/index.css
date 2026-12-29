@@ -42,6 +42,11 @@ body {
   margin: 0;
 }
 
+/* 접어 둔 칸은 배치(display)를 따로 정해도 보이지 않는다 */
+[hidden] {
+  display: none !important;
+}
+
 button,
 input,
 select,
@@ -1948,8 +1953,7 @@ a.button {
   }
 }
 
-/* 한 줄로 쌓을 만큼 넓을 때만 3칸 (넓은 화면은 오른쪽 반에 있어 다시 2칸) */
-@media (min-width: 768px) and (max-width: 1023.98px) {
+@media (min-width: 768px) {
   .counter-mission-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1971,18 +1975,9 @@ a.button {
 }
 
 .counter-mission-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 8px;
   margin-top: auto;
   padding-top: 4px;
   font-size: var(--fs-sub);
-}
-
-/* '뽑기권 1장'은 줄 중간에서 끊지 않는다 */
-.counter-mission-foot strong {
-  white-space: nowrap;
 }
 
 /* 도전하기: 막대 전체 너비의 큰 버튼 */
@@ -2119,6 +2114,33 @@ a.button {
 
 .pick-grid .mission-mark {
   margin-top: 2px;
+}
+
+/* 접어 둔 히든 미션: 카드 가장자리까지 누를 수 있게 여백을 줄 안으로 넣는다 */
+.join-hidden-fold {
+  padding: 0;
+}
+
+.join-hidden-fold .fold {
+  /* 펼치면 끝까지 보이게 옮길 때, 아래 막대에 가려지지 않게 */
+  scroll-margin-block: 12px 160px;
+}
+
+.join-hidden-fold .fold-button {
+  min-height: 56px;
+  padding-inline: 16px;
+  border-radius: var(--radius-card);
+}
+
+/* 줄이 카드를 꽉 채우므로 키보드 테두리는 안쪽에 그린다 */
+.join-hidden-fold .fold-button:focus-visible {
+  outline-offset: -3px;
+}
+
+.join-hidden-fold .fold-body {
+  display: grid;
+  gap: var(--gap);
+  padding: 0 16px 16px;
 }
 
 /* 미션 설명 창 */
@@ -2505,6 +2527,12 @@ a.button {
   color: var(--text);
   text-align: left;
   cursor: pointer;
+}
+
+/* 제목(h2)으로 감싸도 모양은 같다 */
+.fold-heading {
+  margin: 0;
+  font: inherit;
 }
 
 .fold-title {
