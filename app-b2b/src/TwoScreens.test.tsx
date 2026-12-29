@@ -68,6 +68,13 @@ const group = (name: string) => region(new RegExp(`^${name}`))
 const start = (state: AppState) => {
   expect(saveState(state)).toBe(true)
   openBoth()
+  toDraw()
+}
+/** 볼러용 화면에 뽑기권을 알리는 화면이 나와 있으면 읽고 뽑기 화면으로 간다 */
+const toDraw = () => {
+  if (!screen.queryByRole('button', { name: '뽑으러 가기' })) return
+  wait(SETTLE_MS)
+  press('뽑으러 가기')
 }
 /** 볼러가 상품과 확률을 지나 미션 고르기까지 */
 const toJoin = () => {
@@ -193,7 +200,7 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     follow(/^1번 2장/)
     press('2장 뽑기 시작')
     lookAt('bowler')
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('1번 성공 확인 뽑기권 2장')
   })
 
   it('버튼을 누르는 순간 볼러가 고르기 시작했어도 시작하지 않고 저장만 한다', () => {
@@ -373,7 +380,7 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     expect(saveState(other)).toBe(true)
     fireEvent.click(button(/한꺼번에 뽑기/))
     expect(saved().draws).toEqual([])
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('2번 성공 확인 뽑기권 2장')
   })
 
   it('캡슐이 닫혀 있을 때 연습 기록을 지우면 첫 화면으로 가고, 되돌려도 그 캡슐이 다시 나오지 않는다', () => {

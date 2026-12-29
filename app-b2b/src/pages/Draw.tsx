@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { Navigate, useNavigate, useNavigationType } from 'react-router-dom'
+import { AwardPage } from '../components/AwardPage'
 import { Fold } from '../components/Fold'
 import { PrizeCard } from '../components/PrizeCard'
 import { mayFocus } from '../components/mayFocus'
@@ -74,17 +75,26 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // 한꺼번에 뽑으면 캡슐이 쏟아지고 하나씩 또는 '모두 열기'로 열기 / 연출을 건너뛰는 '빠르게 열기'는 두지 않기 /
 // 1등은 “대박!”이 먼저 나온 뒤 상품과 폭죽(약 4초) / 2~4등은 등급이 높을수록 화려하게 / '모두 열기'는 1등에서 멈춰 축하하고 이어서.
 // [확정 2026-12-24]: 비스듬히 본 기계 / 다른 화면과 같은 밝은 바탕, 1등의 “대박!” 1초만 어둡게 / 캡슐이 나오는 2초 동안 “두근두근 / 캡슐을 뽑고 있어요”.
+// [확정 2026-12-29]: 첫 캡슐을 뽑기 전에, 뽑기권이 몇 장이고 어떤 미션이 성공했는지 먼저 알린다 (AwardPage).
 // 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
 // 저장하지 못한 결과는 보이지 않는다.
 // 운영자용 화면에서 이벤트를 멈추거나 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
 // 이미 뽑은 캡슐은 끝까지 열어 보여 준 뒤에 결과나 첫 화면으로 간다.
+/** 어느 번호의 어떤 성공 확인인지. 직원이 고쳐서 다시 시작하면 달라진다 */
+const awardOf = (e: Entry) => JSON.stringify([e.no, e.awarded, e.players.map((p) => p.succeeded), e.teamSucceeded])
+
 export default function Draw() {
   const { state } = useAppState()
   const [pressed, setRun] = useState<Run | null>(null)
 
   /** 이 화면을 열 때 이미 뽑고 있던 번호. 그 뒤에 저절로 바뀐 번호와 가른다 */
   const byHand = useNavigationType() === 'POP'
-  const [firstNo] = useState(() => (byHand ? drawingEntry(state)?.no : undefined))
+  const [first] = useState(() => {
+    const now = byHand ? drawingEntry(state) : undefined
+    return now && awardOf(now)
+  })
+  /** 볼러가 뽑기권 안내를 읽고 '뽑으러 가기'를 누른 것. 저장하지 않으므로 첫 뽑기 전에 새로고침하면 다시 나온다 */
+  const [read, setRead] = useState<string | null>(null)
 
   const isOver = (r: Run) => drawingEntry(state)?.no !== r.no
   /** 그 뽑기에서 나온 기록. 저장된 것에서 읽는다 */
@@ -120,10 +130,17 @@ export default function Draw() {
     return <Tray key={run.id} entry={entry} records={drawn} still={run.still} onRun={setRun} />
   }
   if (entry && view.box) {
+    const award = awardOf(entry)
+    const changed = award !== first
+    // 한 장이라도 뽑았으면(멈췄다가 이어서, 새로고침) 바로 뽑기 화면이다
+    if (entry.drawn === 0 && award !== read) {
+      return <AwardPage key={award} entry={entry} changed={changed} onGo={() => setRead(award)} />
+    }
     return (
       <Drawing
         key={entry.no}
-        changed={entry.no !== firstNo}
+        changed={changed || award === read}
+        pressed={award === read}
         entry={entry}
         box={view.box}
         draws={drawsOf(view, entry.no)}
@@ -143,6 +160,7 @@ export default function Draw() {
 /** 뽑는 중: 버튼은 화면 맨 아래에 붙어 있어 상품이 쌓여도 움직이지 않는다 */
 function Drawing({
   changed,
+  pressed,
   entry,
   box,
   draws,
@@ -152,8 +170,10 @@ function Drawing({
   over,
   onRun,
 }: {
-  /** 운영자가 뽑기를 시작해 다른 화면에서 저절로 바뀌었는지 */
+  /** 다른 화면에서 바뀌어 왔는지 */
   changed: boolean
+  /** 볼러가 '뽑으러 가기'를 눌러 왔는지. 저절로 바뀐 것이 아니다 */
+  pressed: boolean
   entry: Entry
   box: CapsuleBox
   draws: DrawRecord[]
@@ -172,8 +192,9 @@ function Drawing({
   const pressedOn = useRef<AppState | null>(null)
   // 캡슐이 나오는 때부터 열어서 상품이 보이기 전까지
   const busy = run !== null && run.phase !== 'shown' && run.phase !== 'rest'
-  // 다른 화면에서 '처음으로' 따위를 누르려던 손이, 막 바뀐 이 화면에서 한 장을 쓰지 않게 잠깐 막아 둔다
-  const { settled, waitAgain } = useSettled(SETTLE_MS, !changed)
+  // 다른 화면에서 '처음으로' 따위를 누르려던 손이, 막 바뀐 이 화면에서 한 장을 쓰지 않게 잠깐 막아 둔다.
+  // 스스로 '뽑으러 가기'를 눌러 왔어도 한 번 더 누른 손이 같은 자리의 뽑기 버튼에 닿으므로, 다음 장을 기다리는 만큼은 막는다
+  const { settled, waitAgain } = useSettled(pressed ? NEXT_WAIT_MS : SETTLE_MS, !pressed && !changed)
   const canDraw = (run === null || run.phase === 'rest') && !saveFailed && settled
   const canOpen = run?.phase === 'waiting'
   const cheering = run?.phase === 'cheering'
@@ -238,6 +259,7 @@ function Drawing({
     type: 'button',
     'aria-describedby': saveFailed ? reasonId : undefined,
     onKeyDown: ignoreHeldEnter,
+    onPointerDown: waitAgain,
   } as const
   const hint = () => {
     if (canOpen) return '캡슐이나 버튼을 눌러 열어 보세요.'

@@ -120,7 +120,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   expect(one).toBe('1번')
   passScore(one)
   // 700점에서 여자 핸디 15점 × 2게임을 뺀다
-  expect(textOf('#check-score-rule')).toContain('2게임 합계 670점 이상')
+  expect(textOf('#check-score-rule')).toContain('670점 이상 팀 2게임 합계')
   press('더블 스타트')
   expect(barText()).toContain('기본 4 + 사이드 1 = 5장')
   press('5장 뽑기 시작')

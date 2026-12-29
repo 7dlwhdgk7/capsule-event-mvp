@@ -1,0 +1,100 @@
+import { useEffect, useRef } from 'react'
+import { countAward, setupOf, timesOf } from '../domain/entry'
+import type { Entry } from '../domain/types'
+import { useAppState } from '../storage/appStateContext'
+import { NameLine } from './PickedNames'
+import { mayFocus } from './mayFocus'
+import { nameOf } from './missionText'
+import { isFirstPress } from './press'
+import { SETTLE_MS, useSettled } from './useSettled'
+
+/**
+ * 성공 확인을 마친 팀에게, 뽑기 전에 뽑기권이 몇 장이고 왜 그런지 먼저 알린다 [확정 2026-12-29].
+ * 직원이 '뽑기 시작'을 누르면 볼러용 화면에 저절로 나오고, 볼러가 '뽑으러 가기'를 누르면 뽑기 화면으로 간다.
+ * 첫 캡슐을 뽑으면 성공 확인을 고칠 수 없으므로, 맞지 않으면 그 전에 말하게 한다 [제안].
+ */
+export function AwardPage({
+  entry,
+  changed,
+  onGo,
+}: {
+  entry: Entry
+  /** 운영자가 뽑기를 시작해 다른 화면에서 저절로 바뀌었는지 */
+  changed: boolean
+  onGo: () => void
+}) {
+  const { state } = useAppState()
+  const setup = setupOf(state, entry)
+  const { base } = countAward(setup, {
+    passed: entry.passed === true,
+    succeeded: entry.players.map((p) => p.succeeded),
+    teamSucceeded: entry.teamSucceeded,
+  })
+  const extra = entry.awarded - base
+
+  /** "9/X", 여러 번 성공한 히든 미션은 "퍼펙트 2번". 횟수만 다음 줄로 넘어가지 않게 붙임 빈칸을 쓴다 */
+  const namesIn = (ids: readonly string[], isTeam: boolean) =>
+    setup.missions
+      .filter((m) => (m.kind === 'team') === isTeam && ids.includes(m.id))
+      .map((m) => (timesOf(ids, m.id) > 1 ? `${nameOf(m)}\u00a0${timesOf(ids, m.id)}번` : nameOf(m)))
+  const alone = entry.players.length === 1
+  const lines = [
+    ...entry.players.map((p, i) => ({ who: `볼러 ${i + 1}`, names: namesIn(p.succeeded, false) })),
+    { who: '팀', names: namesIn(entry.teamSucceeded, true) },
+  ].filter(({ names }) => names.length > 0)
+
+  // 다른 화면의 버튼을 누르던 손이, 막 바뀐 이 화면을 읽기도 전에 넘기지 않게 잠깐 막아 둔다
+  const { settled, waitAgain } = useSettled(SETTLE_MS, !changed)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!changed) return
+    window.scrollTo(0, 0)
+    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
+  }, [changed])
+
+  return (
+    <div className="page-with-bar draw-page award-page">
+      <section className="card award-card">
+        <h1 ref={titleRef} tabIndex={-1} className="join-title">
+          {entry.no}번 성공 확인 <strong>뽑기권 {entry.awarded}장</strong>
+        </h1>
+        <dl className="award-sum">
+          <div>
+            <dt>기본</dt>
+            <dd>{base}장</dd>
+          </div>
+          {setup.missions.length > 0 && (
+            <div>
+              <dt>성공한 미션</dt>
+              <dd>{extra}장</dd>
+            </div>
+          )}
+        </dl>
+        {lines.length > 0 && (
+          <ul className="award-names" aria-label="성공한 미션">
+            {lines.map(({ who, names }) => (
+              <li key={who}>
+                {!alone && <strong>{who}</strong>}{' '}
+                <span>
+                  <NameLine names={names} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <p className="award-fix">맞지 않으면 뽑기 전에 직원에게 말해 주세요.</p>
+      <div className="action-bar draw-bar">
+        <button
+          type="button"
+          className="button button--accent"
+          aria-disabled={!settled || undefined}
+          onPointerDown={waitAgain}
+          onClick={(e) => isFirstPress(e) && (settled ? onGo() : waitAgain())}
+        >
+          뽑으러 가기
+        </button>
+      </div>
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 // Task 13 완료 확인: 새 회차 열기 (B-10). 1등이 1개 남은 구성에서 1등을 뽑으면 뽑기가 멈추고,
 // 지난 구성 그대로 열면 "제2회차 500/500"이 되어 보관한 2장을 이어서 뽑는다.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../../tests/fixtures/capsule'
@@ -60,6 +60,8 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
   it('마지막 1등을 뽑으면 멈추고, 직원 화면에서 바로 가서 한 번에 열고, 보관한 2장을 이어서 뽑는다', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0)
     show(ONE_LEFT, '/draw')
+    await press('뽑으러 가기')
+    await waitFor(() => expect(button('한 장 뽑기')).not.toHaveAttribute('aria-disabled'))
     await press('한 장 뽑기')
     expect(saved().status).toBe('awaiting-round')
     // 볼러가 캡슐을 열어 볼 때까지 운영자 화면에는 드러나지 않는다

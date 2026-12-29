@@ -58,8 +58,19 @@ export function goStaff() {
   if (has('직원 화면')) press('직원 화면')
   wait(500)
 }
-/** 볼러용 창을 본다. 화면은 저절로 바뀌어 있다. 막 바뀐 뽑기 화면은 SETTLE_MS 동안 눌리지 않는다 */
+/**
+ * 볼러용 창을 본다. 화면은 저절로 바뀌어 있다. 막 바뀐 화면은 SETTLE_MS 동안 눌리지 않는다.
+ * 뽑기권을 알리는 화면이면 읽고 뽑기 화면으로 간다. 무엇을 알렸는지 보려면 goAward 를 쓴다
+ */
 export const goBowler = () => {
+  goAward()
+  if (!has('뽑으러 가기')) return
+  press('뽑으러 가기')
+  // 한 번 더 누른 손이 뽑기 버튼에 닿지 않게 0.5초 동안 막아 둔다
+  wait(600)
+}
+/** 볼러용 창을 보고, 뽑기권을 알리는 화면이 나와 있으면 거기서 멈춘다 */
+export const goAward = () => {
   lookAt('bowler')
   wait(SETTLE_MS + 100)
 }

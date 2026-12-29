@@ -274,6 +274,9 @@ describe('기기의 뒤로 가기', () => {
   it('뽑는 중에도 뽑기 화면이 그대로 있다', async () => {
     stop = stayInApp(true)
     show(judgeAndStart(BOWLING, 1, PASS)!, '/draw')
+    await goBack()
+    expect(title()).toMatch(/^1번 성공 확인/)
+    press('뽑으러 가기')
     press(/뽑은 상품 0개/)
     await goBack()
     expect(title()).toBe('1번 캡슐 뽑기')

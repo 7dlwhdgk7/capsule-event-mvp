@@ -59,7 +59,19 @@ function Go() {
   }, [navigate])
   return null
 }
-const open = (path = '/draw') => openWindow(path, <Go />)
+const open = (path = '/draw') => {
+  const view = openWindow(path, <Go />)
+  toDraw()
+  return view
+}
+/** 뽑기권을 알리는 화면이 나와 있으면 읽고 뽑기 화면으로 간다 */
+const toDraw = () => {
+  const next = screen.queryByRole('button', { name: '뽑으러 가기' })
+  if (!next) return
+  fireEvent.click(next)
+  // 한 번 더 누른 손이 뽑기 버튼에 닿지 않게 잠깐 막아 둔 동안
+  wait(500)
+}
 const show = (state: AppState, path?: string) => {
   expect(saveState(state)).toBe(true)
   return open(path)
@@ -1478,15 +1490,37 @@ describe('뽑기를 마친 뒤', () => {
     drawLast()
     expect(title()).toBe('뽑기를 마쳤어요 1번')
     otherSaves(drawing(3, PRIZES_500, saved()))
-    expect(title()).toBe('2번 캡슐 뽑기')
+    // 다음 팀의 뽑기권부터 알린다 [확정 2026-12-29]
+    expect(title()).toBe('2번 성공 확인 뽑기권 3장')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
-    // '처음으로'를 누르려던 손이 막 바뀐 화면에서 다음 팀의 한 장을 쓰지 않는다
-    expect(button(ONE)).toHaveAttribute('aria-disabled', 'true')
+    // '처음으로'를 누르려던 손이 막 바뀐 화면을 읽기도 전에 넘기지 않는다
+    expect(button('뽑으러 가기')).toHaveAttribute('aria-disabled', 'true')
+    press('뽑으러 가기')
+    expect(title()).toBe('2번 성공 확인 뽑기권 3장')
+    wait(SETTLE_MS)
+    press('뽑으러 가기')
+    expect(title()).toBe('2번 캡슐 뽑기')
+    // 한 번 더 누른 손이 뽑기권을 쓰지 않게 0.5초를 더 기다린다
     press(ONE)
     expect(entry(2)?.drawn).toBe(0)
-    wait(SETTLE_MS)
+    wait(500)
     press(ONE)
     expect(entry(2)?.drawn).toBe(1)
+  })
+
+  it('이미 뽑던 번호를 이어서 시작하면 뽑기권 안내 없이 바로 뽑기 화면이고, 잠깐 동안은 눌리지 않는다', () => {
+    show(drawing(1))
+    drawLast()
+    // 앞에서 1장을 뽑고 멈췄던 2번을 이어서 시작했다
+    otherSaves(drawForEntry(drawing(3, PRIZES_500, saved()), NOW)!)
+    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(button(ONE)).toHaveAttribute('aria-disabled', 'true')
+    press(ONE)
+    expect(entry(2)?.drawn).toBe(1)
+    wait(SETTLE_MS)
+    press(ONE)
+    expect(entry(2)?.drawn).toBe(2)
   })
 })
 

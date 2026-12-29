@@ -44,6 +44,9 @@ export function countAward(setup: EventSetup, { passed, succeeded, teamSucceeded
   return { base, personal, solo, team, total: base + personal + solo + team }
 }
 
+/** 이 미션이 몇 번 들어 있는지. 히든 미션은 성공한 횟수만큼 같은 id 가 들어 있다 */
+export const timesOf = (ids: readonly string[], id: string): number => ids.filter((x) => x === id).length
+
 const missionOf = (setup: EventSetup, id: string, kind: Mission['kind']) =>
   setup.missions.find((m) => m.id === id && m.kind === kind)
 
@@ -123,7 +126,7 @@ export const timesAllowed = ({ kind }: Mission): number => (kind === 'personal' 
 function areHidden(setup: EventSetup, ids: readonly string[], kind: 'solo' | 'team'): boolean {
   return ids.every((id) => {
     const mission = missionOf(setup, id, kind)
-    return mission !== undefined && ids.filter((x) => x === id).length <= timesAllowed(mission)
+    return mission !== undefined && timesOf(ids, id) <= timesAllowed(mission)
   })
 }
 

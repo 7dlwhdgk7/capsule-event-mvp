@@ -1,0 +1,221 @@
+// 뽑기 전에 뽑기권부터 알리는 화면 [확정 2026-12-29].
+// 직원이 뽑기를 시작하면 볼러용 화면에 저절로 나오고, 볼러가 '뽑으러 가기'를 눌러야 뽑기 화면으로 간다.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PRIZES_500, pickLast } from '../../tests/fixtures/capsule'
+import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { lookAt, openBoth, openWindow, sync } from '../../tests/windows'
+import { AppRoutes } from '../App'
+import { SETTLE_MS } from '../components/useSettled'
+import {
+  acceptEntry,
+  addEntry,
+  drawForEntry,
+  judgeAndStart,
+  pauseEvent,
+  resumeEvent,
+  startDrawing,
+  stopDrawing,
+} from '../domain/entry'
+import type { AppState, EventSetup } from '../domain/types'
+import { STORAGE_KEY, saveState } from '../storage/store'
+
+const OPEN = openEvent(PRIZES_500, SETUP)
+const bowling = (picks: string[][], setup?: EventSetup) =>
+  acceptEntry(addEntry(setup ? openEvent(PRIZES_500, setup) : OPEN, picks, NOW)!, 1)!
+const judged = (state: AppState, succeeded: string[][], teamSucceeded: string[] = []) =>
+  judgeAndStart(state, 1, { passed: true, succeeded, teamSucceeded })!
+const TWO = bowling([['double', 'turkey'], ['zero']])
+
+const show = (state: AppState, path = '/draw') => {
+  expect(saveState(state)).toBe(true)
+  return openWindow(path)
+}
+const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as AppState
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const GO = '뽑으러 가기'
+/** 뽑으러 간 뒤 뽑기 버튼이 눌리기까지. 다음 장을 기다리는 시간과 같다 */
+const NEXT_MS = 500
+const FIX = '맞지 않으면 뽑기 전에 직원에게 말해 주세요.'
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+/** 셈 줄: "기본 4장" */
+const sums = () => [...document.querySelectorAll('.award-sum > div')].map((row) => [...row.children].map((c) => c.textContent).join(' '))
+/** 성공한 미션 줄: "볼러 1 더블 스타트 · 터키" */
+const names = () =>
+  screen
+    .queryAllByRole('listitem')
+    .map((li) => li.textContent!.replace(/\s+/g, ' ').trim())
+/** 운영자용 창에서 저장한 것이 볼러용 창에 전해진다 */
+const otherSaves = (state: AppState) => {
+  act(() => void saveState(state))
+  sync()
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.useFakeTimers({ now: new Date('2026-12-29T19:00:00+09:00') })
+  vi.spyOn(Math, 'random').mockImplementation(pickLast)
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('무엇을 알리는지', () => {
+  it('뽑기권 장수, 기본과 성공한 미션의 장수, 볼러마다 성공한 미션의 이름을 보여 준다', () => {
+    show(judged(TWO, [['double', 'turkey'], ['zero']]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 7장')
+    expect(sums()).toEqual(['기본 4장', '성공한 미션 3장'])
+    expect(names()).toEqual(['볼러 1 더블 스타트 · 터키', '볼러 2 끝자리 0'])
+    expect(document.body).toHaveTextContent(FIX)
+    // 아직 뽑기 화면이 아니다
+    expect(screen.queryByRole('button', { name: '한 장 뽑기' })).not.toBeInTheDocument()
+  })
+
+  it('성공한 미션이 없는 볼러는 적지 않는다. 고르고 실패한 미션도 적지 않는다', () => {
+    show(judged(TWO, [[], ['zero']]))
+    expect(sums()).toEqual(['기본 4장', '성공한 미션 1장'])
+    expect(names()).toEqual(['볼러 2 끝자리 0'])
+    expect(document.body).not.toHaveTextContent('더블 스타트')
+  })
+
+  it('히든 미션은 볼러의 줄에 함께 적고, 여러 번 성공했으면 횟수를, 팀 미션은 팀 줄에 적는다', () => {
+    show(judged(TWO, [['double', 'perfect'], ['seven-ten', 'seven-ten']], ['two-480', 'two-480', 'team-perfect']))
+    expect(title()).toBe('1번 성공 확인 뽑기권 11장')
+    expect(sums()).toEqual(['기본 4장', '성공한 미션 7장'])
+    expect(names()).toEqual(['볼러 1 더블 스타트 · 퍼펙트', '볼러 2 칠 텐 2번', '팀 2인 480점 이상 2번 · 팀 퍼펙트'])
+  })
+
+  it('혼자 온 볼러에게는 볼러 1이라고 하지 않는다', () => {
+    show(judged(bowling([['double']]), [['double']]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 3장')
+    expect(names()).toEqual(['더블 스타트'])
+  })
+
+  it('성공한 미션이 없으면 0장이라고 알리고 이름 줄을 비워 두지 않는다', () => {
+    show(judged(TWO, [[], []]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 4장')
+    expect(sums()).toEqual(['기본 4장', '성공한 미션 0장'])
+    expect(screen.queryByRole('list', { name: '성공한 미션' })).not.toBeInTheDocument()
+  })
+
+  it('미션이 없는 이벤트에서는 미션을 말하지 않는다', () => {
+    show(judged(bowling([[], []], { ...SETUP, missions: [] }), [[], []]))
+    expect(sums()).toEqual(['기본 4장'])
+    expect(screen.getByRole('main')).not.toHaveTextContent('미션')
+  })
+})
+
+describe('뽑기 화면으로 가기', () => {
+  it("'뽑으러 가기'를 누르면 뽑기 화면으로 가고, 뽑기권은 아직 쓰지 않는다", () => {
+    const state = judged(TWO, [['double'], []])
+    show(state)
+    fireEvent.click(button(GO))
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 5장')
+    expect(saved()).toEqual(state)
+    // 스스로 눌러 왔으므로 1.5초가 아니라 0.5초만 기다린다
+    wait(NEXT_MS)
+    fireEvent.click(button('한 장 뽑기'))
+    expect(saved().entries[0].drawn).toBe(1)
+  })
+
+  it('직원이 시작해 저절로 나온 화면은 읽을 때까지 잠깐 눌리지 않는다', () => {
+    show(TWO, '/')
+    otherSaves(judged(TWO, [['double'], []]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(button(GO)).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(button(GO))
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    wait(SETTLE_MS)
+    expect(button(GO)).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(button(GO))
+    expect(title()).toBe('1번 캡슐 뽑기')
+  })
+
+  it('개발용 이중 확인(StrictMode) 없이도, 저절로 바뀐 화면의 제목부터 읽어 준다', () => {
+    expect(saveState(TWO)).toBe(true)
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoutes role="bowler" />
+      </MemoryRouter>,
+    )
+    otherSaves(judged(TWO, [['double'], []]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
+  // 태블릿에서는 두 버튼이 나란해져, 같은 자리를 한 번 더 누르면 '한꺼번에 뽑기'에 닿는다
+  it.each([
+    ['바로', 100],
+    ['조금 뒤에', 450],
+  ])('같은 자리를 %s 한 번 더 눌러도 뽑기권을 쓰지 않는다', (_, ms) => {
+    show(judged(TWO, [['double'], []]))
+    const tap = (name: string | RegExp) => {
+      fireEvent.pointerDown(button(name))
+      fireEvent.click(button(name), { detail: 1, clientX: 100, clientY: 700 })
+    }
+    tap(GO)
+    wait(ms)
+    tap(/한꺼번에 뽑기/)
+    expect(saved().entries[0].drawn).toBe(0)
+    // 손을 멈출 때까지 다시 기다린다
+    wait(NEXT_MS - 50)
+    tap(/한꺼번에 뽑기/)
+    expect(saved().entries[0].drawn).toBe(0)
+    wait(NEXT_MS)
+    tap(/한꺼번에 뽑기/)
+    expect(saved().entries[0].drawn).toBe(5)
+  })
+
+  it('첫 뽑기 전에 창을 껐다 켜면 다시 나오고, 한 장이라도 뽑았으면 나오지 않는다', () => {
+    const state = judged(TWO, [['double'], []])
+    show(state).unmount()
+    openWindow('/draw')
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    cleanup()
+    show(drawForEntry(state, NOW)!)
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(screen.queryByRole('button', { name: GO })).not.toBeInTheDocument()
+  })
+})
+
+describe('볼러가 읽는 동안 직원이 하는 일', () => {
+  it('성공 확인으로 돌아가면 첫 화면으로 가고, 고쳐서 다시 시작하면 고친 장수를 알린다', () => {
+    const state = judged(TWO, [['double'], []])
+    expect(saveState(state)).toBe(true)
+    openBoth()
+    lookAt('bowler')
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+
+    otherSaves(stopDrawing(saved(), 1)!)
+    lookAt('bowler')
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    otherSaves(judged(saved(), [['double', 'turkey'], []]))
+    lookAt('bowler')
+    expect(title()).toBe('1번 성공 확인 뽑기권 6장')
+    expect(names()).toEqual(['볼러 1 더블 스타트 · 터키'])
+  })
+
+  it('장수가 같아도 성공한 미션이 달라졌으면 다시 알린다', () => {
+    show(judged(TWO, [['double'], []]))
+    fireEvent.click(button(GO))
+    // 볼러용 창이 잠깐 끊겨 돌아간 때를 못 본 채로 고친 내용만 받았다
+    otherSaves(judged(stopDrawing(saved(), 1)!, [['turkey'], []]))
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(names()).toEqual(['볼러 1 터키'])
+  })
+
+  it('잠시 멈추면 첫 화면으로 가고, 다시 시작하면 처음부터 알린다', () => {
+    show(judged(TWO, [['double'], []]))
+    otherSaves(pauseEvent(saved())!)
+    expect(screen.getByRole('region', { name: '잠시 멈췄어요' })).toBeInTheDocument()
+    otherSaves(startDrawing(resumeEvent(saved())!, 1)!)
+    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+  })
+})

@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react'
+
 // − 값 + 로 작은 수를 고르는 칸. 범위 밖으로는 가지 않는다.
 // 끝에 닿아도 버튼을 끄지 않고(aria-disabled) 눌러도 그대로 둔다: 끄면 키보드 위치가 사라진다.
 export function Stepper({
   id,
   label,
   notes = [],
+  info,
   value,
   min,
   max,
@@ -14,6 +17,8 @@ export function Stepper({
   label: string
   /** 이름 아래 작은 설명. 하나가 한 줄 */
   notes?: readonly string[]
+  /** 이름 옆의 설명(i) 버튼 */
+  info?: ReactNode
   value: number
   min: number
   max: number
@@ -26,13 +31,16 @@ export function Stepper({
   }
   return (
     <div className="stepper" role="group" aria-labelledby={`${id}-label`}>
-      <span className="stepper-label">
-        <span id={`${id}-label`}>{label}</span>
-        {notes.map((note) => (
-          <span key={note} className="stepper-note">
-            {note}
-          </span>
-        ))}
+      <span className="stepper-head">
+        <span className="stepper-label">
+          <span id={`${id}-label`}>{label}</span>
+          {notes.map((note) => (
+            <span key={note} className="stepper-note">
+              {note}
+            </span>
+          ))}
+        </span>
+        {info}
       </span>
       <span className="stepper-control">
         <button

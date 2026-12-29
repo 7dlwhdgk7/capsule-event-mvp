@@ -12,7 +12,7 @@ import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { acceptEntry, addEntry, cancelEntry, closeResult, drawForEntry, judgeAndStart, judgeEntry, pauseEvent, voidTickets } from '../domain/entry'
 import { cancelOpen, changeSetup, openEvent as openAgain } from '../domain/event'
 import { givePrizes } from '../domain/payout'
-import type { AppState, Entry } from '../domain/types'
+import type { AppState, Entry, PlayerKind } from '../domain/types'
 import { STORAGE_KEY, saveState } from '../storage/store'
 
 beforeEach(() => localStorage.clear())
@@ -383,7 +383,7 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     show(BOWLING)
     await open(2)
     expect(title()).toBe('2번 성공 확인 2명')
-    expect(document.querySelector('#check-score-rule')).toHaveTextContent('2게임 합계 700점 이상팀 합계예요. 1인당 350점 × 2명')
+    expect(document.querySelector('#check-score-rule')).toHaveTextContent('700점 이상 팀 2게임 합계 1인당 350점 × 2명')
     await choose('통과')
     expect(bar()).toBe('기본 4 + 사이드 0 = 4장')
     await pressIn(bowler(1), '더블 스타트')
@@ -394,9 +394,10 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     // 운영자용 화면은 직원 화면에 남고, 볼러용 화면이 뽑기 화면으로 바뀐다 [확정 2026-12-29]
     expect(title()).toBe('직원 화면')
     expect(await screen.findByText('2번의 뽑기를 시작했어요. 볼러용 화면에서 5장을 뽑아요.')).toBeInTheDocument()
+    // 볼러용 화면은 뽑기권부터 알린다 [확정 2026-12-29]
     lookAt('bowler')
-    expect(title()).toBe('2번 캡슐 뽑기')
-    expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 5장')
+    expect(title()).toBe('2번 성공 확인 뽑기권 5장')
+    expect(main()).toHaveTextContent('기본4장성공한 미션1장볼러 1 더블 스타트')
     expect(saved().entries.map((e) => [e.status, e.awarded])).toEqual([
       ['bowling', 0],
       ['drawing', 5],
@@ -497,13 +498,32 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(entry(2)).toMatchObject({ status: 'done', passed: false, awarded: 0, players: [{ succeeded: [] }, { succeeded: [] }] })
   })
 
-  it('직원이 점수판과 견줘 볼 수 있게, 성공 확인에는 미션의 뜻이 바로 보인다', async () => {
-    const missions = BOWLING.setup.missions.map((m) => ({ ...m, meaning: `${m.name}의 뜻` }))
+  it('미션은 이름만 적고, 뜻은 i 를 누르면 창으로 보여 준다 [확정 2026-12-29]', async () => {
+    const missions = BOWLING.setup.missions.map((m) => ({ ...m, meaning: m.id === 'perfect' ? '' : `${m.name}의 뜻` }))
     show({ ...BOWLING, setup: { ...BOWLING.setup, missions } }, '/staff/check?no=2')
+    expect(main()).not.toHaveTextContent('의 뜻')
+    // 뽑기권은 모두 1장이라 줄마다 적지 않는다
+    expect(within(bowler(1)).getByRole('button', { name: '더블 스타트' }).closest('li')).toHaveTextContent(/^더블 스타트$/)
+    // 달성 점수를 누르기 전에도 뜻은 볼 수 있고, 성공으로 눌리지 않는다
+    await pressIn(bowler(1), '더블 스타트 설명 보기')
+    expect(screen.getByRole('dialog', { name: '더블 스타트' })).toHaveTextContent('더블 스타트의 뜻')
+    await pressIn(dialog(), '닫기')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
     await choose('통과')
-    expect(within(bowler(1)).getByText('더블 스타트의 뜻')).toBeVisible()
+    expect(isOn(bowler(1), '더블 스타트')).toBe(false)
     await press('볼러 2 히든 미션')
-    expect(within(bowler(2)).getByText('칠 텐의 뜻')).toBeVisible()
+    expect(bowler(2)).toHaveTextContent('성공할 때마다 뽑기권 1장이에요.')
+    await pressIn(bowler(2), '칠 텐 설명 보기')
+    expect(screen.getByRole('dialog', { name: '칠 텐' })).toHaveTextContent('칠 텐의 뜻')
+    await pressIn(dialog(), '닫기')
+    // 뜻을 적지 않은 미션에는 i 가 없다
+    expect(within(bowler(2)).queryByRole('button', { name: '퍼펙트 설명 보기' })).not.toBeInTheDocument()
+    await press('히든 미션 · 팀')
+    await press('2인 480점 이상 설명 보기')
+    expect(screen.getByRole('dialog', { name: '2인 480점 이상' })).toHaveTextContent('팀에 뽑기권 1장')
+    await pressIn(dialog(), '닫기')
+    expect(bar()).toBe('기본 4 + 사이드 0 = 4장')
   })
 
   it('혼자 하는 히든 미션은 접혀 있고, 고르지 않은 볼러에게도 성공한 횟수만큼 1장씩 준다', async () => {
@@ -614,9 +634,9 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
 describe('뽑는 동안', () => {
   it.each(['/', '/guide', '/join', '/없는-주소'])('볼러가 주소를 %s 로 바꿔도 뽑기 화면으로 돌아온다', (path) => {
     show(TWO_DRAWING, path)
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('2번 성공 확인 뽑기권 4장')
     act(() => go(path))
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('2번 성공 확인 뽑기권 4장')
     expect(saved().entries).toEqual(TWO_DRAWING.entries)
   })
 
@@ -625,7 +645,9 @@ describe('뽑는 동안', () => {
     expect(title()).toBe('직원 화면')
     const card = screen.getByRole('region', { name: '2번 뽑는 중' })
     expect(card).toHaveTextContent('남은 뽑기 4장')
-    expect(card).toHaveTextContent('볼러용 화면에서 뽑고 있어요.')
+    // 볼러가 뽑기권 안내를 읽는 중일 수 있으므로 뽑고 있다고 하지 않는다
+    expect(card).toHaveTextContent('아직 뽑지 않았어요.')
+    expect(card).not.toHaveTextContent('뽑고 있어요')
     await open(3)
     await choose('통과')
     expect(bar()).toContain('2번이 뽑는 중이라 지금은 저장만 해요. 2번이 끝난 뒤에 뽑아요.')
@@ -635,7 +657,7 @@ describe('뽑는 동안', () => {
 
   it('남은 장수는 확인 창을 한 번 거쳐 취소한다. 뽑은 상품은 남는다', async () => {
     show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
-    expect(screen.getByRole('region', { name: '2번 뽑는 중' })).toHaveTextContent('남은 뽑기 3장 · 1장 뽑음')
+    expect(screen.getByRole('region', { name: '2번 뽑는 중' })).toHaveTextContent('남은 뽑기 3장 · 1장 뽑음볼러용 화면에서 뽑고 있어요.')
     await press('남은 3장 취소')
     expect(dialog()).toHaveTextContent('2번이 이미 뽑은 상품 1개는 그대로 남아요.')
     await pressIn(dialog(), '닫기')
@@ -674,7 +696,7 @@ describe('뽑는 동안', () => {
     await choose('통과')
     await press('4장 뽑기 시작')
     lookAt('bowler')
-    expect(title()).toBe('3번 캡슐 뽑기')
+    expect(title()).toBe('3번 성공 확인 뽑기권 4장')
   })
 
   it('한 장이라도 뽑았으면 성공 확인으로 돌아갈 수 없다', () => {
@@ -772,20 +794,55 @@ describe('미션이 바뀌기 전에 받은 번호 [확정 2026-12-22]', () => {
 
 describe('번호마다 정해진 달성 점수 [확정 2026-12-24]', () => {
   const SHEET = openEvent(PRIZES_10, { ...SETUP, scoreGuide: '2게임 합계', scoreRules: SHEET_SCORE_RULES })
-  const target = '2게임 합계 670점 이상팀 합계예요. 남자 350점 × 1명 + 여자 320점 × 1명여자 볼러는 핸디 30점을 이미 뺀 점수예요.번호를 받을 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.'
+  const score = () => screen.getByRole('region', { name: '달성 점수' })
+  /** i 를 눌러 나온 설명. 한 줄에 하나 */
+  const notes = async () => {
+    await press('달성 점수 설명 보기')
+    const lines = within(screen.getByRole('dialog', { name: '달성 점수' })).getAllByRole('listitem').map((li) => li.textContent)
+    await pressIn(dialog(), '닫기')
+    return lines
+  }
+  const AS_SEEN = '점수판에 나온 점수 그대로 봐 주세요.'
+  const HANDICAP = '여자 볼러는 핸디 30점을 이미 뺀 점수예요.'
+  const COUPON = '핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.'
+  const FIXED = '번호를 받을 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.'
 
-  it('접수와 성공 확인에 볼러가 고른 구분으로 계산한 팀 점수가 나온다', async () => {
+  it('접수와 성공 확인에 팀 점수와 셈 한 줄만 나오고, 나머지 설명은 i 를 눌러야 보인다 [확정 2026-12-29]', async () => {
+    const target = '670점 이상 팀 2게임 합계 남자 350점 + 여자 320점'
     show(addEntry(SHEET, [[], []], NOW, ['man', 'woman'])!, '/staff/check?no=1')
-    expect(screen.getByRole('region', { name: '달성 점수' })).toHaveTextContent(target)
+    expect(score()).toHaveTextContent(`달성 점수${target}`)
+    expect(main()).not.toHaveTextContent('핸디')
+    expect(await notes()).toEqual([AS_SEEN, HANDICAP, FIXED])
     await press('접수하기')
     await open(1)
     expect(screen.getByRole('radiogroup', { name: '달성 점수' })).toHaveAccessibleDescription(target)
-    expect(screen.queryByText(/핸디 쿠폰/)).not.toBeInTheDocument()
+    expect(main()).not.toHaveTextContent('핸디')
+    expect(await notes()).toEqual([AS_SEEN, HANDICAP, FIXED])
+  })
+
+  it.each<[string, PlayerKind[], string]>([
+    ['같은 구분이 여럿이면 사람 수를 곱한다', ['man', 'woman', 'man', 'pro-man'], '1,430점 이상 팀 2게임 합계 남자 350점 × 2명 + 여자 320점 + 프로 남자 410점'],
+    ['혼자면 누구의 점수인지 적는다', ['woman'], '320점 이상 2게임 합계 여자 점수'],
+  ])('%s', (_, kinds, target) => {
+    show(accept(addEntry(SHEET, kinds.map(() => []), NOW, kinds)!, 1), '/staff/check?no=1')
+    expect(screen.getByRole('radiogroup', { name: '달성 점수' })).toHaveAccessibleDescription(target)
+  })
+
+  it('구분을 묻지 않는 이벤트면 1인당 점수로 적고, 점수 안내가 비어 있어도 팀 합계라고 알린다', () => {
+    const plain = openEvent(PRIZES_10, { ...SETUP, scoreGuide: '' })
+    show(accept(join(plain, [], [], []), 1), '/staff/check?no=1')
+    expect(screen.getByRole('radiogroup', { name: '달성 점수' })).toHaveAccessibleDescription('1,050점 이상 팀 합계 1인당 350점 × 3명')
+  })
+
+  it("점수 안내에 이미 '팀'이 있으면 두 번 적지 않는다", () => {
+    const worded = openEvent(PRIZES_10, { ...SETUP, scoreGuide: '2게임 팀 합계' })
+    show(accept(join(worded, [], []), 1), '/staff/check?no=1')
+    expect(screen.getByRole('radiogroup', { name: '달성 점수' })).toHaveAccessibleDescription('700점 이상 2게임 팀 합계 1인당 350점 × 2명')
   })
 
   it('이용 안내에 핸디 쿠폰이 있는 이벤트에서만 쿠폰 점수를 더하라고 한다', async () => {
     show(accept(addEntry({ ...SHEET, setup: { ...SHEET.setup, notice: SHEET_NOTICE } }, [[]], NOW, ['man'])!, 1), '/staff/check?no=1')
-    expect(screen.getByText(/핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요/)).toBeInTheDocument()
+    expect(await notes()).toEqual([AS_SEEN, COUPON, FIXED])
   })
 
   it('번호를 받은 뒤에 1등이 나와도 그 번호의 점수는 오르지 않는다', () => {
@@ -793,6 +850,6 @@ describe('번호마다 정해진 달성 점수 [확정 2026-12-24]', () => {
     const drawn = drawForEntry(judgeAndStart(waiting, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, NOW, pickFirst)!
     expect(drawn.draws[0].grade).toBe(1)
     show(closeResult(voidTickets(drawn, 1)!), '/staff/check?no=2')
-    expect(document.querySelector('#check-score-rule')).toHaveTextContent('2게임 합계 350점 이상')
+    expect(document.querySelector('#check-score-rule')).toHaveTextContent('350점 이상 2게임 합계')
   })
 })

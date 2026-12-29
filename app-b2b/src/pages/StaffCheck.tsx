@@ -1,16 +1,19 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Fold } from '../components/Fold'
+import { InfoButton, InfoClose, MissionInfoButton, MissionInfoSheet } from '../components/MissionInfo'
 import { NoEntry } from '../components/NoEntry'
 import { PickedLines } from '../components/PickedLines'
+import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
-import { TeamTarget } from '../components/TeamTarget'
+import { StaffTarget } from '../components/TeamTarget'
 import { inUseText } from '../components/inUseText'
 import type { Wait } from '../components/inUseText'
-import { meaningOf } from '../components/missionText'
+import { nameOf } from '../components/missionText'
 import { isFirstPress } from '../components/press'
+import { targetNotes } from '../components/targetNotes'
 import {
   acceptEntry,
   cancelEntry,
@@ -24,6 +27,7 @@ import {
   startDrawing,
   ticketsLeft,
   timesAllowed,
+  timesOf,
 } from '../domain/entry'
 import type { Judgement } from '../domain/entry'
 import { DRAWS_PER_MISSION } from '../domain/setup'
@@ -33,8 +37,6 @@ import { useAppState } from '../storage/appStateContext'
 import { readInUse, useInUse } from '../storage/inUse'
 import type { InUse } from '../storage/inUse'
 import { useShownStatus } from '../storage/useShownStatus'
-
-const nameOf = (m: Mission) => m.name.trim() || '이름 없는 미션'
 
 const SAVE_FAILED = '저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.'
 
@@ -102,15 +104,8 @@ function Accept({ entry }: { entry: Entry }) {
           </p>
         </div>
         <OldSetupNote entry={entry} />
-        <section className="card" aria-label="달성 점수">
-          <dl className="rule-list">
-            <dt>달성 점수</dt>
-            <dd>
-              <EntryTarget entry={entry} />
-            </dd>
-          </dl>
-        </section>
-        {/* 뜻은 성공 확인에서 나온다. 여기서는 볼러가 본 것과 같은 이름만 [확정 2026-12-29] */}
+        <TargetCard entry={entry} />
+        {/* 볼러가 본 것과 같은 이름만 [확정 2026-12-29] */}
         {side.length > 0 && <PickedLines picks={entry.players.map((p) => p.picks)} kinds={entry.players.map((p) => p.kind)} side={side} />}
         <CancelNumber entry={entry} />
       </div>
@@ -163,10 +158,9 @@ function whyNotNow(state: AppState, status: EventStatus, no: number, inUse: InUs
   return inUseText(inUse)
 }
 
-/** 뽑기를 시작한 뒤 직원 화면에 알리는 한 줄. 볼러용 화면은 저절로 뽑기 화면으로 바뀐다 [확정 2026-12-29] */
+/** 뽑기를 시작한 뒤 직원 화면에 알리는 한 줄. 볼러용 화면은 저절로 뽑기권을 알리는 화면으로 바뀐다 [확정 2026-12-29] */
 const started = (e: Entry) => `${e.no}번의 뽑기를 시작했어요. 볼러용 화면에서 ${ticketsLeft(e)}장을 뽑아요.`
 
-const timesOf = (ids: readonly string[], id: string) => ids.filter((x) => x === id).length
 /** 이 미션의 성공 횟수를 times 번으로 맞춘다 */
 const withTimes = (ids: readonly string[], id: string, times: number): string[] => [
   ...ids.filter((x) => x !== id),
@@ -187,6 +181,8 @@ function Judge({ entry }: { entry: Entry }) {
   const [notice, setNotice] = useState<'score' | 'failed' | null>(null)
   if (notice === 'failed' && !saveFailed) setNotice(null) // 다시 저장이 되면 알림을 거둔다
   const firstChoice = useRef<HTMLInputElement>(null)
+  /** 뜻을 보고 있는 미션 */
+  const [info, setInfo] = useState<Mission | null>(null)
   /** 이미 저장한 번호를 다시 열었는지. 처음 연 때로 정해, 직원 화면으로 돌아가는 사이에 글이 바뀌지 않게 한다 */
   const [reopened] = useState(entry.status !== 'bowling')
 
@@ -252,19 +248,8 @@ function Judge({ entry }: { entry: Entry }) {
         </div>
 
         <OldSetupNote entry={entry} />
-        <section className="card" aria-labelledby="check-score-title">
-          <h2 id="check-score-title" className="section-title">
-            달성 점수
-          </h2>
-          <p id="check-score-rule">
-            <EntryTarget entry={entry} />
-          </p>
-          <div
-            className="score-choices"
-            role="radiogroup"
-            aria-labelledby="check-score-title"
-            aria-describedby="check-score-rule"
-          >
+        <TargetCard entry={entry}>
+          <div className="score-choices" role="radiogroup" aria-labelledby={TARGET_TITLE} aria-describedby={TARGET_RULE}>
             {([true, false] as const).map((value) => (
               <label key={String(value)} className="choice score-choice">
                 <input
@@ -281,13 +266,8 @@ function Judge({ entry }: { entry: Entry }) {
               </label>
             ))}
           </div>
-          <p className="card-note">
-            점수판에 나온 점수 그대로 봐 주세요.
-            {/* 쿠폰이 없는 볼링장이면 이용 안내에서 그 줄을 지운다 */}
-            {setup.notice.includes('쿠폰') && ' 핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.'}
-          </p>
           {passed === false && anyMission && <p className="card-note">달성 점수보다 낮으면 모든 미션이 실패예요.</p>}
-        </section>
+        </TargetCard>
 
         {side.length + solo.length > 0 && (
           <ul className="picked-list" aria-label="볼러별 성공 확인">
@@ -303,11 +283,11 @@ function Judge({ entry }: { entry: Entry }) {
                       {picks.map((m) => (
                         <SuccessCell
                           key={m.id}
-                          id={`check-${i}-${m.id}`}
                           mission={m}
                           on={succeeded[i].includes(m.id)}
                           locked={locked}
                           onLocked={tellLocked}
+                          onInfo={setInfo}
                           onChange={(on) => changePlayer(i, m.id, on ? 1 : 0)}
                         />
                       ))}
@@ -322,6 +302,7 @@ function Judge({ entry }: { entry: Entry }) {
                       ids={succeeded[i]}
                       locked={locked}
                       onLocked={tellLocked}
+                      onInfo={setInfo}
                       onChange={(id, times) => changePlayer(i, id, times)}
                     />
                   )}
@@ -340,6 +321,7 @@ function Judge({ entry }: { entry: Entry }) {
               ids={team}
               locked={locked}
               onLocked={tellLocked}
+              onInfo={setInfo}
               onChange={(id, times) => {
                 setNotice(null)
                 setTeam((ids) => withTimes(ids, id, times))
@@ -350,6 +332,7 @@ function Judge({ entry }: { entry: Entry }) {
 
         {entry.status === 'bowling' ? <CancelNumber entry={entry} /> : <BackToBowling entry={entry} />}
       </div>
+      {info && <MissionInfoSheet mission={info} ticket={ticketFor(info)} onClose={() => setInfo(null)} />}
 
       <div className="action-bar join-bar">
         <div className="join-status" role="status">
@@ -389,10 +372,39 @@ function Judge({ entry }: { entry: Entry }) {
   )
 }
 
-/** 이 번호가 넘어야 하는 점수. 받을 때의 이벤트 내용과 그때까지 오른 점수로 정해져 있다 [확정 2026-12-24] */
-function EntryTarget({ entry }: { entry: Entry }) {
+const TARGET_TITLE = 'check-score-title'
+const TARGET_RULE = 'check-score-rule'
+
+/**
+ * 이 번호가 넘어야 하는 점수. 받을 때의 이벤트 내용과 그때까지 오른 점수로 정해져 있다 [확정 2026-12-24].
+ * 점수는 크게, 셈은 한 줄. 나머지 설명은 i 를 누르면 창으로 보여 준다 [확정 2026-12-29]
+ */
+function TargetCard({ entry, children }: { entry: Entry; children?: ReactNode }) {
   const { state } = useAppState()
-  return <TeamTarget setup={setupOf(state, entry)} kinds={entry.players.map((p) => p.kind)} raised={entry.raised ?? 0} fixed />
+  const [open, setOpen] = useState(false)
+  const team = { setup: setupOf(state, entry), kinds: entry.players.map((p) => p.kind), raised: entry.raised ?? 0 }
+  return (
+    <section className="card target-card" aria-labelledby={TARGET_TITLE}>
+      <h2 id={TARGET_TITLE} className="section-title">
+        달성 점수
+      </h2>
+      <InfoButton of="달성 점수" onOpen={() => setOpen(true)} />
+      <p id={TARGET_RULE}>
+        <StaffTarget {...team} />
+      </p>
+      {children}
+      {open && (
+        <Sheet title="달성 점수" onClose={() => setOpen(false)}>
+          <ul className="target-notes">
+            {targetNotes(team.setup, team.kinds).map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+          <InfoClose />
+        </Sheet>
+      )}
+    </section>
+  )
 }
 
 /** 성공 확인을 지우고 볼링 중으로. 아직 치고 있는 다른 팀의 번호에 잘못 눌렀을 때 [제안] */
@@ -416,52 +428,47 @@ function BackToBowling({ entry }: { entry: Entry }) {
   )
 }
 
-/** 한 번만 인정하는 미션 하나: 칸 어디를 눌러도 성공으로 켜고, 한 번 더 누르면 끈다 */
+/** 설명 창의 장수 앞말. 팀 미션은 인원과 관계없이 팀이 받는다 */
+const ticketFor = ({ kind }: Mission) => (kind === 'team' ? '팀에 뽑기권' : undefined)
+
+/**
+ * 한 번만 인정하는 미션 하나: 칸 어디를 눌러도 성공으로 켜고, 한 번 더 누르면 끈다.
+ * 볼러의 미션 고르기처럼 이름만 적고, 뜻은 오른쪽 i 를 누르면 창으로 보여 준다 [확정 2026-12-29]
+ */
 function SuccessCell({
-  id,
   mission,
   on,
   locked,
   onLocked,
+  onInfo,
   onChange,
 }: {
-  id: string
   mission: Mission
   on: boolean
   locked: boolean
   onLocked: () => void
+  onInfo: (mission: Mission) => void
   onChange: (on: boolean) => void
 }) {
-  const meaning = meaningOf(mission)
   // 달성 점수를 못 채우면 눌러 둔 성공도 켜진 것으로 보이지 않는다. 다시 '통과'를 누르면 그대로 돌아온다
   const shown = on && !locked
   return (
     <li className={`mission-cell check-cell${shown ? ' mission-cell--on' : ''}${locked ? ' mission-cell--blocked' : ''}`}>
-      <div>
-        <button
-          type="button"
-          className="mission-toggle"
-          aria-pressed={shown}
-          aria-disabled={locked || undefined}
-          aria-describedby={meaning ? `${id}-meaning ${id}-draws` : `${id}-draws`}
-          onClick={(e) => {
-            if (!isFirstPress(e)) return
-            if (locked) onLocked()
-            else onChange(!on)
-          }}
-        >
-          <span className="mission-mark" aria-hidden="true" />
-          <span className="mission-name">{nameOf(mission)}</span>
-        </button>
-        {meaning && (
-          <p id={`${id}-meaning`} className="mission-meaning">
-            {meaning}
-          </p>
-        )}
-      </div>
-      <strong id={`${id}-draws`} className="check-draws">
-        {DRAWS_PER_MISSION}장
-      </strong>
+      <button
+        type="button"
+        className="mission-toggle"
+        aria-pressed={shown}
+        aria-disabled={locked || undefined}
+        onClick={(e) => {
+          if (!isFirstPress(e)) return
+          if (locked) onLocked()
+          else onChange(!on)
+        }}
+      >
+        <span className="mission-mark" aria-hidden="true" />
+        <span className="mission-name">{nameOf(mission)}</span>
+      </button>
+      <MissionInfoButton mission={mission} onOpen={() => onInfo(mission)} />
     </li>
   )
 }
@@ -475,6 +482,7 @@ function HiddenFold({
   ids,
   locked,
   onLocked,
+  onInfo,
   onChange,
 }: {
   title: string
@@ -484,8 +492,10 @@ function HiddenFold({
   ids: readonly string[]
   locked: boolean
   onLocked: () => void
+  onInfo: (mission: Mission) => void
   onChange: (id: string, times: number) => void
 }) {
+  const ruleId = useId()
   const done = missions
     .filter((m) => ids.includes(m.id))
     .map((m) => `${nameOf(m)} ${timesOf(ids, m.id)}번`)
@@ -497,7 +507,10 @@ function HiddenFold({
       locked={locked}
       onLocked={onLocked}
     >
-      <ul className="check-list">
+      <p id={ruleId} className="fold-rule">
+        성공할 때마다 뽑기권 {DRAWS_PER_MISSION}장이에요.
+      </p>
+      <ul className="check-list" aria-describedby={ruleId}>
         {missions.map((m) => {
           const times = timesOf(ids, m.id)
           // 성공할 때마다 주는 미션은 횟수를 센다 [확정 2026-12-17]
@@ -506,7 +519,7 @@ function HiddenFold({
               <Stepper
                 id={`${idPrefix}-${m.id}`}
                 label={nameOf(m)}
-                notes={[meaningOf(m), `성공할 때마다 ${DRAWS_PER_MISSION}장`].filter((note) => note !== null)}
+                info={<MissionInfoButton mission={m} onOpen={() => onInfo(m)} />}
                 value={times}
                 min={0}
                 max={timesAllowed(m)}

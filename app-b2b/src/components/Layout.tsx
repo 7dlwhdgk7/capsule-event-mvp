@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { drawingEntry, resultEntry } from '../domain/entry'
@@ -24,10 +24,11 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
   const toStage =
     role === 'bowler' && !stage && (drawingEntry(state) !== undefined || resultEntry(state) !== undefined)
 
-  // 화면이 바뀌면 맨 위로 올리고, 화면 읽기·키보드 위치도 새 화면의 본문으로 옮긴다
+  // 화면이 바뀌면 맨 위로 올리고, 화면 읽기·키보드 위치도 새 화면의 본문으로 옮긴다.
+  // 제목으로 옮기는 화면(뽑기권 알리기 등)보다 먼저 해야 그 자리를 빼앗지 않는다. 그런 화면은 useEffect 에서 옮긴다
   const here = key + pathname
   const lastHere = useRef(here)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (lastHere.current === here) return
     lastHere.current = here
     window.scrollTo(0, 0)

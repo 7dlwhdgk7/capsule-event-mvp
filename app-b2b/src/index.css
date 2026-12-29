@@ -2094,7 +2094,7 @@ a.button {
 }
 
 /* 이름이 길어도 i 아래로 들어가지 않는다 */
-.pick-grid .mission-cell:has(.mission-info) .mission-toggle,
+.mission-cell:has(> .mission-info) .mission-toggle,
 .counter-mission:has(.mission-info) .counter-mission-name {
   padding-right: 26px;
 }
@@ -2664,24 +2664,52 @@ a.button {
   list-style: none;
 }
 
+/* 미션 이름 한 줄. i 는 줄 높이만큼 */
 .check-cell {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
-  min-height: 56px;
+  justify-content: center;
+  min-height: var(--touch-min);
 }
 
-.check-cell > div {
+.check-cell .mission-info {
+  height: 100%;
+}
+
+.card .fold-rule {
+  margin: 0 0 8px;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+}
+
+/* 달성 점수: 점수판과 견줄 숫자만 크게. 설명은 오른쪽 위 i [확정 2026-12-29] */
+.target-card {
+  position: relative;
+}
+
+.target-score {
+  display: block;
+  font-size: var(--fs-count);
+  font-weight: 900;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-notes {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 20px;
+  padding-left: 20px;
+}
+
+/* 히든 미션의 이름과 그 옆의 i */
+.stepper-head {
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
-.check-draws {
+.stepper .mission-info {
+  position: static;
   flex: none;
-}
-
-.mission-cell--blocked .check-draws {
-  color: var(--text-faint);
 }
 
 .stepper-note {
@@ -2854,6 +2882,76 @@ a.button {
   font-size: var(--fs-count);
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+
+/* 뽑기 전에 뽑기권부터 알리는 화면 [확정 2026-12-29] */
+.award-card {
+  justify-items: center;
+  gap: 16px;
+  width: min(100%, 560px);
+  margin-inline: auto;
+  padding: 24px 16px;
+}
+
+.award-card h1 {
+  color: var(--text-sub);
+  font-size: var(--fs-section);
+  font-weight: 700;
+  text-align: center;
+}
+
+.award-card h1 strong {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-welcome);
+  font-weight: 900;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.award-sum,
+.award-names {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 420px);
+  margin: 0;
+}
+
+.award-sum > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.award-sum dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 어떤 미션인지는 셈 아래에 볼러마다 한 줄 */
+.award-names {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.award-names li {
+  display: flex;
+  gap: var(--gap);
+}
+
+.award-names strong {
+  flex: none;
+  min-width: 3.5em;
+  font-weight: 700;
+}
+
+.award-page .award-fix {
+  margin: 16px 0;
+  color: var(--text-sub);
+  text-align: center;
+  text-wrap: balance;
 }
 
 /* 가운데에 캡슐 기계만 크게 [확정 2026-12-22]. 기계의 높이는 effects/gacha.css */
@@ -3199,12 +3297,6 @@ a.button {
 
 /* 아주 좁으면(200% 확대 포함) 횟수 칸이 카드 밖으로 나가지 않게 줄이고, 선택지는 한 줄씩 쌓는다 */
 @media (max-width: 319px) {
-  .check-cell {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-  }
-
   /* "10번"까지 한 줄에 들어가게 횟수를 윗줄에, 버튼 두 개를 아랫줄에 */
   .stepper-control {
     display: grid;
@@ -3224,6 +3316,35 @@ a.button {
 
   .score-choices {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 미션 이름이 두세 글자마다 끊기지 않게, 동그라미와 i 아래에서 온 줄을 쓴다 */
+  .mission-cell.check-cell:has(> .mission-info) .mission-toggle {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-right: 0;
+  }
+
+  .check-cell .mission-name {
+    flex-basis: 100%;
+  }
+
+  .check-cell .mission-info {
+    height: var(--touch-icon);
+  }
+
+  .stepper-head {
+    flex-wrap: wrap;
+  }
+
+  /* 뽑기권 알리기: 이름은 볼러 아래 줄에 */
+  .award-names li {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .award-card h1 strong {
+    font-size: calc(var(--fs-welcome) * 0.75);
   }
 
   /* "기본 12 + 사이드 10 + 히든 10 ="은 한 줄에 들어가지 않는다 */
