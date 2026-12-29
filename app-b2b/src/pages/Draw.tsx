@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { Navigate, useNavigate, useNavigationType } from 'react-router-dom'
 import { AwardPage } from '../components/AwardPage'
+import { EndPage } from '../components/EndPage'
 import { Fold } from '../components/Fold'
 import { PrizeCard } from '../components/PrizeCard'
 import { mayFocus } from '../components/mayFocus'
@@ -9,6 +10,7 @@ import { ignoreHeldEnter } from '../components/press'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { GRADES, chanceText, countAll, countByGrade, fullRemaining } from '../domain/capsule'
 import { closeResult, drawForEntry, drawRest, drawingEntry, drawsOf, resultEntry, ticketsLeft } from '../domain/entry'
+import { giveRows, notGivenCount } from '../domain/payout'
 import type { AppState, CapsuleBox, DrawRecord, Entry, Grade } from '../domain/types'
 import { randomCapsuleColor } from '../effects/capsuleColors'
 import { CapsuleTray, TRAY_POUR_MS } from '../effects/CapsuleTray'
@@ -77,7 +79,8 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // 1등은 “대박!”이 먼저 나온 뒤 상품과 폭죽(약 4초) / 2~4등은 등급이 높을수록 화려하게 / '모두 열기'는 1등에서 멈춰 축하하고 이어서.
 // [확정 2026-12-24]: 비스듬히 본 기계 / 다른 화면과 같은 밝은 바탕, 1등의 “대박!” 1초만 어둡게 / 캡슐이 나오는 2초 동안 “두근두근 / 캡슐을 뽑고 있어요”.
 // [확정 2026-12-29]: 첫 캡슐을 뽑기 전에, 뽑기권이 몇 장이고 어떤 미션이 성공했는지 볼러마다 먼저 알린다 (AwardPage) /
-// 한꺼번에 뽑으면 기계가 위에 작게 남고 그 아래에 캡슐이 쏟아진다 / 캡슐이 쏟아진 뒤에도 '남은 뽑기 0장'은 그대로 둔다.
+// 한꺼번에 뽑으면 기계가 위에 작게 남고 그 아래에 캡슐이 쏟아진다 / 캡슐이 쏟아진 뒤에도 '남은 뽑기 0장'은 그대로 둔다 /
+// 결과의 상품은 직원 화면과 같은 순서로 묶고 1등을 크게 / 직원이 상품을 모두 주면 알리고 5초 뒤 첫 화면으로.
 // 뽑은 결과는 누른 순간 저장하고, 무엇을 보여 줄지는 모두 저장된 기록에서 읽는다. 그래서 새로고침하거나 기기를 껐다 켜도 이어지고,
 // 저장하지 못한 결과는 보이지 않는다.
 // 운영자용 화면에서 이벤트를 멈추거나, 뽑기를 나중으로 미루거나, 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
@@ -154,7 +157,9 @@ export default function Draw() {
       />
     )
   }
-  if (result) return <Result key={result.no} entry={result} />
+  if (result) {
+    return notGivenCount(state, result.no) > 0 ? <Result key={result.no} entry={result} /> : <AllGiven key={result.no} entry={result} />
+  }
   // 뽑을 팀이 없다: 운영자가 멈췄거나, 나중에 이어 뽑기로 했거나, 번호를 잘못 불러 되돌렸다
   return <Navigate to={ROUTES.home.path} replace />
 }
@@ -317,7 +322,10 @@ function Drawing({
             {cheering && <p className="sr-only">대박!</p>}
             {latest && (
               <>
-                <PrizeCard key={latest.id} draw={latest} order={draws.length} />
+                {/* 같은 상품이 이어서 나와도 새로 뽑은 것인지 알 수 있게 몇 번째인지 함께 적는다 */}
+                <PrizeCard key={latest.id} grade={latest.grade} name={latest.prizeName}>
+                  <span>{draws.length}번째 캡슐</span>
+                </PrizeCard>
                 <p className="sr-only">남은 뽑기 {left}장</p>
               </>
             )}
@@ -486,19 +494,35 @@ function Tray({
   )
 }
 
-/** 뽑기를 마친 뒤: 번호와 뽑은 상품을 모두 보여 준다. 누군가 '처음으로'를 누를 때까지 남는다 [확정 2026-12-21] */
-function Result({ entry }: { entry: Entry }) {
-  const { state, update, saveFailed } = useAppState()
+/** 결과를 닫고 첫 화면으로 간다. 저장하지 못했으면 닫지 않고 알린다 */
+function useCloseResult() {
+  const { update, saveFailed } = useAppState()
   const navigate = useNavigate()
+  const [failed, setFailed] = useState(false)
+  return {
+    close: () => {
+      if (update(closeResult)) void navigate(ROUTES.home.path, { replace: true })
+      else setFailed(true)
+    },
+    notice: failed && saveFailed && (
+      <p className="draw-reason" role="alert">
+        저장하지 못해 닫지 않았어요. 화면 위의 ‘다시 저장하기’를 눌러 주세요.
+      </p>
+    ),
+  }
+}
+
+/**
+ * 뽑기를 마친 뒤: 번호와 뽑은 상품을 모두 보여 준다. 누군가 '처음으로'를 누르거나 [확정 2026-12-21]
+ * 직원이 상품을 모두 줄 때까지 [확정 2026-12-29] 남는다
+ */
+function Result({ entry }: { entry: Entry }) {
+  const { state } = useAppState()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const keptId = useId()
   const wonId = useId()
   const { settled, waitAgain } = useSettled(SETTLE_MS)
-  const [failed, setFailed] = useState(false)
-  const draws = drawsOf(state, entry.no)
-  const latest = draws.at(-1)
-  // 마지막에 한 장만 뽑았으면 방금 나온 그 상품을 크게 보여 준다. 한꺼번에 뽑았으면(시각이 같다) 모두 같은 크기로
-  const alone = draws.filter((d) => d.drawnAt === latest?.drawnAt).length === 1
+  const { close, notice } = useCloseResult()
   // 1등이 모두 나와 멈췄으면 남은 장수가 번호에 보관돼 있다
   const kept = ticketsLeft(entry)
 
@@ -507,12 +531,6 @@ function Result({ entry }: { entry: Entry }) {
     if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }, [])
-
-  const close = () => {
-    if (!settled) return waitAgain()
-    if (update(closeResult)) void navigate(ROUTES.home.path, { replace: true })
-    else setFailed(true)
-  }
 
   return (
     <div className="page-with-bar draw-page">
@@ -530,7 +548,7 @@ function Result({ entry }: { entry: Entry }) {
               <span className="join-no">{entry.no}</span>번
             </strong>
           </h1>
-          <p className="join-show">직원에게 이 화면을 보여 주세요.</p>
+          <p className="join-show">직원에게 번호를 말하고 상품을 받으세요.</p>
           {kept > 0 && (
             <p id={keptId} className="join-keep">
               남은 뽑기 {kept}장은 {entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑으니 번호를 꼭 기억해 주세요. 받은 날
@@ -539,21 +557,17 @@ function Result({ entry }: { entry: Entry }) {
           )}
           {state.box && <p className="join-keep">{capsulesText(state.box)}</p>}
         </section>
-        <DrawnList title={`뽑은 상품 ${draws.length}개`} draws={draws} bigFirst={alone} wonId={wonId} />
+        <WonList no={entry.no} listId={wonId} />
       </div>
 
       <div className="action-bar draw-bar">
-        {failed && saveFailed && (
-          <p className="draw-reason" role="alert">
-            저장하지 못해 닫지 않았어요. 화면 위의 ‘다시 저장하기’를 눌러 주세요.
-          </p>
-        )}
+        {notice}
         <button
           type="button"
           className="button button--accent"
           aria-disabled={!settled || undefined}
           onPointerDown={waitAgain}
-          onClick={close}
+          onClick={() => (settled ? close() : waitAgain())}
         >
           처음으로
         </button>
@@ -562,43 +576,82 @@ function Result({ entry }: { entry: Entry }) {
   )
 }
 
-/** 결과 화면의 뽑은 상품: 제목과 목록 */
-function DrawnList({ title, ...items }: { title: string } & Parameters<typeof DrawnItems>[0]) {
-  const titleId = useId()
+/** 직원이 상품을 모두 준 뒤. 잠깐 알리고 첫 화면으로 돌아간다 [확정 2026-12-29] */
+function AllGiven({ entry }: { entry: Entry }) {
+  const { saveFailed } = useAppState()
+  const { close, notice } = useCloseResult()
+  const kept = ticketsLeft(entry)
+  // 새 회차를 기다리는 팀이 다 끝난 줄 알고 가지 않게, 인사 대신 남은 장수를 알린다
+  const show = kept > 0 ? `남은 뽑기 ${kept}장은 ${entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑아요.` : '함께해 주셔서 고마워요.'
   return (
-    <section className="draw-drawn" aria-labelledby={titleId}>
-      <h2 id={titleId} className="section-title">
-        {title}
-      </h2>
-      <DrawnItems {...items} />
-    </section>
+    // 저장하지 못해 닫지 못했으면, 다시 저장한 뒤 처음부터 다시 세어 닫는다
+    <EndPage key={String(saveFailed)} no={entry.no} end="상품을 모두 드렸어요" show={show} onLeave={close}>
+      {notice}
+    </EndPage>
   )
 }
 
 /**
- * 뽑은 상품 목록. 방금 뽑은 것이 맨 위.
- * bigFirst 면 맨 위 상품을 크게 보여 준다. 직원이 하나 더 세지 않게, 상품마다 한 번씩만 나온다.
- * wonId 는 마지막에 나온 상품에 붙인다: 크게 보여 준 것 하나, 한꺼번에 뽑았으면 목록 전체
+ * 결과 화면의 뽑은 상품. 직원 화면의 상품 지급과 같은 순서로, 같은 상품은 개수로 묶는다 [확정 2026-12-29].
+ * 맨 위의 1등은 크게 보여 준다. 준 상품이 내려가지 않게 순서는 처음 정한 대로 둔다
  */
-function DrawnItems({ draws, bigFirst = false, wonId }: { draws: DrawRecord[]; bigFirst?: boolean; wonId?: string }) {
+function WonList({ no, listId }: { no: number; listId: string }) {
+  const { state } = useAppState()
+  const titleId = useId()
+  const rows = giveRows(state, no)
+  // 지난 회차에 이미 받은 1등은 아래에 있으므로 크게 하지 않는다
+  const [order] = useState(() => rows.map((r) => ({ key: r.key, big: r.grade === JACKPOT_GRADE && r.left > 0 })))
   return (
-    <ul id={bigFirst ? undefined : wonId} className="draw-list">
+    <section className="draw-drawn" aria-labelledby={titleId}>
+      <h2 id={titleId} className="section-title">
+        뽑은 상품 {rows.reduce((sum, r) => sum + r.total, 0)}개
+      </h2>
+      <ul id={listId} className="draw-list">
+        {order.map(({ key, big }) => {
+          const row = rows.find((r) => r.key === key)
+          if (!row) return null
+          const { grade, name, total, left } = row
+          const given = left < total && (
+            <span className="won-given"> {left === 0 ? '지급 완료' : `${total - left}개 지급 완료`}</span>
+          )
+          if (big) {
+            return (
+              <li key={key} className={left === 0 ? 'draw-list-big draw-list-big--given' : 'draw-list-big'}>
+                <PrizeCard grade={grade} name={total > 1 ? `${name} ${total}개` : name}>
+                  {given}
+                </PrizeCard>
+              </li>
+            )
+          }
+          return (
+            <li key={key} className={left === 0 ? 'won-row won-row--given' : 'won-row'}>
+              <span className={`grade-badge grade-badge--${grade}`}>{grade}등</span>{' '}
+              <span className="draw-list-name">
+                {name} <strong>{total}개</strong>
+              </span>
+              {given}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** 뽑는 동안 접어 두는 뽑은 상품 목록. 방금 뽑은 것이 맨 위 */
+function DrawnItems({ draws }: { draws: DrawRecord[] }) {
+  return (
+    <ul className="draw-list">
       {draws
-        .map((d, i) =>
-          bigFirst && i === draws.length - 1 ? (
-            <li key={d.id} id={wonId} className="draw-list-big">
-              <PrizeCard draw={d} order={i + 1} />
-            </li>
-          ) : (
-            <li key={d.id}>
-              <span className="draw-order">{i + 1}번째</span>{' '}
-              <span className={`grade-badge grade-badge--${d.grade}`}>{d.grade}등</span>{' '}
-              <span className="draw-list-name">{d.prizeName}</span>
-              {/* 지난 회차에 이미 받은 상품을 새 회차 결과에서 또 주지 않게 */}
-              {d.givenAt !== null && <span className="draw-given"> 지급 완료</span>}
-            </li>
-          ),
-        )
+        .map((d, i) => (
+          <li key={d.id}>
+            <span className="draw-order">{i + 1}번째</span>{' '}
+            <span className={`grade-badge grade-badge--${d.grade}`}>{d.grade}등</span>{' '}
+            <span className="draw-list-name">{d.prizeName}</span>
+            {/* 지난 회차에 이미 받은 상품을 새 회차에서 또 주지 않게 */}
+            {d.givenAt !== null && <span className="draw-given"> 지급 완료</span>}
+          </li>
+        ))
         .reverse()}
     </ul>
   )

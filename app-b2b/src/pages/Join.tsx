@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { EndPage } from '../components/EndPage'
 import { EventRules } from '../components/EventRules'
 import { Fold } from '../components/Fold'
 import { KindPicker } from '../components/KindPicker'
@@ -32,8 +33,6 @@ const isChosen = (kind: PlayerKind | null) => kind !== null
 export const ASK_MS = 90_000
 /** 묻고 나서 이만큼 더 지나면 첫 화면으로 돌아간다 [제안] */
 export const LEAVE_MS = 20_000
-/** 번호가 접수됐다고 알리고 첫 화면으로 돌아가기까지 [확정 2026-12-29] */
-export const ACCEPTED_MS = 5000
 
 type Step =
   | { at: 'rules' }
@@ -433,7 +432,7 @@ function NumberStep({
   )
 }
 
-/** 떠 있던 번호를 운영자용 화면에서 접수하거나 취소했을 때. 잠깐 알리고 다음 팀을 위해 첫 화면으로 돌아간다 [확정 2026-12-29] */
+/** 떠 있던 번호를 운영자용 화면에서 접수하거나 취소했을 때 */
 function NumberEnd({
   no,
   cancelled,
@@ -445,44 +444,22 @@ function NumberEnd({
   target: ReactNode
   onLeave: () => void
 }) {
-  const titleRef = useRef<HTMLHeadingElement>(null)
-  const leave = useEffectEvent(onLeave)
-  useEffect(() => {
-    // 앞 화면의 버튼이 사라졌으므로 키보드와 화면 읽기 위치를 새 제목으로 옮긴다
-    if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
-    window.scrollTo(0, 0)
-    const timer = window.setTimeout(leave, ACCEPTED_MS)
-    return () => window.clearTimeout(timer)
-  }, [])
   return (
-    <section className="join-page page-with-bar">
-      <div className="page-stack">
-        <div className="card join-number">
-          <h1 ref={titleRef} tabIndex={-1} className="join-title">
-            <strong>
-              <span className="join-no">{no}</span>번
-            </strong>{' '}
-            <span className="join-end">{cancelled ? '취소됐어요' : '접수됐어요'}</span>
-          </h1>
-          <p className="join-show">
-            {cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 직원에게 번호를 말해 주세요.'}
-          </p>
-        </div>
-        {!cancelled && (
-          <section className="card join-summary" aria-label="달성 점수">
-            <dl className="rule-list">
-              <dt>달성 점수</dt>
-              <dd>{target}</dd>
-            </dl>
-          </section>
-        )}
-      </div>
-      <div className="action-bar join-bar join-bar--one">
-        <button type="button" className="button button--accent action-next" onClick={(e) => isFirstPress(e) && onLeave()}>
-          처음으로
-        </button>
-      </div>
-    </section>
+    <EndPage
+      no={no}
+      end={cancelled ? '취소됐어요' : '접수됐어요'}
+      show={cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 직원에게 번호를 말해 주세요.'}
+      onLeave={onLeave}
+    >
+      {!cancelled && (
+        <section className="card join-summary" aria-label="달성 점수">
+          <dl className="rule-list">
+            <dt>달성 점수</dt>
+            <dd>{target}</dd>
+          </dl>
+        </section>
+      )}
+    </EndPage>
   )
 }
 

@@ -1,5 +1,5 @@
 // Task 10 완료 확인: 4장을 뽑으면 남은 캡슐 496개와 당첨 상품 4개가 보인다. 2장을 뽑고 새로고침하면 앞의 결과 2개와 남은 2장이 그대로다.
-// 결과 화면은 '처음으로'를 누를 때까지 남는다.
+// 결과 화면은 '처음으로'를 누르거나 상품을 모두 줄 때까지 남는다 (상품을 줄 때는 TwoScreens.test).
 // Task 14 완료 확인: 레버와 버튼 모두로 캡슐이 떨어진다. 연출 중 여러 번 눌러도 1장만 줄어든다.
 // Task 15 완료 확인: 저장된 결과와 화면의 상품이 같다. 캡슐은 눌러야 열리고, 한꺼번에 뽑은 캡슐은 하나씩 또는 모두 연다.
 // Task 16 완료 확인: 등급마다 이펙트가 다르다. 1등은 “대박!” 뒤에 상품이 나오고, 이펙트가 끝난 뒤 새 회차 안내로 이어진다.
@@ -178,8 +178,8 @@ const unfold = () => {
   for (const b of screen.getAllByRole('button', { expanded: false })) fireEvent.click(b)
 }
 const list = () => screen.queryAllByRole('listitem').map((li) => li.textContent)
-/** 결과 화면에서 크게 보여 주는 마지막 상품 */
-const big = () => document.querySelector('.draw-list-big')?.textContent
+/** 결과 화면에서 크게 보여 주는 1등 */
+const big = () => [...document.querySelectorAll('.draw-list-big')].map((li) => li.textContent)
 /** 접어 둔 칸의 제목. 접혀 있어도 보인다 */
 const capsules = () => screen.getByRole('button', { name: /남은 캡슐/ }).textContent
 const drawnCount = () => screen.getByRole('button', { name: /^뽑은 상품/ }).textContent
@@ -803,7 +803,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     expect(title()).toBe('1번 캡슐 뽑기')
     wait(100)
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(list().at(-1)).toBe(`1번째 1등 ${FIRST}`)
+    expect(list()).toEqual([`1등 ${FIRST}`, `4등 ${LAST} 3개`])
   })
 
   it('아무도 열지 않으면 그대로 기다린다', () => {
@@ -1009,7 +1009,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     first.unmount()
     open()
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(list()).toHaveLength(4)
+    expect(list()).toEqual([`4등 ${LAST} 4개`])
   })
 
   it('동작 줄이기를 켰으면 떨어지는 모습 없이 놓이고, 누르면 바로 열린다', () => {
@@ -1369,26 +1369,41 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
 })
 
 describe('뽑기를 마친 뒤', () => {
-  it('4장을 하나씩 뽑으면 남은 캡슐은 496개고, 번호와 상품 4개가 보인다. 마지막 상품은 크게 보인다', () => {
+  it('4장을 하나씩 뽑으면 남은 캡슐은 496개고, 번호와 상품 4개가 보인다. 같은 상품은 개수로 묶는다 [확정 2026-12-29]', () => {
     show(drawing(4))
     for (let i = 0; i < 3; i++) drawOne()
     drawLast()
     expect(title()).toBe('뽑기를 마쳤어요 1번')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
-    expect(screen.getByText('직원에게 이 화면을 보여 주세요.')).toBeInTheDocument()
+    expect(screen.getByText('직원에게 번호를 말하고 상품을 받으세요.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '뽑은 상품 4개' })).toBeInTheDocument()
-    // 상품마다 한 번씩만 나온다
-    expect(list()).toEqual([`4등 4번째 캡슐${LAST}`, ...[3, 2, 1].map((n) => `${n}번째 4등 ${LAST}`)])
-    expect(big()).toBe(`4등 4번째 캡슐${LAST}`)
+    expect(list()).toEqual([`4등 ${LAST} 4개`])
+    expect(big()).toEqual([])
     expect(screen.queryByRole('button', { name: /뽑기$/ })).not.toBeInTheDocument()
     expect(screen.getByText('제1회차 남은 캡슐 496/500')).toBeInTheDocument()
     expect(countAll(saved().box!.prizes, saved().box!.remaining)).toBe(496)
-    // 제목으로 옮겨 가면 화면 읽기 프로그램이 마지막에 나온 상품까지 읽는다
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(`4등 4번째 캡슐 ${LAST}`)
+    // 제목으로 옮겨 가면 화면 읽기 프로그램이 뽑은 상품까지 읽는다
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(`4등 ${LAST} 4개`)
     expect(entry(1)).toMatchObject({ status: 'done', awarded: 4, drawn: 4 })
   })
 
-  it('남은 장수를 한꺼번에 뽑으면 한 번에 저장하고, 모두 같은 크기로 목록에 보인다', () => {
+  it('높은 등급부터 보이고, 몇 번째로 나왔든 1등이 맨 위에 크게 보인다 [확정 2026-12-29]', () => {
+    show(drawing(5))
+    for (const grade of [4, 1, 3, 2, 4] as const) {
+      nextGrade(grade)
+      const state = drawForEntry(saved(), NOW)!
+      saveState(state)
+    }
+    open()
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(list().map((text) => text?.slice(0, 2))).toEqual(['1등', '2등', '3등', '4등'])
+    expect(list()[0]).toBe(`1등 ${FIRST}`)
+    expect(big()).toEqual([`1등 ${FIRST}`])
+    expect(list().at(-1)).toBe(`4등 ${LAST} 2개`)
+    expect(screen.getByRole('heading', { name: '뽑은 상품 5개' })).toBeInTheDocument()
+  })
+
+  it('남은 장수를 한꺼번에 뽑으면 한 번에 저장하고, 뽑은 상품을 모두 목록에 보여 준다', () => {
     show(drawing(4))
     drawOne()
     const save = vi.spyOn(Storage.prototype, 'setItem')
@@ -1406,11 +1421,7 @@ describe('뽑기를 마친 뒤', () => {
     press(OPEN_ALL)
     wait(3 * POP + LAST_CARD)
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(list()).toEqual([4, 3, 2, 1].map((n) => `${n}번째 4등 ${LAST}`))
-    expect(big()).toBeUndefined()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(
-      [4, 3, 2, 1].map((n) => `${n}번째 4등 ${LAST}`).join(' '),
-    )
+    expect(list()).toEqual([`4등 ${LAST} 4개`])
     expect(entry(1)).toMatchObject({ status: 'done', drawn: 4 })
     expect(saved().draws.map((d) => d.id)).toEqual(['1-1', '1-2', '1-3', '1-4'])
   })
@@ -1548,8 +1559,8 @@ describe('1등이 모두 나왔을 때', () => {
     toResult()
     expect(title()).toBe('1등이 모두 나왔어요 1번')
     expect(screen.getByText(/남은 뽑기 2장은 1번으로 보관했어요.*받은 날 영업이 끝날 때까지만 쓸 수 있어요\.$/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(/^남은 뽑기 2장은 1번으로 보관했어요.*3번째 1등 가방/)
-    expect(list()).toHaveLength(3)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(/^남은 뽑기 2장은 1번으로 보관했어요.*1등 볼 1등 가방 2개$/)
+    expect(big()).toEqual(['1등 볼', '1등 가방 2개'])
     expect(saved().status).toBe('awaiting-round')
     expect(entry(1)).toMatchObject({ status: 'ready', drawn: 3, awarded: 5 })
     wait(1500)
@@ -1583,7 +1594,7 @@ describe('1등이 모두 나왔을 때', () => {
     wait(100)
     expect(jackpot()).toBeNull()
     expect(title()).toBe('1등이 모두 나왔어요 1번')
-    expect(big()).toBe('1등 3번째 캡슐가방')
+    expect(big()).toEqual(['1등 볼', '1등 가방 2개'])
   })
 
   it('새 회차에서 이어 뽑으면 앞에 뽑은 상품 다음부터 이어진다', () => {
@@ -1599,7 +1610,7 @@ describe('1등이 모두 나왔을 때', () => {
     expect(list()).toHaveLength(3)
     drawLast()
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(big()).toBe('4등 4번째 캡슐스낵')
+    expect(list()).toEqual(['1등 볼', '1등 가방 2개', '4등 스낵 1개'])
   })
 
   it('마지막 장으로 마지막 1등이 나오면 보관했다는 말은 없다', () => {

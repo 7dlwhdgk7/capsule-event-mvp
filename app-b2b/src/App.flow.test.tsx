@@ -74,10 +74,11 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     )
     expect(prizeTable()).toEqual(new Map([...byGrade, ...rows.map((p) => [p.name, row(p.left, p.quantity)] as const)]))
   }
-  /** 결과 화면에 새로 나온 상품을 표에 적고, 남은 캡슐을 견준다. before 는 이 번호가 앞서 뽑은 개수 */
-  const writeDown = (no: string, before = 0) => {
+  /** 결과 화면에 새로 나온 상품을 표에 적고, 남은 캡슐을 견준다. before 는 이 번호가 앞서 뽑은 상품 */
+  const writeDown = (no: string, before: readonly string[] = []) => {
     const won = wonPrizes()
-    const fresh = won.slice(before)
+    const fresh = [...won]
+    for (const name of before) fresh.splice(fresh.findIndex((p) => p.name === name), 1)
     out.push(...fresh.map((p) => p.name))
     firstGrade += fresh.filter((p) => p.grade === '1등').length
     toGive.set(no, [...(toGive.get(no) ?? []), ...fresh.map((p) => p.name)])
@@ -203,6 +204,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   expect(title()).toBe(`1등이 모두 나왔어요 ${last}`)
   expect(screenText()).toContain(`남은 뽑기 2장은 ${last}으로 보관했어요`)
   expect(writeDown(last)).toBe(2)
+  const before = toGive.get(last)!
   expect(firstGrade).toBe(11)
   press('처음으로')
   wait(500)
@@ -236,8 +238,8 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   press('2장 이어서 뽑기')
   goBowler()
   drawAll()
-  // 1회차에 뽑아 이미 받은 2개 뒤에 새로 나온 2개
-  expect(writeDown(last, 2)).toBe(2)
+  // 1회차에 뽑아 이미 받은 2개도 함께 나온다. 새로 나온 것은 2개
+  expect(writeDown(last, before)).toBe(2)
   press('처음으로')
   wait(500)
   checkHome()

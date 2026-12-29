@@ -2,7 +2,19 @@
 import { describe, expect, it } from 'vitest'
 import { PRIZES_10 } from '../../tests/fixtures/capsule'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
-import { giveRows, givePrizes, notGivenCount, takeBack } from './payout'
+import {
+  acceptEntry,
+  addEntry,
+  closeResult,
+  drawForEntry,
+  drawRest,
+  judgeEntry,
+  pauseEvent,
+  postponeDrawing,
+  startDrawing,
+  voidTickets,
+} from './entry'
+import { giveRows, givePrizes, justFinished, notGivenCount, takeBack } from './payout'
 import type { AppState, DrawRecord, Grade } from './types'
 
 const T1 = '2026-12-21T06:10:00.000Z'
@@ -55,6 +67,54 @@ describe('상품을 개수로 묶기', () => {
   it('이름이 같아도 등급이 다르면 나누고, 회차가 달라도 같은 상품이면 묶는다', () => {
     const state = { ...STATE, draws: [...STATE.draws, draw(1, 5, '스낵', 3), draw(1, 6, '스낵', 4, { round: 2 })] }
     expect(giveRows(state, 1).map((r) => [r.key, r.total])).toEqual([[BALL, 1], ['3:스낵', 1], [SNACK, 4]])
+  })
+})
+
+describe('방금 뽑기를 마친 번호', () => {
+  /** 혼자 온 볼러마다 2장씩 받아 뽑기 대기 */
+  const ready = (teams: number) => {
+    let state = openEvent(PRIZES_10)
+    for (let no = 1; no <= teams; no++) {
+      state = acceptEntry(addEntry(state, [[]], NOW)!, no)!
+      state = judgeEntry(state, no, { passed: true, succeeded: [[]], teamSucceeded: [] })!
+    }
+    return state
+  }
+  const last = () => 0.99
+  const finish = (state: AppState, no: number) => drawRest(startDrawing(state, no)!, NOW, last)!
+
+  it('다 뽑으면 그 번호고, 결과 화면을 닫아도 그대로다. 상품을 다 주면 없다', () => {
+    const state = finish(ready(2), 1)
+    expect(justFinished(ready(2))).toBeUndefined()
+    expect(justFinished(state)?.no).toBe(1)
+    expect(justFinished(closeResult(state))?.no).toBe(1)
+    expect(justFinished(givePrizes(state, 1, T1, { key: SNACK, count: 1 })!)?.no).toBe(1)
+    expect(justFinished(givePrizes(state, 1, T1)!)).toBeUndefined()
+  })
+
+  it('다음 팀이 뽑는 동안에는 없고, 다 뽑으면 다음 번호로 바뀐다. 앞 번호로 되돌아가지 않는다', () => {
+    const drawing = drawForEntry(startDrawing(finish(ready(2), 1), 2)!, NOW, last)!
+    expect(justFinished(drawing)).toBeUndefined()
+    const both = drawForEntry(drawing, NOW, last)!
+    expect(justFinished(both)?.no).toBe(2)
+    expect(justFinished(givePrizes(both, 2, T1)!)).toBeUndefined()
+  })
+
+  it('나중에 이어 뽑기로 했거나 멈춘 번호는 아직 마친 것이 아니다. 남은 장수를 취소하면 마친 것이다', () => {
+    const drawing = drawForEntry(startDrawing(ready(1), 1)!, NOW, last)!
+    expect(justFinished(postponeDrawing(drawing, 1)!)).toBeUndefined()
+    expect(justFinished(pauseEvent(drawing)!)).toBeUndefined()
+    expect(justFinished(voidTickets(drawing, 1)!)?.no).toBe(1)
+  })
+
+  it('1등이 모두 나와 남은 장수를 보관한 번호는 상품부터 받는다', () => {
+    let state = finish(finish(ready(3), 1), 2)
+    // 1등 3개 중 마지막이 3번의 첫 장에서 나온다
+    state = { ...state, box: { ...state.box!, remaining: { ...state.box!.remaining, [state.box!.prizes[0].id]: 1 } } }
+    for (const p of state.box!.prizes.slice(1)) if (p.grade === 1) state.box!.remaining[p.id] = 0
+    state = drawForEntry(startDrawing(state, 3)!, NOW, () => 0)!
+    expect(state.status).toBe('awaiting-round')
+    expect(justFinished(state)).toMatchObject({ no: 3, status: 'ready' })
   })
 })
 

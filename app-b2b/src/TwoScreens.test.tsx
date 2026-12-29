@@ -5,12 +5,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../tests/fixtures/entry'
 import { lookAt, openBoth, openWindow, sync } from '../tests/windows'
+import { END_MS } from './components/EndPage'
 import { SETTLE_MS } from './components/useSettled'
-import { acceptEntry, addEntry, drawForEntry, judgeAndStart, judgeEntry, pauseEvent, resumeEvent, startDrawing } from './domain/entry'
+import {
+  acceptEntry,
+  addEntry,
+  drawForEntry,
+  drawRest,
+  judgeAndStart,
+  judgeEntry,
+  pauseEvent,
+  resumeEvent,
+  startDrawing,
+} from './domain/entry'
 import { openNextRound } from './domain/event'
+import { givePrizes } from './domain/payout'
 import type { AppState } from './domain/types'
 import { CAPSULE_OPEN_MS, CAPSULE_STOP_MS } from './effects/GachaMachine'
-import { ACCEPTED_MS } from './pages/Join'
 import { IN_USE_KEY, readInUse } from './storage/inUse'
 import { STORAGE_KEY, saveState } from './storage/store'
 
@@ -69,6 +80,16 @@ const start = (state: AppState) => {
   expect(saveState(state)).toBe(true)
   openBoth()
   toDraw()
+}
+/** 한 장을 뽑아 닫힌 캡슐이 나올 때까지 */
+const drop = () => {
+  wait(SETTLE_MS)
+  press('한 장 뽑기')
+  wait(CAPSULE_STOP_MS)
+}
+const openCapsule = () => {
+  press('캡슐 열기')
+  wait(CAPSULE_OPEN_MS + 500)
 }
 /** 볼러용 화면에 뽑기권을 알리는 화면이 나와 있으면 읽고 뽑기 화면으로 간다 */
 const toDraw = () => {
@@ -134,7 +155,7 @@ describe('번호와 접수', () => {
     expect(region('달성 점수')).toHaveTextContent('2게임 합계 350점 이상')
     expect(document.body).not.toHaveTextContent('더블 스타트')
     expect(document.body).not.toHaveTextContent('직원에게 이 번호를 보여 주세요')
-    wait(ACCEPTED_MS - 100)
+    wait(END_MS - 100)
     expect(title()).toBe('1번 접수됐어요')
     wait(100)
     expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
@@ -160,8 +181,144 @@ describe('번호와 접수', () => {
     expect(title()).toBe('1번 취소됐어요')
     expect(screen.getByText('다시 도전하려면 번호를 새로 받아 주세요.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '달성 점수' })).not.toBeInTheDocument()
-    wait(ACCEPTED_MS)
+    wait(END_MS)
     expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+  })
+})
+
+describe('다 뽑고 상품을 주고받을 때', () => {
+  /** 1번이 2장을 뽑아 결과가 떠 있다. 2번은 뽑기 대기 */
+  const RESULT = drawRest(DRAWING, NOW.toString(), pickLast)!
+  const card = () => screen.queryByRole('region', { name: '1번 뽑기 끝' })
+
+  it('뽑는 중이던 직원 화면 맨 위가 뽑기 끝으로 바뀌고, 그 자리에서 바로 상품 지급으로 간다 [확정 2026-12-29]', () => {
+    vi.spyOn(Math, 'random').mockImplementation(pickFirst)
+    start(DRAWING)
+    drop()
+    openCapsule()
+    wait(5000)
+    lookAt('operator')
+    expect(region('1번 뽑는 중')).toBeInTheDocument()
+    expect(card()).not.toBeInTheDocument()
+    lookAt('bowler')
+    vi.mocked(Math.random).mockImplementation(pickLast)
+    drop()
+    // 마지막 장도 볼러가 열 때까지는 뽑는 중이다
+    lookAt('operator')
+    expect(region('1번 뽑는 중')).toBeInTheDocument()
+    expect(card()).not.toBeInTheDocument()
+    lookAt('bowler')
+    openCapsule()
+    wait(1500)
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    lookAt('operator')
+    expect(screen.queryByRole('region', { name: '1번 뽑는 중' })).not.toBeInTheDocument()
+    expect(card()).toHaveTextContent('1번 뽑기 끝줄 상품 2개 · 1등 1개상품 지급')
+    expect(screen.getByText('1번이 뽑기를 마쳤어요.')).toHaveAttribute('aria-live', 'polite')
+    // 아래 목록에도 그대로 있다
+    expect(within(group('상품 지급')).getByRole('link')).toHaveTextContent('1번 2개 남음')
+    fireEvent.click(within(card()!).getByRole('link', { name: '상품 지급' }))
+    expect(title()).toBe('1번 상품 지급 2개')
+  })
+
+  it("볼러가 '처음으로'를 먼저 눌러도 직원 화면에는 남고, 상품을 다 주거나 다음 팀이 뽑으면 사라진다", () => {
+    start(RESULT)
+    wait(SETTLE_MS)
+    press('처음으로')
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    lookAt('operator')
+    expect(card()).toHaveTextContent('1번 뽑기 끝줄 상품 2개상품 지급')
+    follow(/^2번/)
+    press(/뽑기 시작$/)
+    expect(region('2번 뽑는 중')).toBeInTheDocument()
+    expect(card()).not.toBeInTheDocument()
+    expect(within(group('상품 지급')).getByRole('link')).toHaveTextContent('1번 2개 남음')
+  })
+
+  it('상품을 모두 주면 볼러용 화면이 모두 드렸다고 알리고, 5초 뒤 첫 화면으로 돌아간다 [확정 2026-12-29]', () => {
+    start(RESULT)
+    // 주기 전에는 저절로 닫히지 않는다 [확정 2026-12-21]
+    wait(60_000)
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    lookAt('operator')
+    follow('상품 지급')
+    fireEvent.click(button('남은 2개 모두 지급'))
+    lookAt('bowler')
+    expect(title()).toBe('1번 상품을 모두 드렸어요')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(screen.getByText('함께해 주셔서 고마워요.')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('상품을 받으세요')
+    wait(END_MS - 100)
+    expect(title()).toBe('1번 상품을 모두 드렸어요')
+    wait(100)
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(saved().resultNo).toBeNull()
+    lookAt('operator')
+    follow('직원 화면으로')
+    expect(card()).not.toBeInTheDocument()
+  })
+
+  it('잘못 눌러 바로 지급을 취소하면 볼러용 화면은 결과로 돌아가고, 저절로 닫히지 않는다', () => {
+    start(RESULT)
+    lookAt('operator')
+    follow('상품 지급')
+    press('남은 2개 모두 지급')
+    press(/지급 취소$/)
+    confirm('지급 취소하기')
+    lookAt('bowler')
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(document.querySelector('.draw-list')).not.toHaveTextContent('지급 완료')
+    wait(END_MS * 2)
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+  })
+
+  it('1등이 모두 나와 남은 장수가 있으면, 상품을 다 준 뒤에도 번호로 보관했다고 알린다', () => {
+    start(drawRest(ONE_LEFT, NOW.toString(), pickFirst)!)
+    expect(title()).toBe('1등이 모두 나왔어요 1번')
+    expect(screen.getByText('직원에게 번호를 말하고 상품을 받으세요.')).toBeInTheDocument()
+    lookAt('operator')
+    expect(card()).toHaveTextContent('1번 뽑기 끝줄 상품 3개 · 1등 3개남은 뽑기 1장은 새 회차에서 이어서 뽑아요.상품 지급')
+    follow('상품 지급')
+    fireEvent.click(button('남은 3개 모두 지급'))
+    lookAt('bowler')
+    expect(title()).toBe('1번 상품을 모두 드렸어요')
+    // 다 끝난 것처럼 인사하지 않고, 닫히기 전에 화면 읽기 프로그램도 읽는다
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(
+      '남은 뽑기 1장은 1번으로 보관했어요. 새 회차가 열리면 이어서 뽑아요.',
+    )
+    expect(document.body).not.toHaveTextContent('고마워요')
+    wait(END_MS)
+    expect(screen.getByRole('heading', { name: '1등이 모두 나왔어요' })).toBeInTheDocument()
+  })
+
+  it('저장하지 못하면 첫 화면으로 가지 않고 알린다. 다시 저장하면 5초 뒤에 돌아간다', () => {
+    start(RESULT)
+    act(() => void saveState(givePrizes(saved(), 1, NOW.toString())!))
+    sync()
+    const broken = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('꽉 참', 'QuotaExceededError')
+    })
+    act(() => vi.advanceTimersByTime(END_MS))
+    expect(title()).toBe('1번 상품을 모두 드렸어요')
+    expect(screen.getByText(/저장하지 못해 닫지 않았어요/)).toHaveAttribute('role', 'alert')
+    broken.mockRestore()
+    press('다시 저장하기')
+    expect(title()).toBe('1번 상품을 모두 드렸어요')
+    expect(screen.queryByText(/저장하지 못해 닫지 않았어요/)).not.toBeInTheDocument()
+    wait(END_MS)
+    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(saved().resultNo).toBeNull()
+  })
+
+  it('다음 팀이 한 장도 뽑지 않고 멈추면 앞 팀의 칸이 다시 보이지만, 방금 마쳤다고 읽지 않는다', () => {
+    start(RESULT)
+    lookAt('operator')
+    follow(/^2번/)
+    press(/뽑기 시작$/)
+    press('잠시 멈추기')
+    confirm('잠시 멈추기')
+    expect(card()).toHaveTextContent('줄 상품 2개')
+    expect(screen.queryByText('1번이 뽑기를 마쳤어요.')).not.toBeInTheDocument()
   })
 })
 
@@ -280,16 +437,6 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
 })
 
 describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
-  /** 한 장을 뽑아 캡슐이 멈춰 있는 때까지 */
-  const drop = () => {
-    wait(SETTLE_MS)
-    press('한 장 뽑기')
-    wait(CAPSULE_STOP_MS)
-  }
-  const openCapsule = () => {
-    press('캡슐 열기')
-    wait(CAPSULE_OPEN_MS + 500)
-  }
   const pause = () => {
     lookAt('operator')
     press('잠시 멈추기')

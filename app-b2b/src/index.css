@@ -2386,7 +2386,7 @@ a.button {
   }
 }
 
-/* 접수되거나 취소된 번호: 번호 아래에 무슨 일이 있었는지 크게 */
+/* 접수, 취소, 상품 지급을 마친 번호: 번호 아래에 무슨 일이 있었는지 크게 */
 .join-end {
   color: var(--text);
   font-size: var(--fs-hero);
@@ -2577,6 +2577,13 @@ a.button {
 .staff-drawing strong {
   font-size: var(--fs-title);
   font-weight: 900;
+}
+
+@media (min-width: 768px) {
+  .staff-drawing > .button {
+    justify-self: start;
+    min-width: 240px;
+  }
 }
 
 .staff-actions {
@@ -3174,7 +3181,8 @@ a.button {
   font-weight: 700;
 }
 
-.draw-given {
+.draw-given,
+.won-given {
   color: var(--text-sub);
   font-size: var(--fs-sub);
   white-space: nowrap;
@@ -3182,6 +3190,22 @@ a.button {
 
 .draw-list li:has(> .draw-given) {
   grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+/* 결과 화면: 같은 상품은 한 줄에 개수로. 준 상품은 직원 화면처럼 흐린 바탕 */
+.draw-list .won-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.draw-list .won-row--given,
+.draw-list-big--given .draw-prize {
+  background: var(--surface-muted);
+}
+
+.won-row strong {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* 버튼 두 개: 좁으면 '한 장 뽑기'가 늘 맨 아래, 넓으면 오른쪽 */
@@ -3200,7 +3224,7 @@ a.button {
   font-size: var(--fs-sub);
 }
 
-/* 결과 화면은 직원이 카운터 너머에서 본다. 이름을 조금 더 크게 */
+/* 결과 화면: 이름을 조금 더 크게 */
 .draw-grid--result .draw-list-name {
   font-size: var(--fs-section);
 }
@@ -3270,8 +3294,18 @@ a.button {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
+  .draw-list .won-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
   .draw-list-name {
     grid-column: 1 / -1;
+  }
+
+  /* 준 표시는 등급 옆, 이름은 그 아랫줄 */
+  .won-row .won-given {
+    grid-area: 1 / 2;
+    white-space: normal;
   }
 
   .draw-prize-name {

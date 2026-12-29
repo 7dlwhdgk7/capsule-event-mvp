@@ -102,14 +102,12 @@ export const capsulesLeft = (): [left: number, total: number] => {
   if (!found) throw new Error(`남은 캡슐이 보이지 않는다: ${title()}`)
   return [Number(found[1].replaceAll(',', '')), Number(found[2].replaceAll(',', ''))]
 }
-/** 결과 화면의 뽑은 상품. 뽑은 순서대로 */
+/** 결과 화면이나 접어 둔 칸의 뽑은 상품. 결과 화면에는 같은 상품이 한 줄에 개수로 나오므로, 그 수만큼 하나씩 늘어놓는다 */
 export const wonPrizes = () =>
-  [...document.querySelectorAll('.draw-list > li')]
-    .map((li) => ({
-      grade: li.querySelector('.grade-badge')!.textContent!,
-      name: li.querySelector('.draw-list-name, .draw-prize-name')!.textContent!,
-    }))
-    .reverse()
+  [...document.querySelectorAll('.draw-list > li')].flatMap((li) => {
+    const [, name, count = '1'] = /^(.+?)(?: (\d+)개)?$/.exec(li.querySelector('.draw-list-name, .draw-prize-name')!.textContent!)!
+    return Array.from({ length: Number(count) }, () => ({ grade: li.querySelector('.grade-badge')!.textContent!, name }))
+  })
 
 /** 직원 화면의 묶음: 번호 → 옆에 적힌 글 */
 export function group(name: string): Map<string, string> {

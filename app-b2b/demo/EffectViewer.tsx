@@ -3,7 +3,7 @@ import { PrizeCard } from '../src/components/PrizeCard'
 import { ignoreHeldEnter } from '../src/components/press'
 import { EXAMPLE_PRIZES } from '../src/data/examplePrizes'
 import { GRADES, countAll, fullRemaining } from '../src/domain/capsule'
-import type { DrawRecord, Grade } from '../src/domain/types'
+import type { Grade } from '../src/domain/types'
 import { randomCapsuleColor } from '../src/effects/capsuleColors'
 import { CHEER_MS, JACKPOT_GRADE } from '../src/effects/confetti'
 import { CAPSULE_OPEN_MS, GachaMachine } from '../src/effects/GachaMachine'
@@ -12,11 +12,8 @@ import { prefersReducedMotion } from '../src/effects/reducedMotion'
 
 const TOTAL = countAll(EXAMPLE_PRIZES, fullRemaining(EXAMPLE_PRIZES))
 
-/** 저장하지 않는 보기용 기록 */
-function sample(grade: Grade): DrawRecord {
-  const prize = EXAMPLE_PRIZES.find((p) => p.grade === grade)!
-  return { id: 'demo', entryNo: 1, prizeId: prize.id, prizeName: prize.name, grade, round: 1, drawnAt: '', givenAt: null }
-}
+/** 등급마다 보기로 보여 줄 상품 */
+const sampleName = (grade: Grade) => EXAMPLE_PRIZES.find((p) => p.grade === grade)!.name
 
 /** 멈춘 캡슐이 열리는 때부터 보여 준다. 순서와 시간은 뽑기 화면과 같다 */
 type Play = { id: number; grade: Grade; color: number; step: 'opening' | 'cheering' | 'shown' }
@@ -94,7 +91,11 @@ function Stage({ play, onShow }: { play: Play | null; onShow: (grade: Grade) => 
           onOpen={() => {}}
         >
           <div className="gacha-result" role="status">
-            {shown && <PrizeCard draw={sample(play.grade)} order={1} />}
+            {shown && (
+              <PrizeCard grade={play.grade} name={sampleName(play.grade)}>
+                <span>1번째 캡슐</span>
+              </PrizeCard>
+            )}
           </div>
         </GachaMachine>
       </div>

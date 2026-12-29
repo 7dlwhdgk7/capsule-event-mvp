@@ -19,7 +19,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
   const stage = pathname === ROUTES.draw.path
 
   // 뽑는 팀이 있으면 볼러용 창은 어디에 있든 뽑기 화면으로 간다. 운영자용 창에서 '뽑기 시작'을 누르면 저절로 바뀐다 [확정 2026-12-29].
-  // 다 뽑은 뒤의 결과도 누군가 '처음으로'를 누를 때까지 그렇게 한다 [확정 2026-12-21].
+  // 다 뽑은 뒤의 결과도 닫을 때까지 그렇게 한다: 누군가 '처음으로'를 누르거나 [확정 2026-12-21] 상품을 모두 줄 때 닫힌다 [확정 2026-12-29].
   const { state } = useAppState()
   const toStage =
     role === 'bowler' && !stage && (drawingEntry(state) !== undefined || resultEntry(state) !== undefined)

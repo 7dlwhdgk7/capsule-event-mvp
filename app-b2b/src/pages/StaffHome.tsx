@@ -17,7 +17,7 @@ import {
   voidLeftovers,
   voidTickets,
 } from '../domain/entry'
-import { notGivenCount } from '../domain/payout'
+import { giveRows, justFinished, notGivenCount } from '../domain/payout'
 import type { Entry, EventStatus } from '../domain/types'
 import { ROUTES, checkPath, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
@@ -93,6 +93,21 @@ export default function StaffHome() {
     setLastNo(last?.no ?? 0)
     setArrived(last?.status === 'waiting' && last.no > lastNo ? `${last.no}번이 접수 대기에 들어왔어요.` : '')
   }
+  // 방금 다 뽑은 팀. '뽑는 중'이 있던 자리에서 바로 상품을 줄 수 있게 한다 [확정 2026-12-29]
+  const ended = openingNo === null ? justFinished(state) : undefined
+  const [endedNo, setEndedNo] = useState(ended?.no)
+  if (ended?.no !== endedNo) {
+    setEndedNo(ended?.no)
+    // 앞 팀의 상품이 남은 채 다음 팀이 한 장도 뽑지 않고 멈추면 앞 팀이 다시 보인다. 그때는 방금 마쳤다고 읽지 않는다
+    if (ended && ended.no === seenNo) {
+      const kept = ticketsLeft(ended)
+      setArrived(
+        kept > 0
+          ? `${ended.no}번의 뽑기가 멈췄어요. 남은 뽑기 ${kept}장은 번호로 보관했어요.`
+          : `${ended.no}번이 뽑기를 마쳤어요.`,
+      )
+    }
+  }
   const now = useNow()
   const isNew = (e: Entry) => e.status === 'waiting' && now - Date.parse(e.createdAt) < NEW_MS
   // 뽑는 팀이 있거나 이벤트가 멈춰 있으면 맨 위에 이미 적혀 있다
@@ -131,6 +146,7 @@ export default function StaffHome() {
           {postponed && <p>팀이 자리에 없으면 대신 열어 주세요. 다 열어야 다음 팀이 시작할 수 있어요.</p>}
         </section>
       )}
+      {ended && !drawingCard && <Ended entry={ended} />}
 
       {notOpened ? (
         <p className="card">아직 이벤트를 열지 않았어요. 아래 ‘사장님 일’에서 상품과 미션을 정하고 이벤트를 열어 주세요.</p>
@@ -463,6 +479,31 @@ function Drawing({
           {SAVE_FAILED}
         </p>
       )}
+    </section>
+  )
+}
+
+/** 방금 다 뽑은 팀. 줄 상품과 1등이 나왔는지를 알리고 바로 상품 지급으로 간다 */
+function Ended({ entry }: { entry: Entry }) {
+  const { no } = entry
+  const rows = giveRows(useAppState().state, no)
+  const kept = ticketsLeft(entry)
+  const leftOf = (list: typeof rows) => list.reduce((sum, r) => sum + r.left, 0)
+  const first = leftOf(rows.filter((r) => r.grade === 1))
+  return (
+    <section className="card staff-drawing" aria-labelledby="staff-ended-title">
+      <h2 id="staff-ended-title" className="section-title">
+        {no}번 뽑기 끝
+      </h2>
+      <p>
+        줄 상품 <strong>{leftOf(rows)}개</strong>
+        {first > 0 && ` · 1등 ${first}개`}
+      </p>
+      {/* 1등이 모두 나와 멈춘 팀 */}
+      {kept > 0 && <p>남은 뽑기 {kept}장은 새 회차에서 이어서 뽑아요.</p>}
+      <Link to={prizesPath(no)} replace className="button button--accent">
+        {ROUTES.prizes.title}
+      </Link>
     </section>
   )
 }

@@ -298,21 +298,20 @@ describe('저장하지 못할 때', () => {
 })
 
 describe('뽑기와 이어질 때', () => {
-  it("결과가 떠 있을 때 지급해도 결과는 '처음으로'를 누를 때까지 남고, 준 상품은 바로 지급 완료로 보인다", async () => {
-    show(drawRest(drawing(2, openEvent(PRIZES_500)), NOW)!, '/draw')
-    expect(screen.queryByText('지급 완료')).not.toBeInTheDocument()
+  it('볼러의 결과 화면은 직원 화면과 순서가 같고, 하나씩 주는 동안 자리를 지키며 지급 완료로 바뀐다 [확정 2026-12-29]', async () => {
+    show({ ...FOUR, resultNo: 1 }, '/draw')
+    const won = () => screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(won()).toEqual(['1등 볼', '4등 스낵 3개'])
     lookAt('operator')
-    await link('1번 2개 남음')
-    await press('남은 2개 모두 지급')
+    await link('1번 4개 남음')
+    expect(names()).toEqual(['1등 볼 1개', '4등 스낵 3개'])
+    await press('볼 지급')
+    await press('스낵 1개만 지급')
     lookAt('bowler')
     expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(screen.getAllByText('지급 완료')).toHaveLength(2)
-  })
-
-  it('한 장만 뽑은 결과의 큰 상품에도 지급 완료를 보여 준다', () => {
-    show(givePrizes(drawRest(drawing(1, openEvent(PRIZES_500)), NOW)!, 1, NOW)!, '/draw')
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
-    expect(screen.getAllByText('지급 완료')).toHaveLength(1)
+    expect(won()).toEqual(['1등  지급 완료볼', '4등 스낵 3개 1개 지급 완료'])
+    expect(document.querySelector('.draw-list-big--given')).toHaveTextContent('볼')
   })
 
   it('뽑는 중인 번호는 다 뽑은 뒤에 상품 지급에 나온다', () => {
@@ -338,16 +337,18 @@ describe('뽑기와 이어질 때', () => {
 
     view.unmount()
     const drawing2 = show(startDrawing(openNextRound(saved())!, 1)!, '/draw')
-    const marks = () => screen.getAllByRole('listitem').map((li) => li.textContent?.includes('지급 완료'))
+    const items = () => screen.getAllByRole('listitem').map((li) => li.textContent)
     await press('뽑은 상품 3개')
-    expect(marks()).toEqual([true, true, true])
+    expect(items().every((text) => text?.endsWith(' 지급 완료'))).toBe(true)
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
     act(() => button('남은 2장 한꺼번에 뽑기').click())
     // 캡슐을 여는 모습은 Draw.test 에서 본다. 화면을 다시 열면 바로 결과가 나온다
     drawing2.unmount()
     show(saved(), '/draw')
     expect(screen.getByRole('region', { name: '뽑은 상품 5개' })).toBeInTheDocument()
-    // 방금 뽑은 것이 맨 위. 지난 회차에 받은 3개에만 표시가 있다
-    expect(marks()).toEqual([false, false, true, true, true])
+    // 받을 것이 맨 위. 지난 회차에 이미 받은 1등은 아래에 표시와 함께 있고 크게 보이지 않는다
+    expect(items()).toEqual(['4등 스낵 2개', '1등 볼 1개 지급 완료', '1등 가방 2개 지급 완료'])
+    expect(document.querySelector('.draw-list-big')).not.toBeInTheDocument()
   })
 
   it('없는 번호나 아직 뽑지 않은 번호를 주소로 열면 번호를 누르라고 알린다', async () => {
