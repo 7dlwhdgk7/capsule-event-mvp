@@ -19,6 +19,7 @@ import {
   screenText,
   textOf,
   title,
+  typeIn,
   wait,
   wonPrizes,
 } from '../tests/drive'
@@ -43,6 +44,9 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   goStaff()
   press('상품 입력하기')
   press('예시 불러오기')
+  // 예시는 이름만 들어온다. 수량은 하나씩 적는다
+  expect(barText()).toContain('합계 0개')
+  for (const p of PRIZES_500) typeIn(`${p.name} 수량`, String(p.quantity))
   expect(barText()).toContain('합계 500개')
   press('미션 정하기')
   for (const name of ['9/X', '더블 스타트', '5프레임 X', '끝자리 0', '칠 텐', '2인 480점 이상']) press(name)

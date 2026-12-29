@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { countAll, findBoxProblems, fullRemaining } from '../domain/capsule'
 import { hasRecords } from '../domain/event'
-import { findSetupProblems, isValidScore } from '../domain/setup'
+import { findSetupProblems, isSetupDone, isValidScore } from '../domain/setup'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { boxProblemText, setupProblemText } from './problemText'
@@ -34,7 +34,7 @@ export function PrepareSteps({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3
   const setupReason = setupProblemText(findSetupProblems(setup), setup.basePerPerson === 0)
   const ready = boxReason === null && setupReason === null
   const missions = setup.missions.length
-  const missionsDone = setupReason === null && missions > 0
+  const missionsDone = isSetupDone(setup)
 
   const steps: Step[] = [
     {

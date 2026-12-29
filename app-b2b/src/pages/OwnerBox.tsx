@@ -2,7 +2,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { BoxSummary } from '../components/BoxSummary'
 import { PrizeEditor } from '../components/PrizeEditor'
 import { canCancelOpen, isPrizeListLocked } from '../domain/event'
-import { ownerTitle } from '../ownerWork'
+import { isSetupDone } from '../domain/setup'
+import { ownerTitle, toStaffLabel } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownBox, useShownStatus } from '../storage/useShownStatus'
@@ -50,14 +51,15 @@ export default function OwnerBox() {
     )
   }
 
+  // 미션까지 정한 뒤에 상품만 고치러 왔으면, 준비를 어디까지 했는지 보이는 곳으로 돌아간다 [확정 2026-12-29]
+  const next = isSetupDone(state.setup)
+    ? { label: toStaffLabel(state), to: ROUTES.staff.path }
+    : { label: '미션 정하기', to: ROUTES.missions.path }
   return (
     <section className="page-with-bar">
       <h1 className="page-title">{ROUTES.box.title}</h1>
       <p className="page-note">캡슐에 넣을 상품과 수량을 등급별로 적어 주세요. 적는 대로 이 기기에 저장돼요.</p>
-      <PrizeEditor
-        nextLabel="미션 정하기"
-        onNext={() => void navigate(ROUTES.missions.path, { replace: true })}
-      />
+      <PrizeEditor nextLabel={next.label} onNext={() => void navigate(next.to, { replace: true })} />
     </section>
   )
 }

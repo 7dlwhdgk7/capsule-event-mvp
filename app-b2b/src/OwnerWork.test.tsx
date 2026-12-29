@@ -76,7 +76,7 @@ describe('이벤트 준비', () => {
 
   it.each([
     ['1등이 없으면', { ...READY, prizes: EXAMPLE_PRIZES.filter((p) => p.grade !== 1) }, 1, '1등 상품을 넣어야 이벤트를 열 수 있어요.', '이어서 입력하기'],
-    ['수량이 빠졌으면', { ...READY, prizes: EXAMPLE_PRIZES.map((p, i) => (i === 5 ? { ...p, quantity: 0 } : p)) }, 1, '이름이나 수량을 적어야 할 상품이 1개 있어요.', '이어서 입력하기'],
+    ['수량이 빠졌으면', { ...READY, prizes: EXAMPLE_PRIZES.map((p, i) => (i === 5 ? { ...p, quantity: 0 } : p)) }, 1, '수량을 적거나 지워야 할 상품이 1개 있어요.', '이어서 입력하기'],
     ['이벤트 이름이 없으면', { ...READY, setup: { ...READY.setup, name: '' } }, 2, '이벤트 이름을 적어 주세요.', '미션 정하기'],
   ])('%s 그 칸에 이유가 나오고, 고칠 때까지 최종 확인으로 가는 버튼이 없다', (_when, state, no, reason, action) => {
     show(state)
@@ -92,12 +92,13 @@ describe('이벤트 준비', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError')
     })
-    await userEvent.click(screen.getByRole('button', { name: '예시 불러오기' }))
+    await userEvent.click(screen.getByRole('button', { name: '1등 상품 추가' }))
+    await userEvent.keyboard('볼{Enter}30')
     await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
-    expect(text(1)).toContain('18종 · 캡슐 500개')
+    expect(text(1)).toContain('1종 · 캡슐 30개')
     // 최종 확인도 같은 내용을 보여 준다. 저장하기 전에는 열리지 않는다
     await userEvent.click(toOpen()!)
-    expect(screen.getByRole('region', { name: '상품' })).toHaveTextContent('18종 · 캡슐 500개')
+    expect(screen.getByRole('region', { name: '상품' })).toHaveTextContent('1종 · 캡슐 30개')
     expect(document.body).not.toHaveTextContent('아직 상품이 없어요.')
     await userEvent.click(screen.getByRole('button', { name: '이벤트 열기' }))
     expect(document.querySelector('dialog[open]')).toBeNull()

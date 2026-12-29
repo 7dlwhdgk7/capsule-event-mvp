@@ -42,3 +42,5 @@ export const isOnlyPreparing = ({ status, entries }: AppState) => status === 'pr
 
 /** 운영자용 화면의 첫 화면 이름 */
 export const staffTitle = (state: AppState) => (isOnlyPreparing(state) ? '이벤트 준비' : ROUTES.staff.title)
+/** 거기로 돌아가는 버튼의 글자 */
+export const toStaffLabel = (state: AppState) => (isOnlyPreparing(state) ? '이벤트 준비로' : '직원 화면으로')

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { SetupEditor } from '../components/SetupEditor'
 import { isSetupLocked } from '../domain/event'
-import { ownerTitle } from '../ownerWork'
+import { ownerTitle, toStaffLabel } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownStatus } from '../storage/useShownStatus'
@@ -14,7 +14,7 @@ export default function OwnerMissions() {
   const locked = isSetupLocked({ status })
   // 열려 있는 동안은 적는 대로 볼러에게 보여 더 확인할 것이 없고, 1등이 모두 나온 뒤에는 다음 회차의 미션을 정하는 것이다
   const next = locked
-    ? { label: '직원 화면으로', to: ROUTES.staff.path }
+    ? { label: toStaffLabel(state), to: ROUTES.staff.path }
     : status === 'awaiting-round'
       ? { label: '새 회차 확인하기', to: ROUTES.round.path }
       : { label: '최종 확인하기', to: ROUTES.open.path }

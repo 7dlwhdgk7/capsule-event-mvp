@@ -46,6 +46,14 @@ export function press(name: string | RegExp, inside = '') {
   sync()
 }
 
+/** 이 이름의 칸에 적는다 */
+export function typeIn(name: string, value: string) {
+  const found = [...scope().querySelectorAll('input')].filter((el) => nameOf(el) === name)
+  if (found.length !== 1) throw new Error(`'${name}' 칸이 ${found.length}개 있다. 화면: ${title()}`)
+  fireEvent.change(found[0], { target: { value } })
+  sync()
+}
+
 export const textOf = (selector: string) => (document.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim()
 export const title = () => textOf('h1')
 export const screenText = () => (scope().textContent ?? '').replace(/\s+/g, ' ')

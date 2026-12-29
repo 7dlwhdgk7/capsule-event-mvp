@@ -15,7 +15,10 @@ export function boxProblemText(problems: readonly BoxProblem[], goal = '다음�
   if (problems.some((p) => p.kind === 'no-first-grade')) return `1등 상품을 넣어야 ${goal}.`
   if (problems.some((p) => p.kind === 'same-name')) return '이름이 같은 상품이 있어요.'
   const left = new Set(problems.map((p) => ('prizeId' in p ? p.prizeId : ''))).size
-  return left > 0 ? `이름이나 수량을 적어야 할 상품이 ${left}개 있어요.` : null
+  if (left === 0) return null
+  // 예시에서 이름만 넣었으면 수량만 남는다. 매장에 없는 상품은 지우면 된다는 것도 함께 알린다 [제안]
+  if (!problems.some((p) => p.kind === 'no-name')) return `수량을 적거나 지워야 할 상품이 ${left}개 있어요.`
+  return `이름이나 수량을 적어야 할 상품이 ${left}개 있어요.`
 }
 
 /** 프로 점수를 잘못 적었을 때. 칸 아래에도 같은 말을 적는다 */

@@ -392,7 +392,8 @@ describe('회차가 끝날 때', () => {
     })
     goStaff()
     press('이어서 입력하기')
-    press('미션 정하기')
+    // 미션은 정해 두었으므로 다 넣으면 이벤트 준비로 돌아간다. 고칠 때까지는 가지 않는다
+    press('이벤트 준비로')
     expect(title()).toBe('상품 입력')
     expect(screenText()).toContain('같은 이름의 상품이 있어요.')
     press('이벤트 준비')

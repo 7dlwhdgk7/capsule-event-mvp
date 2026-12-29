@@ -750,7 +750,7 @@ nav a {
 
 .prize-rows {
   display: grid;
-  gap: 24px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -760,21 +760,22 @@ nav a {
   display: none;
 }
 
-/* 좁으면 이름이 윗줄, 나머지가 아랫줄 */
+/* 이름, 수량, 지우기를 한 줄에 [확정 2026-12-29] */
 .prize-row {
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
 }
 
-.prize-row .prize-name,
 .prize-row .field-error {
   grid-column: 1 / -1;
 }
 
-.prize-row .button {
-  justify-self: end;
+/* 그림 둘레의 빈 곳을 줄여, 좁은 화면에서 이름 칸을 넓힌다 */
+.prize-remove {
+  margin-left: -6px;
+  color: var(--text-sub);
 }
 
 .prize-quantity {
@@ -784,47 +785,41 @@ nav a {
 }
 
 .prize-quantity .input {
-  width: 76px;
+  width: 64px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.prize-grade-select {
-  width: 76px;
-  padding: 0 8px;
-}
-
 @container (min-width: 440px) {
-  .prize-rows {
-    gap: 8px;
-  }
-
-  .prize-row {
-    grid-template-columns: 1fr auto auto auto;
-  }
-
-  .prize-row .prize-name {
-    grid-column: auto;
+  .prize-quantity .input {
+    width: 88px;
   }
 }
 
-/* 아주 좁으면(200% 확대 포함) 이름, 수량, 등급을 한 줄씩 */
-@media (max-width: 319px) {
+/* 아주 좁으면(200% 확대 포함) 이름이 윗줄, 수량이 아랫줄 */
+@container (max-width: 279px) {
+  .prize-rows {
+    gap: 20px;
+  }
+
   .prize-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .prize-row .prize-quantity {
+  .prize-row .prize-name {
     grid-column: 1 / -1;
-  }
-
-  .prize-row .prize-grade-select {
-    width: 100%;
   }
 }
 
+/* 자주 쓰지 않으므로 목록이 끝난 뒤 가운데에 조용히 둔다 */
+.prize-clear {
+  align-self: center;
+  margin: -8px 0 20px;
+}
+
 /* 키보드로 옮겨 다닐 때 칸이 아래 막대에 가려지지 않게 */
-.prize-grades :is(input, select, button) {
+.prize-grades :is(input, button),
+.prize-clear {
   scroll-margin-block: 80px 160px;
 }
 

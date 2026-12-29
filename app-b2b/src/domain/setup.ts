@@ -62,6 +62,9 @@ export function findSetupProblems(setup: EventSetup): SetupProblem[] {
   return problems
 }
 
+/** 미션까지 정했는지. 미션은 없어도 열 수 있지만, 켠 것이 없으면 아직 정하지 않은 것으로 본다 [제안] */
+export const isSetupDone = (setup: EventSetup) => setup.missions.length > 0 && findSetupProblems(setup).length === 0
+
 /** 팀 달성 점수 = 1인당 시작 점수 × 인원 [확정 2026-12-16] */
 export const teamScore = (basePerPerson: number, people: number) => basePerPerson * people
 
