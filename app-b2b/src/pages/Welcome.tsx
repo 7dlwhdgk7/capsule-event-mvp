@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { isFirstPress } from '../components/press'
 import { useNow } from '../components/useNow'
 import { countAll, fullRemaining } from '../domain/capsule'
 import { raisedScore } from '../domain/score'
@@ -15,6 +16,7 @@ const count = (n: number) => n.toLocaleString('ko-KR')
 const NAMES = 3
 
 // 카운터 첫 화면 (B-05). 진행 중이면 키오스크처럼 달성 점수, 캡슐 기계, 1등 상품만 크게 보여 주고, 어디를 눌러도 상품과 확률로 간다 [확정 2026-12-24].
+// 볼링 중인 팀이 있으면 '성공 인증하기'가 '도전하기' 옆에 나온다 [확정 2026-12-29]. 그 버튼만 성공 인증으로 간다.
 // 달성 점수는 1등이 나올 때마다 저절로 오른다 [확정 2026-12-24].
 // 준비 중, 멈춤, 새 회차 준비 중에는 누르지 않아도 안내가 보이게 상품과 확률을 그대로 보여 준다 [제안].
 export default function Welcome() {
@@ -22,15 +24,33 @@ export default function Welcome() {
   const now = useNow()
   useTellInUse(null)
   if (state.status !== 'open' || state.box === null) return <CounterHome />
-  return <WelcomeScreen setup={state.setup} box={state.box} raised={raisedScore(state, now)} />
+  return (
+    <WelcomeScreen
+      setup={state.setup}
+      box={state.box}
+      raised={raisedScore(state, now)}
+      canClaim={state.entries.some((e) => e.status === 'bowling')}
+    />
+  )
 }
 
-function WelcomeScreen({ setup, box, raised }: { setup: EventSetup; box: CapsuleBox; raised: number }) {
+function WelcomeScreen({
+  setup,
+  box,
+  raised,
+  canClaim,
+}: {
+  setup: EventSetup
+  box: CapsuleBox
+  raised: number
+  /** 볼링 중인 번호가 있어 인증을 요청할 수 있는지 */
+  canClaim: boolean
+}) {
   const navigate = useNavigate()
   const first = box.prizes.filter((p) => p.grade === 1 && box.remaining[p.id] > 0)
   const more = first.length - NAMES
   const { rise } = setup.scoreRules
-  const start = () => void navigate(ROUTES.guide.path, { replace: true })
+  const go = (path: string) => void navigate(path, { replace: true })
 
   return (
     <div className="welcome">
@@ -57,19 +77,35 @@ function WelcomeScreen({ setup, box, raised }: { setup: EventSetup; box: Capsule
           {more > 0 && <li>외 {more}종</li>}
         </ul>
       </section>
-      {/* 누르는 자리는 위쪽 막대를 뺀 화면 전체 (index.css .welcome-start::after).
-          오래 누르면 태블릿은 '누름'을 알려 주지 않고, 윈도우 터치 PC는 메뉴를 띄운다. 어느 쪽이든 누른 것으로 친다 */}
-      <button
-        type="button"
-        className="button button--accent welcome-start"
-        onClick={start}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          start()
-        }}
-      >
-        화면을 누르면 시작해요
-      </button>
+      <div className="welcome-actions">
+        {canClaim && (
+          <Link
+            to={ROUTES.claim.path}
+            replace
+            className="button button--line welcome-claim"
+            onClick={(e) => !isFirstPress(e) && e.preventDefault()}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              go(ROUTES.claim.path)
+            }}
+          >
+            성공 인증하기
+          </Link>
+        )}
+        {/* 누르는 자리는 위쪽 막대와 '성공 인증하기'를 뺀 화면 전체 (index.css .welcome-start::after).
+            두 버튼 모두 오래 누르면 태블릿은 '누름'을 알려 주지 않거나 메뉴를 띄우고, 윈도우 터치 PC는 메뉴를 띄운다. 어느 쪽이든 누른 것으로 친다 */}
+        <button
+          type="button"
+          className="button button--accent welcome-start"
+          onClick={() => go(ROUTES.guide.path)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            go(ROUTES.guide.path)
+          }}
+        >
+          도전하기
+        </button>
+      </div>
     </div>
   )
 }

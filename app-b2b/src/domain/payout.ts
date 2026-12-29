@@ -71,6 +71,19 @@ export function givePrizes(
 export const takeBack = (state: AppState, no: number, key: string, at: string): AppState | null =>
   mark(state, drawsOf(state, no).filter((d) => d.givenAt === at && keyOf(d) === key), null)
 
+/** 가장 나중에 준 때와 그때 함께 준 상품. '모두 지급'은 여러 상품을 같은 시각으로 남긴다. 준 것이 없으면 null */
+export function lastGiven(state: AppState, no: number): { at: string; count: number; kinds: number } | null {
+  const given = drawsOf(state, no).filter((d) => d.givenAt !== null)
+  const at = given.reduce<string | null>((last, { givenAt }) => (last === null || givenAt! > last ? givenAt : last), null)
+  if (at === null) return null
+  const together = given.filter((d) => d.givenAt === at)
+  return { at, count: together.length, kinds: new Set(together.map(keyOf)).size }
+}
+
+/** '모두 지급'을 되돌린다 [확정 2026-12-29]. 그때(at) 함께 준 것만 되돌리고, 그 전에 따로 준 상품은 그대로 둔다 */
+export const takeBackAll = (state: AppState, no: number, at: string): AppState | null =>
+  mark(state, drawsOf(state, no).filter((d) => d.givenAt === at), null)
+
 function mark(state: AppState, targets: readonly DrawRecord[], givenAt: string | null): AppState | null {
   if (targets.length === 0) return null
   return { ...state, draws: state.draws.map((d) => (targets.includes(d) ? { ...d, givenAt } : d)) }

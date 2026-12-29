@@ -1,15 +1,16 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { EndPage } from '../components/EndPage'
+import { EntrySummary } from '../components/EntrySummary'
 import { EventRules } from '../components/EventRules'
 import { Fold } from '../components/Fold'
+import { JoinHead } from '../components/JoinHead'
 import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
 import { PickedLines } from '../components/PickedLines'
 import { mayFocus } from '../components/mayFocus'
-import { PickedNames } from '../components/PickedNames'
 import { Sheet } from '../components/Sheet'
 import { TeamScore, TeamSum, TeamTarget } from '../components/TeamTarget'
 import { NO_INFO, kindId, kindOf } from '../components/kinds'
@@ -21,7 +22,7 @@ import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { MAX_PLAYERS, addEntry, setupOf } from '../domain/entry'
 import { kindsToAsk, raisedScore, teamTarget } from '../domain/score'
 import { DRAWS_PER_MISSION } from '../domain/setup'
-import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
+import type { AppState, Entry, EventSetup, Mission, PlayerKind } from '../domain/types'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useTellInUse } from '../storage/inUse'
@@ -83,7 +84,10 @@ export default function Join() {
 
   // 고르던 것이 있으면 바로 지우지 않고 먼저 묻는다
   const losing = picks.length > 0 && step.at !== 'done'
-  useIdle(asking ? null : ASK_MS, () => (losing ? setAsking(true) : goHome()))
+  // 이벤트가 멈춘 동안에는 누를 것이 없으므로 고르던 팀의 시간을 세지 않는다. 다시 시작하면 이어서 고른다
+  const held = closed && losing
+  if (held && asking) setAsking(false)
+  useIdle(asking || held ? null : ASK_MS, () => (losing ? setAsking(true) : goHome()))
   useIdle(asking ? LEAVE_MS : null, goHome)
 
   const { status } = state
@@ -132,7 +136,11 @@ export default function Join() {
         <h1 ref={titleRef} className="page-title" tabIndex={-1}>
           {ROUTES.join.title}
         </h1>
-        <p className="page-lead">지금은 도전할 수 없어요. 이벤트가 열리면 미션을 고르고 번호를 받을 수 있어요.</p>
+        <p className="page-lead">
+          {held
+            ? '이벤트를 잠시 멈췄어요. 고르던 것은 그대로 있어요. 다시 시작하면 이어서 고를 수 있어요.'
+            : '지금은 도전할 수 없어요. 이벤트가 열리면 미션을 고르고 번호를 받을 수 있어요.'}
+        </p>
         <div>
           <button type="button" className="button button--accent" onClick={goHome}>
             처음으로
@@ -180,9 +188,9 @@ export default function Join() {
       {step.at === 'rules' && (
         <section className="join-page rules-page page-with-bar">
           <div className="page-stack">
-            <Head titleRef={titleRef} title="도전하기 전에 확인해 주세요" side={leave}>
+            <JoinHead titleRef={titleRef} title="도전하기 전에 확인해 주세요" side={leave}>
               규칙은 바뀔 수 있어요. 지난번에 왔더라도 한 번 더 봐 주세요.
-            </Head>
+            </JoinHead>
             <EventRules setup={setup} raised={raised} />
           </div>
           <div className="action-bar join-bar join-bar--one">
@@ -199,11 +207,11 @@ export default function Join() {
 
       {step.at === 'people' && (
         <section className="page-stack join-page">
-          <Head titleRef={titleRef} title="몇 명이 함께 도전하나요?" side={leave}>
+          <JoinHead titleRef={titleRef} title="몇 명이 함께 도전하나요?" side={leave}>
             번호는 팀에 하나씩 드려요.
             <br />
             7명 이상이면 번호를 나눠 받아 주세요.
-          </Head>
+          </JoinHead>
           <ul className="people-grid">
             {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((n) => (
               <li key={n}>
@@ -266,11 +274,11 @@ export default function Join() {
       {step.at === 'check' && (
         <section className="join-page page-with-bar">
           <div className="page-stack">
-            <Head titleRef={titleRef} title="이대로 번호를 받을까요?" side={leave}>
+            <JoinHead titleRef={titleRef} title="이대로 번호를 받을까요?" side={leave}>
               {toCheck} 맞는지 봐 주세요.
               <br />
               번호를 받으면 바꿀 수 없어요.
-            </Head>
+            </JoinHead>
             {side.length > 0 && (
               <PickedLines
                 picks={picks}
@@ -315,20 +323,14 @@ export default function Join() {
       )}
 
       {numbered?.status === 'waiting' && (
-        <NumberStep
-          titleRef={titleRef}
-          no={numbered.no}
-          picks={picks}
-          side={side}
-          target={<TeamScore setup={setup} kinds={known} raised={numbered.raised ?? 0} />}
-          onLeave={goHome}
-        />
+        <NumberStep titleRef={titleRef} entry={numbered} onLeave={goHome} />
       )}
       {numbered && numbered.status !== 'waiting' && (
         <NumberEnd
           no={numbered.no}
           cancelled={numbered.status === 'cancelled'}
           target={<TeamScore setup={setup} kinds={known} raised={numbered.raised ?? 0} />}
+          hidden={hidden.length > 0}
           onLeave={goHome}
         />
       )}
@@ -372,50 +374,18 @@ function numberGiven(state: AppState, moved: unknown) {
 /**
  * 받은 번호. 번호, 달성 점수, 볼러마다 미션 이름만 한 화면에 담는다 [확정 2026-12-29].
  * 점수가 굳는 때와 뽑기권 사용 기한은 도전 전 규칙에서 알린다 (EventRules). 계속 누르던 손이 번호를 보기 전에 닫지 않게, 손을 멈춘 뒤부터 '처음으로'가 눌린다 */
-function NumberStep({
-  titleRef,
-  no,
-  picks,
-  side,
-  target,
-  onLeave,
-}: {
-  titleRef: Ref<HTMLHeadingElement>
-  no: number
-  picks: string[][]
-  side: readonly Mission[]
-  /** 이 번호로 넘어야 하는 점수 */
-  target: ReactNode
-  onLeave: () => void
-}) {
+function NumberStep({ titleRef, entry, onLeave }: { titleRef: Ref<HTMLHeadingElement>; entry: Entry; onLeave: () => void }) {
   const { settled, waitAgain } = useSettled(SETTLE_MS)
   return (
     <section className="join-page page-with-bar">
       <div className="page-stack">
         <div className="card join-number">
           <h1 ref={titleRef} tabIndex={-1} className="join-title">
-            {picks.length === 1 ? '내 번호' : '우리 팀 번호'} <strong><span className="join-no">{no}</span>번</strong>
+            {entry.players.length === 1 ? '내 번호' : '우리 팀 번호'} <strong><span className="join-no">{entry.no}</span>번</strong>
           </h1>
           <p className="join-show">직원에게 이 번호를 보여 주세요.</p>
         </div>
-        <section className="card join-summary" aria-label={side.length > 0 ? '달성 점수와 고른 미션' : '달성 점수'}>
-          <dl className="rule-list">
-            <dt>달성 점수</dt>
-            <dd>{target}</dd>
-          </dl>
-          {side.length > 0 && (
-            <dl className="rule-list">
-              {picks.map((ids, i) => (
-                <Fragment key={i}>
-                  <dt>{picks.length === 1 ? '고른 미션' : `볼러 ${i + 1}`}</dt>
-                  <dd>
-                    <PickedNames ids={ids} side={side} />
-                  </dd>
-                </Fragment>
-              ))}
-            </dl>
-          )}
-        </section>
+        <EntrySummary entry={entry} />
       </div>
       <div className="action-bar join-bar join-bar--one">
         <button
@@ -437,18 +407,22 @@ function NumberEnd({
   no,
   cancelled,
   target,
+  hidden,
   onLeave,
 }: {
   no: number
   cancelled: boolean
+  /** 이 번호로 넘어야 하는 점수 */
   target: ReactNode
+  /** 이 팀이 할 수 있는 히든 미션이 있는지 */
+  hidden: boolean
   onLeave: () => void
 }) {
   return (
     <EndPage
       no={no}
       end={cancelled ? '취소됐어요' : '접수됐어요'}
-      show={cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 직원에게 번호를 말해 주세요.'}
+      show={cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 여기서 ‘성공 인증하기’를 눌러 주세요.'}
       onLeave={onLeave}
     >
       {!cancelled && (
@@ -457,34 +431,11 @@ function NumberEnd({
             <dt>달성 점수</dt>
             <dd>{target}</dd>
           </dl>
+          {/* 퍼펙트와 칠 텐은 성공하는 즉시 직원에게 확인받는다 [확정 2026-12-29] */}
+          {hidden && <p className="card-note">히든 미션에 성공하면 바로 직원에게 알려 주세요.</p>}
         </section>
       )}
     </EndPage>
-  )
-}
-
-/** 단계마다 맨 위: 큰 제목, 오른쪽에 '처음으로', 아래에 한두 줄 안내 */
-function Head({
-  titleRef,
-  title,
-  side,
-  children,
-}: {
-  titleRef: Ref<HTMLHeadingElement>
-  title: ReactNode
-  side: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <div>
-      <div className="join-head">
-        <h1 ref={titleRef} tabIndex={-1} className="page-title join-title">
-          {title}
-        </h1>
-        {side}
-      </div>
-      <p className="page-lead">{children}</p>
-    </div>
   )
 }
 
@@ -550,7 +501,7 @@ function PickStep({
   return (
     <section className="join-page page-with-bar">
       <div className="page-stack">
-        <Head
+        <JoinHead
           titleRef={titleRef}
           title={
             people === 1 ? (
@@ -568,7 +519,7 @@ function PickStep({
           {limit}개까지 골라 주세요.
           <br />
           성공한 미션마다 뽑기권 {DRAWS_PER_MISSION}장을 드려요.
-        </Head>
+        </JoinHead>
 
         <MissionPicker
           missions={side}
@@ -650,11 +601,11 @@ function KindStep({
   return (
     <section className="join-page page-with-bar">
       <div className="page-stack">
-        <Head titleRef={titleRef} title="볼러 정보를 선택해 주세요" side={leave}>
+        <JoinHead titleRef={titleRef} title="볼러 정보를 선택해 주세요" side={leave}>
           고르면 달성 점수가 자동으로 나와요.
           <br />
           점수를 계산할 때만 써요.
-        </Head>
+        </JoinHead>
         <KindPicker
           options={options}
           bowlers={bowlers}

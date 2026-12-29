@@ -28,14 +28,15 @@ const PREPARING = '이벤트를 준비하고 있어요'
 /** 직원 화면은 이벤트를 열기 전에는 이름이 '이벤트 준비'다 [확정 2026-12-29] */
 const PREPARE = '이벤트 준비'
 const titleOf = ({ path, title }: RouteInfo) =>
-  path === ROUTES.home.path || path === ROUTES.guide.path ? PREPARING : path === ROUTES.staff.path ? PREPARE : title
+  // 성공 인증은 이벤트가 열려 있을 때만 쓴다. 아니면 첫 화면으로 간다
+  path === ROUTES.home.path || path === ROUTES.guide.path || path === ROUTES.claim.path ? PREPARING : path === ROUTES.staff.path ? PREPARE : title
 
 /** 뽑는 팀이 없으면 뽑기 화면은 첫 화면으로 보낸다. 뽑는 때의 모습은 Draw.test 에서 본다 */
 const OPENABLE = ROUTE_LIST.filter((r) => r.path !== ROUTES.draw.path)
 
 describe('화면 이동', () => {
-  it('화면은 계획서 1.3대로 11개다', () => {
-    expect(ROUTE_LIST).toHaveLength(11)
+  it('화면은 계획서 1.3대로 12개다', () => {
+    expect(ROUTE_LIST).toHaveLength(12)
   })
 
   it.each(OPENABLE)('$title 화면이 열린다 ($path)', (route) => {

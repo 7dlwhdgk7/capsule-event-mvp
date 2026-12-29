@@ -208,7 +208,7 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
 
     otherSaves(stopDrawing(saved(), 1)!)
     lookAt('bowler')
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     otherSaves(judged(saved(), [['double', 'turkey'], []]))
     lookAt('bowler')
     expect(title()).toBe('1번 성공 확인 뽑기권 6장')

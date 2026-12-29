@@ -14,7 +14,7 @@ import {
   startDrawing,
   voidTickets,
 } from './entry'
-import { giveRows, givePrizes, justFinished, notGivenCount, takeBack } from './payout'
+import { giveRows, givePrizes, justFinished, lastGiven, notGivenCount, takeBack, takeBackAll } from './payout'
 import type { AppState, DrawRecord, Grade } from './types'
 
 const T1 = '2026-12-21T06:10:00.000Z'
@@ -160,5 +160,20 @@ describe('지급 취소', () => {
     expect(notGivenCount(back, 2)).toBe(0)
     expect(takeBack(back, 1, SNACK, T1)).toBeNull()
     expect(takeBack(STATE, 1, SNACK, T1)).toBeNull()
+  })
+
+  it('모두 지급을 되돌리면 그때 함께 준 것만 돌아오고, 그 전에 따로 준 상품과 다른 번호의 상품은 그대로다 [확정 2026-12-29]', () => {
+    const some = givePrizes(givePrizes(STATE, 1, T1, { key: SNACK, count: 1 })!, 2, T2)!
+    const all = givePrizes(some, 1, T2)!
+    expect(lastGiven(all, 1)).toEqual({ at: T2, count: 3, kinds: 2 })
+    expect(takeBackAll(all, 1, T2)).toEqual(some)
+    expect(takeBackAll(some, 1, T2)).toBeNull()
+  })
+
+  it('가장 나중에 준 것은 기록 순서가 아니라 시각으로 정한다. 준 것이 없으면 null', () => {
+    const later = givePrizes(givePrizes(STATE, 1, T3, { key: SNACK, count: 1 })!, 1, T2)!
+    expect(lastGiven(later, 1)).toEqual({ at: T3, count: 1, kinds: 1 })
+    expect(lastGiven(STATE, 1)).toBeNull()
+    expect(lastGiven(later, 2)).toBeNull()
   })
 })

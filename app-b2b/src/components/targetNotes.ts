@@ -10,7 +10,7 @@ export function handicapNote(setup: EventSetup, kinds: readonly (PlayerKind | un
 /** 직원에게만 필요한 달성 점수 설명. i 버튼의 창에 한 줄씩 적는다 [확정 2026-12-29] */
 export function targetNotes(setup: EventSetup, kinds: readonly (PlayerKind | undefined)[]): string[] {
   return [
-    '점수판에 나온 점수 그대로 봐 주세요.',
+    '포스기에 나온 점수 그대로 봐 주세요.',
     handicapNote(setup, kinds),
     // 쿠폰이 없는 볼링장이면 이용 안내에서 그 줄을 지운다
     setup.notice.includes('쿠폰') ? '핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.' : null,

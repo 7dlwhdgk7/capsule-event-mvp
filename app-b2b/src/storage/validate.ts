@@ -1,7 +1,7 @@
 // 저장값이 망가지지 않았는지 검사한다. 하나라도 어긋나면 고치지 않고 '망가짐'으로 본다.
 import { isRoundOver } from '../domain/capsule'
 import { BAD_PRO, MISSION_LEVELS } from '../domain/setup'
-import type { AppState, CapsuleBox, DrawRecord, Entry, EventSetup, Mission, Player, Prize, ScoreRules } from '../domain/types'
+import type { AppState, CapsuleBox, DrawRecord, EarlyHidden, Entry, EventSetup, Mission, Player, Prize, ScoreRules } from '../domain/types'
 
 type Rec = Record<string, unknown>
 
@@ -72,6 +72,13 @@ const isPlayer = (v: unknown): v is Player =>
   isUnique(v.succeeded.filter((id) => (v.picks as string[]).includes(id))) &&
   isOneOf(v.kind, [undefined, 'man', 'woman', 'pro-man', 'pro-woman'])
 
+/** 볼링 중에 확인받은 히든 미션. 볼러 수만큼 있어야 한다 */
+const isEarly = (v: unknown, people: number): v is EarlyHidden =>
+  isRec(v) &&
+  isListOf(v.solo, (ids): ids is string[] => isListOf(ids, isText)) &&
+  v.solo.length === people &&
+  isListOf(v.team, isText)
+
 const isEntry = (v: unknown): v is Entry =>
   isRec(v) &&
   isCount(v.no) &&
@@ -82,6 +89,8 @@ const isEntry = (v: unknown): v is Entry =>
   isOneOf(v.passed, [true, false, null]) &&
   // 팀 미션은 성공할 때마다 주므로 같은 id 가 여러 번 들어 있을 수 있다 [확정 2026-12-17]
   isListOf(v.teamSucceeded, isText) &&
+  // 2026-12-30 전에 저장한 기록에는 없다
+  (v.early === undefined || isEarly(v.early, v.players.length)) &&
   isCount(v.awarded) &&
   isCount(v.drawn) &&
   isCount(v.voided) &&

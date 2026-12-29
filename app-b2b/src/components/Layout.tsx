@@ -8,7 +8,7 @@ import { staffTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { SaveAlert } from './SaveAlert'
-import { NewNumberAlert, WaitingCount } from './WaitingCount'
+import { ClaimAlert, NewNumberAlert, WaitingCount } from './WaitingCount'
 import { mayFocus } from './mayFocus'
 import { isStrayPress, pressOf } from './press'
 import type { Press } from './press'
@@ -73,6 +73,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
             </nav>
           )}
           <NewNumberAlert />
+          <ClaimAlert />
         </header>
       )}
       <main ref={mainRef} className="app-main" tabIndex={-1}>

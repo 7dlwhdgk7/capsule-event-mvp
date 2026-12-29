@@ -582,7 +582,7 @@ function AllGiven({ entry }: { entry: Entry }) {
   const { close, notice } = useCloseResult()
   const kept = ticketsLeft(entry)
   // 새 회차를 기다리는 팀이 다 끝난 줄 알고 가지 않게, 인사 대신 남은 장수를 알린다
-  const show = kept > 0 ? `남은 뽑기 ${kept}장은 ${entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑아요.` : '함께해 주셔서 고마워요.'
+  const show = kept > 0 ? `남은 뽑기 ${kept}장은 ${entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑아요.` : '함께해 주셔서 고마워요. 못 받은 상품이 있으면 직원에게 말해 주세요.'
   return (
     // 저장하지 못해 닫지 못했으면, 다시 저장한 뒤 처음부터 다시 세어 닫는다
     <EndPage key={String(saveFailed)} no={entry.no} end="상품을 모두 드렸어요" show={show} onLeave={close}>

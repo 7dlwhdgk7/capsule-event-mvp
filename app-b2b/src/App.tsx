@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { ChooseScreen } from './pages/ChooseScreen'
+import Claim from './pages/Claim'
 import CounterHome from './pages/CounterHome'
 import Draw from './pages/Draw'
 import Join from './pages/Join'
@@ -25,6 +26,7 @@ const PAGES = {
       <Route path={ROUTES.home.path} element={<Welcome />} />
       <Route path={ROUTES.guide.path} element={<CounterHome />} />
       <Route path={ROUTES.join.path} element={<Join />} />
+      <Route path={ROUTES.claim.path} element={<Claim />} />
       <Route path={ROUTES.draw.path} element={<Draw />} />
     </>
   ),

@@ -26,7 +26,7 @@ const leave = (state: AppState, left: Record<string, number>): AppState => ({
   ...state,
   box: { ...state.box!, remaining: { ...state.box!.remaining, ...left } },
 })
-const START = '화면을 누르면 시작해요'
+const START = '도전하기'
 const start = () => screen.queryByRole('button', { name: START })
 const prizes = () => within(screen.getByRole('region', { name: /^1등 상품이/ })).getAllByRole('listitem').map((li) => li.textContent)
 const machine = () => document.querySelector('.welcome-machine')

@@ -60,6 +60,8 @@ const open = (no: number) => userEvent.click(screen.getByRole('link', { name: ne
 const choose = (name: '통과' | '못 채움') => userEvent.click(screen.getByRole('radio', { name }))
 /** 아래 막대의 글. 횟수 칸(output)도 status 라서 막대 안에서 찾는다 */
 const bar = () => document.querySelector('.action-bar [role="status"]')?.textContent
+/** 아래 막대의 장수 계산만. 그 밑의 안내는 bar() 에 함께 있다 */
+const sum = () => document.querySelector('.action-bar .action-total')?.textContent
 const dialog = () => screen.getByRole('dialog')
 const main = () => screen.getByRole('main')
 /** 묶음에 있는 번호들: "2번 5장" */
@@ -138,19 +140,19 @@ describe('직원 화면', () => {
     const given = givePrizes(closeResult(voidTickets(drawn, 2)!), 2, NOW)!
     show(judgeEntry(given, 3, { ...PASS_ONLY, passed: false })!)
     expect(button('끝난 번호 3개')).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('번호 취소')).not.toBeVisible()
+    expect(screen.queryByText('취소한 번호')).not.toBeVisible()
     await press('끝난 번호 3개')
     expect(within(screen.getByRole('region', { name: '끝난 번호' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       '3번 0장 · 고치기',
       '2번 1장 뽑음 · 3장 취소 · 모두 지급',
-      '1번 번호 취소',
+      '1번 취소한 번호',
     ])
     // 취소한 번호는 열 수 없다
     expect(group('끝난 번호')).toHaveLength(2)
     await open(3)
     expect(title()).toBe('3번 성공 확인 2명')
     await choose('통과')
-    await press('4장 뽑기 시작')
+    await press('인증 확인')
     expect(entry(3)).toMatchObject({ status: 'drawing', awarded: 4 })
   })
 })
@@ -171,10 +173,11 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     expect(group('뽑기 대기 0팀')).toEqual([])
     await pressIn(eventState(), '잠시 멈추기')
     expect(dialog()).toHaveAccessibleName(PAUSE)
-    // 볼러 화면은 바로 첫 화면으로 가므로, 직원이 볼러에게 알려 줄 것을 창에 적는다
-    expect(dialog()).toHaveTextContent('2번의 남은 뽑기 2장은 번호로 보관해요. 볼러에게 번호와 남은 장수를 알려 주세요.')
+    expect(dialog()).toHaveTextContent('2번의 남은 뽑기 2장은 뽑기 대기로 옮겨요. 멈춘 동안에는 도전과 뽑기를 할 수 없어요. 접수, 성공 확인, 상품 지급은 할 수 있어요.')
     await pressIn(dialog(), '잠시 멈추기')
-    expect(screen.getByRole('status')).toHaveTextContent('이벤트를 멈췄어요. 2번의 남은 뽑기 2장은 번호로 보관했어요.')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '이벤트를 멈췄어요. 2번의 남은 뽑기 2장은 뽑기 대기로 옮겼어요. 볼러에게 번호와 장수를 알려 주세요.',
+    )
     expect(screen.getByRole('status')).toHaveFocus()
     expect(saved().status).toBe('paused')
     expect(group('뽑기 대기 1팀')).toEqual(['2번 2장'])
@@ -188,7 +191,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
 
     lookAt('operator')
     await pressIn(eventState(), '다시 시작')
-    expect(screen.getByRole('status')).toHaveTextContent('이벤트를 다시 시작했어요.')
+    expect(screen.getByRole('status')).toHaveTextContent('이벤트를 다시 시작했어요. 뽑기 대기 번호부터 이어서 뽑아 주세요.')
     expect(screen.getByRole('status')).toHaveFocus()
     expect(saved().status).toBe('open')
     await userEvent.click(screen.getByRole('link', { name: '2번 2장' }))
@@ -208,7 +211,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
   it('뽑는 팀이 없을 때는 번호 이야기 없이 멈추고, 창을 닫으면 그대로다', async () => {
     show(BOWLING)
     await press('잠시 멈추기')
-    expect(dialog()).not.toHaveTextContent('보관')
+    expect(dialog()).not.toHaveTextContent('뽑기 대기')
     await pressIn(dialog(), '닫기')
     expect(saved().status).toBe('open')
     await press('잠시 멈추기')
@@ -502,15 +505,15 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(title()).toBe('2번 성공 확인 2명')
     expect(document.querySelector('#check-score-rule')).toHaveTextContent('700점 이상 팀 2게임 합계 1인당 350점 × 2명')
     await choose('통과')
-    expect(bar()).toBe('기본 4 + 사이드 0 = 4장')
+    expect(sum()).toBe('기본 4 + 사이드 0 = 4장')
     await pressIn(bowler(1), '더블 스타트')
     expect(isOn(bowler(1), '더블 스타트')).toBe(true)
-    expect(bar()).toBe('기본 4 + 사이드 1 = 5장')
-    await press('5장 뽑기 시작')
+    expect(sum()).toBe('기본 4 + 사이드 1 = 5장')
+    await press('인증 확인')
 
     // 운영자용 화면은 직원 화면에 남고, 볼러용 화면이 뽑기 화면으로 바뀐다 [확정 2026-12-29]
     expect(title()).toBe('직원 화면')
-    expect(await screen.findByText('2번의 뽑기를 시작했어요. 볼러용 화면에서 5장을 뽑아요.')).toBeInTheDocument()
+    expect(await screen.findByText('2번의 인증을 확인했어요. 볼러용 화면에서 5장을 뽑아요.')).toBeInTheDocument()
     // 볼러용 화면은 뽑기권부터 알린다 [확정 2026-12-29]
     lookAt('bowler')
     expect(title()).toBe('2번 성공 확인 뽑기권 5장')
@@ -528,24 +531,19 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(bar()).toBe('달성 점수부터 눌러 주세요.')
     await pressIn(bowler(1), '더블 스타트')
     expect(isOn(bowler(1), '더블 스타트')).toBe(false)
-    expect(bar()).toContain('달성 점수를 통과해야 미션 성공을 누를 수 있어요.')
-    await press('볼러 1 히든 미션')
-    expect(button('볼러 1 히든 미션')).toHaveAttribute('aria-expanded', 'false')
-    await press('뽑기 시작')
+    // 히든 미션은 지금도 누를 수 있으므로 사이드 미션만 말한다
+    expect(bar()).toBe('달성 점수부터 눌러 주세요.사이드 미션은 달성 점수를 통과한 뒤에 누를 수 있어요.')
+    await press('인증 확인')
     expect(screen.getByRole('radio', { name: '통과' })).toHaveFocus()
     expect(title()).toBe('2번 성공 확인 2명')
     expect(entry(2)).toEqual(BOWLING.entries[1])
     await choose('통과')
-    expect(bar()).toBe('기본 4 + 사이드 0 = 4장')
+    expect(sum()).toBe('기본 4 + 사이드 0 = 4장')
   })
 
-  it('히든 미션도 통과를 누르기 전에는 펼칠 수 없고, 못 채움으로 바꾸면 접힌다', async () => {
+  it('히든 미션은 통과를 누르기 전에도 펼칠 수 있고, 못 채움으로 바꾸면 접힌다', async () => {
     show(BOWLING, '/staff/check?no=2')
     const folded = () => button('볼러 1 히든 미션').getAttribute('aria-expanded') === 'false'
-    await press('볼러 1 히든 미션')
-    expect(folded()).toBe(true)
-    expect(bar()).toContain('달성 점수를 통과해야 미션 성공을 누를 수 있어요.')
-    await choose('통과')
     expect(folded()).toBe(true)
     // 직원 화면에서는 펼쳐도 화면을 옮기지 않는다 (뽑기 화면만 옮긴다)
     const into = vi.spyOn(Element.prototype, 'scrollIntoView')
@@ -571,14 +569,14 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     show(accept(join(plain, [], []), 1), '/staff/check?no=1')
     expect(main()).not.toHaveTextContent('미션')
     expect(main()).not.toHaveTextContent('볼러 1')
-    await press('뽑기 시작')
+    await press('인증 확인')
     expect(screen.getByRole('radio', { name: '통과' })).toHaveFocus()
     expect(bar()).toBe('달성 점수부터 눌러 주세요.')
     await choose('못 채움')
     expect(main()).not.toHaveTextContent('미션')
     await choose('통과')
-    expect(bar()).toBe('기본 뽑기권 4장')
-    await press('4장 뽑기 시작')
+    expect(sum()).toBe('기본 뽑기권 4장')
+    await press('인증 확인')
     expect(entry(1)).toMatchObject({ status: 'drawing', awarded: 4 })
   })
 
@@ -588,10 +586,10 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     const view = show(state, '/staff/check?no=1')
     expect(main()).not.toHaveTextContent('고른 미션')
     await choose('통과')
-    expect(bar()).toBe('기본 뽑기권 4장')
+    expect(sum()).toBe('기본 뽑기권 4장')
     await press('볼러 2 히든 미션')
     await pressIn(bowler(2), '칠 텐 늘리기')
-    expect(bar()).toBe('기본 4 + 히든 1 = 5장')
+    expect(sum()).toBe('기본 4 + 히든 1 = 5장')
     view.unmount()
 
     show(state, '/staff/check?no=2')
@@ -607,7 +605,7 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     expect(bar()).toBe('0장')
     expect(isOn(bowler(1), '더블 스타트')).toBe(false)
     await choose('통과')
-    expect(bar()).toBe('기본 4 + 사이드 1 = 5장')
+    expect(sum()).toBe('기본 4 + 사이드 1 = 5장')
     await choose('못 채움')
     await press('0장으로 끝내기')
     expect(title()).toBe('직원 화면')
@@ -640,7 +638,7 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     await press('2인 480점 이상 설명 보기')
     expect(screen.getByRole('dialog', { name: '2인 480점 이상' })).toHaveTextContent('팀에 뽑기권 1장')
     await pressIn(dialog(), '닫기')
-    expect(bar()).toBe('기본 4 + 사이드 0 = 4장')
+    expect(sum()).toBe('기본 4 + 사이드 0 = 4장')
   })
 
   it('혼자 하는 히든 미션은 접혀 있고, 고르지 않은 볼러에게도 성공한 횟수만큼 1장씩 준다', async () => {
@@ -651,13 +649,13 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     await press('볼러 2 히든 미션')
     await pressIn(bowler(2), '칠 텐 늘리기')
     await pressIn(bowler(2), '칠 텐 늘리기')
-    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
+    expect(sum()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
     await pressIn(bowler(2), '퍼펙트 늘리기')
-    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 3 = 7장')
+    expect(sum()).toBe('기본 4 + 사이드 0 + 히든 3 = 7장')
     // 다시 접어도 무엇을 눌렀는지 보인다
     await press('볼러 2 히든 미션')
     expect(within(bowler(2)).getByText('칠 텐 2번, 퍼펙트 1번')).toBeVisible()
-    await press('7장 뽑기 시작')
+    await press('인증 확인')
     expect(entry(2).players.map((p) => p.succeeded)).toEqual([[], ['seven-ten', 'seven-ten', 'perfect']])
   })
 
@@ -669,8 +667,8 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     await press('2인 480점 이상 늘리기')
     await press('2인 480점 이상 줄이기')
     await press('팀 퍼펙트 늘리기')
-    expect(bar()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
-    await press('6장 뽑기 시작')
+    expect(sum()).toBe('기본 4 + 사이드 0 + 히든 2 = 6장')
+    await press('인증 확인')
     expect(entry(2).teamSucceeded).toEqual(['two-480', 'team-perfect'])
   })
 
@@ -696,7 +694,7 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
     show(BOWLING, '/staff/check?no=2')
     await choose('통과')
     breakStorage()
-    await press('4장 뽑기 시작')
+    await press('인증 확인')
     expect(title()).toBe('2번 성공 확인 2명')
     expect(bar()).toContain('저장하지 못했어요.')
     expect(entry(2).status).toBe('bowling')
@@ -704,14 +702,15 @@ describe('성공 확인과 뽑기 시작 (Task 9-2 완료 확인)', () => {
 
   it.each<[string, AppState, string, string | RegExp]>([
     ['접수', THREE, '/staff/check?no=1', '접수하기'],
-    ['성공 확인', BOWLING, '/staff/check?no=2', '4장 뽑기 시작'],
+    ['성공 확인', BOWLING, '/staff/check?no=2', '인증 확인'],
     [
       '이어서 뽑기',
       { ...pauseEvent(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)!, status: 'open' },
       '/staff/check?no=2',
       '3장 이어서 뽑기',
     ],
-    ['뽑는 중', TWO_DRAWING, '/staff', '성공 확인으로 돌아가기'],
+    ['뽑는 중', TWO_DRAWING, '/staff', '뽑기 대기로 되돌리기'],
+    ['뽑는 중에 성공 확인 고치기', TWO_DRAWING, '/staff', '성공 확인 고치기'],
   ])('%s: 저장하지 못했다는 알림은 그 뒤에 저장이 되면 사라진다', async (_, state, path, name) => {
     show(state, path)
     if (screen.queryByRole('radio', { name: '통과' })) await choose('통과')
@@ -776,7 +775,9 @@ describe('뽑는 동안', () => {
     show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
     expect(screen.getByRole('region', { name: '2번 뽑는 중' })).toHaveTextContent('남은 뽑기 3장 · 1장 뽑음볼러용 화면에서 뽑고 있어요.')
     await press('남은 3장 취소')
-    expect(dialog()).toHaveTextContent('2번이 이미 뽑은 상품 1개는 그대로 남아요.')
+    expect(dialog()).toHaveTextContent(
+      '2번의 남은 3장을 취소할까요?이미 뽑은 상품 1개는 그대로 남아요. 취소한 뽑기권은 되살릴 수 없어요. 팀이 돌아와 뽑을 거라면 닫고 ‘나중에 이어 뽑기’를 눌러 주세요.',
+    )
     await pressIn(dialog(), '닫기')
     expect(entry(2).status).toBe('drawing')
     await press('남은 3장 취소')
@@ -804,12 +805,12 @@ describe('뽑는 동안', () => {
     expect(saved().status).toBe('open')
 
     await open(3)
-    await press('4장 뽑기 시작')
+    await press('인증 확인')
     lookAt('bowler')
     expect(title()).toBe('3번 성공 확인 뽑기권 4장')
   })
 
-  it('한 장도 뽑지 않은 팀은 성공 확인으로 돌아가면 되므로 나중에 이어 뽑기가 없다', () => {
+  it('한 장도 뽑지 않은 팀은 뽑기 대기로 되돌리면 되므로 나중에 이어 뽑기가 없다', () => {
     show(TWO_DRAWING)
     expect(screen.queryByRole('button', { name: '나중에 이어 뽑기' })).not.toBeInTheDocument()
   })
@@ -822,14 +823,38 @@ describe('뽑는 동안', () => {
     expect(entry(2).status).toBe('drawing')
   })
 
-  it('번호를 잘못 불렀으면 장수를 그대로 두고 성공 확인으로 돌아가, 다른 번호로 시작할 수 있다', async () => {
+  it('다른 번호의 뽑기 시작을 눌렀으면 한 번에 뽑기 대기로 되돌린다. 장수와 성공 확인은 그대로다', async () => {
+    const started = judgeAndStart(BOWLING, 2, { ...PASS_ONLY, succeeded: [['double'], []] })!
+    show(started)
+    await press('뽑기 대기로 되돌리기')
+    expect(title()).toBe('직원 화면')
+    expect(screen.getByRole('status')).toHaveTextContent('2번을 뽑기 대기로 되돌렸어요.')
+    expect(screen.getByRole('status')).toHaveFocus()
+    expect(screen.queryByRole('region', { name: '2번 뽑는 중' })).not.toBeInTheDocument()
+    expect(entry(2)).toEqual({ ...started.entries[1], status: 'ready' })
+    expect(button('2번 5장 뽑기 시작')).toBeInTheDocument()
+    lookAt('bowler')
+    expect(title()).toBe('연습 이벤트')
+  })
+
+  it('누르는 사이 볼러가 한 장을 뽑았으면 되돌리지 않고, 되돌렸다고 하지도 않는다', async () => {
+    show(TWO_DRAWING)
+    const drawn = drawForEntry(TWO_DRAWING, NOW, pickFirst)!
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(drawn))
+    await press('뽑기 대기로 되돌리기')
+    expect(title()).toBe('직원 화면')
+    expect(main()).not.toHaveTextContent('되돌렸어요')
+    expect(entry(2)).toMatchObject({ status: 'drawing', drawn: 1 })
+  })
+
+  it('장수가 틀렸으면 성공 확인 고치기로 돌아가고, 아직 치는 팀이었으면 볼링 중으로 되돌린다', async () => {
     show(judgeAndStart(BOWLING, 2, { ...PASS_ONLY, succeeded: [['double'], []] })!)
-    await press('성공 확인으로 돌아가기')
+    await press('성공 확인 고치기')
     expect(title()).toBe('2번 성공 확인 2명')
     // 앞에서 누른 것이 그대로 있으므로, 이미 저장된 것이고 어떻게 지우는지 맨 위에서 알린다
-    expect(main()).toHaveTextContent('이미 저장한 성공 확인이에요. 번호를 잘못 눌렀다면 맨 아래 ‘볼링 중으로 되돌리기’를 눌러 주세요.')
+    expect(main()).toHaveTextContent('이미 저장한 성공 확인이에요. 아직 볼링을 치는 팀이면 맨 아래 ‘볼링 중으로 되돌리기’를 눌러 주세요.')
     expect(isOn(bowler(1), '더블 스타트')).toBe(true)
-    expect(bar()).toBe('기본 4 + 사이드 1 = 5장')
+    expect(sum()).toBe('기본 4 + 사이드 1 = 5장')
     expect(entry(2)).toMatchObject({ status: 'ready', awarded: 5, voided: 0 })
 
     // 아직 치고 있는 팀이었으면 누른 것을 지우고 볼링 중으로 되돌린다
@@ -841,14 +866,14 @@ describe('뽑는 동안', () => {
     await open(3)
     expect(main()).not.toHaveTextContent('이미 저장한')
     await choose('통과')
-    await press('4장 뽑기 시작')
+    await press('인증 확인')
     lookAt('bowler')
     expect(title()).toBe('3번 성공 확인 뽑기권 4장')
   })
 
-  it('한 장이라도 뽑았으면 성공 확인으로 돌아갈 수 없다', () => {
+  it('한 장이라도 뽑았으면 뽑기 대기로 되돌리거나 성공 확인을 고칠 수 없다', () => {
     show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
-    expect(screen.queryByRole('button', { name: '성공 확인으로 돌아가기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(뽑기 대기로 되돌리기|성공 확인 고치기)$/ })).not.toBeInTheDocument()
     act(() => go('/staff/check?no=2'))
     expect(title()).toBe('2번 뽑기 2명')
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
@@ -857,7 +882,7 @@ describe('뽑는 동안', () => {
   it('저장하지 못하면 취소하거나 돌아가지 않고 알린다', async () => {
     show(TWO_DRAWING)
     breakStorage()
-    await press('성공 확인으로 돌아가기')
+    await press('성공 확인 고치기')
     expect(title()).toBe('직원 화면')
     await press('남은 4장 취소')
     await pressIn(dialog(), '4장 취소하기')
@@ -908,7 +933,7 @@ describe('미션이 바뀌기 전에 받은 번호 [확정 2026-12-22]', () => {
     await choose('통과')
     await userEvent.click(within(main()).getByRole('button', { name: /^터키/ }))
     // 기본 2장 + 터키 1장
-    await press('3장 뽑기 시작')
+    await press('인증 확인')
     expect(entry(1)).toMatchObject({ status: 'drawing', awarded: 3 })
   })
 
@@ -934,7 +959,7 @@ describe('미션이 바뀌기 전에 받은 번호 [확정 2026-12-22]', () => {
     expect(main()).toHaveTextContent('400점')
     expect(main()).not.toHaveTextContent('터키')
     await choose('통과')
-    await press('4장 뽑기 시작')
+    await press('인증 확인')
     expect(entry(3).awarded).toBe(4)
   })
 })
@@ -949,7 +974,7 @@ describe('번호마다 정해진 달성 점수 [확정 2026-12-24]', () => {
     await pressIn(dialog(), '닫기')
     return lines
   }
-  const AS_SEEN = '점수판에 나온 점수 그대로 봐 주세요.'
+  const AS_SEEN = '포스기에 나온 점수 그대로 봐 주세요.'
   const HANDICAP = '여자 볼러는 핸디 30점을 이미 뺀 점수예요.'
   const COUPON = '핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.'
   const FIXED = '번호를 받을 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.'

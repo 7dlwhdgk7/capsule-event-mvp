@@ -35,7 +35,7 @@ const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const press = (name: string | RegExp) => userEvent.click(button(name))
 /** 진행 중의 카운터 첫 화면(대기 화면)을 누르는 버튼. 상품과 확률에는 없다 */
-const START = '화면을 누르면 시작해요'
+const START = '도전하기'
 /** 고르기 화면의 미션 칸 (이름이 미션 이름뿐인 버튼) */
 const pick = (name: string) => press(name)
 const isOn = (name: string) => button(name).getAttribute('aria-pressed') === 'true'
@@ -300,7 +300,7 @@ describe('미션 고르기', () => {
     expect(hiddenFold()).toHaveAccessibleName(`고르지 않아도 되는 히든 미션 ${named}개`)
     await userEvent.click(hiddenFold())
     const group = (name: string) => screen.getByRole('group', { name })
-    expect(group('히든 미션 · 개인')).toHaveTextContent('성공할 때마다 뽑기권 1장을 드려요.')
+    expect(group('히든 미션 · 개인')).toHaveTextContent('성공할 때마다 뽑기권 1장을 드려요. 성공하면 바로 직원에게 알려 주세요.')
     expect(group('히든 미션 · 개인')).toHaveTextContent(/퍼펙트보통/)
     // 히든(팀) 미션 뽑기권은 인원만큼 곱하지 않고 팀에 준다
     expect(group('히든 미션 · 팀')).toHaveTextContent('2명 이상인 팀이 함께 성공할 때마다 팀에 뽑기권 1장을 드려요.')

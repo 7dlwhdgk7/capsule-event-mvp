@@ -91,6 +91,13 @@ export type Player = {
   kind?: PlayerKind
 }
 
+/** 볼링 중에 확인받은 히든 미션 id. 여러 번 성공하면 같은 id 가 그 횟수만큼 들어 있다 */
+export type EarlyHidden = {
+  /** 볼러마다 혼자 하는 히든 미션 */
+  solo: string[][]
+  team: string[]
+}
+
 /** 접수 1건 = 함께 온 팀 1개 = 번호 1개 [확정 2026-12-16] */
 export type Entry = {
   no: number
@@ -100,6 +107,11 @@ export type Entry = {
   passed: boolean | null
   /** 팀이 성공한 팀 미션 id. 여러 번 성공하면 같은 id 가 그 횟수만큼 들어 있다 [확정 2026-12-17] */
   teamSucceeded: string[]
+  /**
+   * 볼링 중에 바로 확인받은 히든 미션 [확정 2026-12-29]. 달성 점수를 통과해야 뽑기권이 되므로 성공 기록과 따로 둔다.
+   * 성공 확인을 처음 열거나, 잘못 눌러 볼링 중으로 되돌렸을 때 이것부터 보인다. 확인받은 것이 없으면 없다
+   */
+  early?: EarlyHidden
   /** 받은 장수 / 뽑은 장수 / 취소한 장수 */
   awarded: number
   drawn: number

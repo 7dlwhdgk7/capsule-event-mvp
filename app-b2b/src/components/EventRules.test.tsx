@@ -136,7 +136,7 @@ describe('규칙을 확인해야 도전할 수 있다', () => {
     expect(title()).toBe('몇 명이 함께 도전하나요?')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     await userEvent.click(screen.getByRole('button', { name: '처음으로' }))
-    expect(screen.getByRole('button', { name: '화면을 누르면 시작해요' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '도전하기' })).toBeInTheDocument()
   })
 
   it('빠르게 두 번 눌러도 인원까지 골라지지 않는다', () => {
@@ -152,7 +152,7 @@ describe('규칙을 확인해야 도전할 수 있다', () => {
     open()
     act(() => vi.advanceTimersByTime(ASK_MS))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '화면을 누르면 시작해요' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '도전하기' })).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).entries).toEqual([])
   })
 })

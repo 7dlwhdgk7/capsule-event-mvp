@@ -1,22 +1,56 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { checkPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useShownStatus } from '../storage/useShownStatus'
 import { isNewNumber } from './newNumber'
+import { useClaim } from './useClaim'
 import { useNow } from './useNow'
 
-// 새 번호 알리기 (B-06). 볼러용 화면에서 번호를 받으면 운영자용 화면이 어디에 있든 알 수 있게 한다.
+// 카운터에서 바로 알아야 할 일 (B-06). 운영자용 화면이 어디에 있든 화면 위 '직원 화면' 버튼에 붙여 알린다.
 
-/** 화면 위 '직원 화면' 버튼에 붙는 접수 대기 팀 수 [확정 2026-12-29]. 방금 받은 번호가 있으면 더 밝게 [제안] */
+/** 멈춤 [확정 2026-12-29], 볼러용 화면에서 인증을 기다리는 번호 [제안], 접수 대기 팀 수 [확정 2026-12-29]. 방금 받은 번호가 있으면 팀 수를 더 밝게 [제안] */
 export function WaitingCount() {
   const { entries } = useAppState().state
+  const paused = useShownStatus() === 'paused'
+  const claim = useClaim()
+  const { pathname, search } = useLocation()
   const now = useNow()
   const teams = entries.filter((e) => e.status === 'waiting').length
-  if (teams === 0) return null
   const fresh = entries.some((e) => isNewNumber(e, now))
+  // 이미 그 번호를 확인하는 중이면 적지 않는다
+  const claimed = claim && pathname + search !== checkPath(claim.no) ? claim.no : null
   return (
     <>
-      {' '}
-      <span className={fresh ? 'work-count work-count--new' : 'work-count'}>접수 대기 {teams}팀</span>
+      {paused && (
+        <>
+          {' '}
+          <span className="work-count work-count--new">멈춤</span>
+        </>
+      )}
+      {claimed !== null && (
+        <>
+          {' '}
+          <span className="work-count work-count--new work-count--claim">인증 대기 {claimed}번</span>
+        </>
+      )}
+      {teams > 0 && (
+        <>
+          {' '}
+          <span className={`work-count work-count--teams${fresh ? ' work-count--new' : ''}`}>접수 대기 {teams}팀</span>
+        </>
+      )}
     </>
+  )
+}
+
+/** 표시를 볼 수 없는 화면 읽기 프로그램에는 인증을 기다리는 번호를 글로 한 번 알린다 */
+export function ClaimAlert() {
+  const claim = useClaim()
+  return (
+    <p className="sr-only" aria-live="polite" data-alert="claim">
+      {claim && `${claim.no}번이 볼러용 화면에서 인증을 기다려요.`}
+    </p>
   )
 }
 

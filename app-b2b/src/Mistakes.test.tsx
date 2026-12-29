@@ -106,7 +106,7 @@ describe('새로고침', () => {
     getNumber('1명')
     wait(SETTLE_MS)
     press('처음으로')
-    press('화면을 누르면 시작해요')
+    press('도전하기')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(title()).toBe('도전하기 전에 확인해 주세요')
     before.unmount()
@@ -170,7 +170,7 @@ describe('계속 두드리기 (태블릿)', () => {
     expect(saved().entries).toEqual([])
   })
 
-  it("'뽑기 시작'을 세 번 눌러도 한 번만 시작하고 직원 화면에 남는다", () => {
+  it("'인증 확인'을 세 번 눌러도 한 번만 시작하고 직원 화면에 남는다", () => {
     show(BOWLING, '/staff/check?no=1')
     fireEvent.click(screen.getByRole('radio', { name: '통과' }))
     const start = mainButton()
@@ -179,10 +179,10 @@ describe('계속 두드리기 (태블릿)', () => {
     expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0 })
   })
 
-  it("뽑기 대기의 '뽑기 시작'을 세 번 눌러도 그 자리에 나온 '성공 확인으로 돌아가기'는 눌리지 않는다", () => {
+  it("뽑기 대기의 '뽑기 시작'을 세 번 눌러도 그 자리에 나온 '뽑기 대기로 되돌리기'는 눌리지 않는다", () => {
     show(judgeEntry(BOWLING, 1, PASS)!, '/staff')
     const start = button('1번 2장 뽑기 시작')
-    tapAt([0, 200, 400], () => (start.isConnected ? start : button('성공 확인으로 돌아가기')))
+    tapAt([0, 200, 400], () => (start.isConnected ? start : button('뽑기 대기로 되돌리기')))
     expect(title()).toBe('직원 화면')
     expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0, voided: 0 })
   })
@@ -263,7 +263,7 @@ describe('기기의 뒤로 가기', () => {
   it('여러 번 눌러도 고르던 화면과 고른 미션이 그대로 있고, 이어서 번호를 받는다', async () => {
     stop = stayInApp(true)
     show(OPEN, '/')
-    press('화면을 누르면 시작해요')
+    press('도전하기')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     press('확인했어요')
     press('2명')
@@ -332,7 +332,7 @@ describe('기기의 뒤로 가기', () => {
     const push = vi.spyOn(window.history, 'pushState')
     stop = stayInApp()
     show(OPEN, '/')
-    press('화면을 누르면 시작해요')
+    press('도전하기')
     fireEvent.click(screen.getByRole('link', { name: '도전하기' }))
     expect(push).not.toHaveBeenCalled()
   })

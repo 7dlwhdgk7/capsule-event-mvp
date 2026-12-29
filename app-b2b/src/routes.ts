@@ -14,6 +14,7 @@ export const ROUTES = {
   home: { path: '/', title: '카운터 첫 화면', role: 'bowler' },
   guide: { path: '/guide', title: '상품과 확률', role: 'bowler' },
   join: { path: '/join', title: '미션 고르기', role: 'bowler' },
+  claim: { path: '/claim', title: '성공 인증', role: 'bowler' },
   draw: { path: '/draw', title: '캡슐 뽑기', role: 'bowler' },
   staff: { path: '/staff', title: '직원 화면', role: 'operator' },
   check: { path: '/staff/check', title: '성공 확인', role: 'operator' },
@@ -29,6 +30,8 @@ export const homeOf = (role: Role): string => ROUTES[role === 'bowler' ? 'home' 
 
 /** 번호 하나를 여는 주소. 접수 대기면 접수, 볼링 중부터는 성공 확인이 열린다 */
 export const checkPath = (no: number) => `${ROUTES.check.path}?no=${no}`
+/** 뽑기 시작한 번호에 빠진 성공을 더하는 주소 */
+export const missedPath = (no: number) => `${checkPath(no)}&add=1`
 /** 번호 하나의 상품 지급을 여는 주소 */
 export const prizesPath = (no: number) => `${ROUTES.prizes.path}?no=${no}`
 

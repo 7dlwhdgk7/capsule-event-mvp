@@ -149,7 +149,7 @@ describe('이벤트 열기', () => {
     expect(await screen.findByText('이벤트를 열었어요. 볼러용 화면에서 바로 도전할 수 있어요.')).toHaveAttribute('role', 'status')
     lookAt('bowler')
     expect(title()).toBe(READY.setup.name)
-    await press('화면을 누르면 시작해요')
+    await press('도전하기')
     expect(screen.getByText(/^제1회차 남은 캡슐/)).toHaveTextContent('제1회차 남은 캡슐 500/500개')
     expect(saved()).toMatchObject({ status: 'open', box: { round: 1 }, prizes: READY.prizes, setup: READY.setup })
 

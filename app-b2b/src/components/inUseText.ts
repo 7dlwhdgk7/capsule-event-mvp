@@ -10,6 +10,8 @@ export function inUseText(inUse: InUse | null): Wait | null {
       return { why: '볼러용 화면에서 다른 팀이 고르는 중이라', when: '볼러용 화면이 비면' }
     case 'number':
       return { why: `볼러용 화면에 ${inUse.no}번이 떠 있어`, when: `${inUse.no}번을 접수한 뒤에` }
+    case 'claim':
+      return { why: `볼러용 화면에서 ${inUse.no}번이 인증을 기다리고 있어`, when: `${inUse.no}번이 끝난 뒤에` }
     case 'opening':
       return { why: `${inUse.no}번이 캡슐을 여는 중이라`, when: '다 연 뒤에' }
     default:

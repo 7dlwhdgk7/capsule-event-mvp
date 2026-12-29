@@ -10,7 +10,7 @@ import type { AppState, Prize } from '../domain/types'
 import { createInitialState, saveState } from '../storage/store'
 import { pickLast } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
-import { openWindow } from '../../tests/windows'
+import { openWindow, sync } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 
@@ -140,11 +140,23 @@ describe('상태마다 다른 안내 (Task 8 완료 확인)', () => {
   it('잠시 멈추면 맨 위에 멈춤 안내, 상품은 그대로, 도전하기만 숨긴다', () => {
     showHome(pauseEvent(OPEN)!)
     expect(notice()).toHaveAccessibleName('잠시 멈췄어요')
-    expect(notice()).toHaveTextContent('다시 열리면 도전하고 캡슐을 뽑을 수 있어요.')
+    // 제목보다도 위에 있다
+    expect(screen.getByRole('main').querySelector('h1, h2')).toHaveTextContent('잠시 멈췄어요')
+    expect(notice()).toHaveTextContent('볼링을 마쳤거나 받을 상품이 있으면 직원에게 번호를 말해 주세요.')
     // 뽑기권은 그날까지만 [확정 2026-12-21]. 다음 날에도 이 안내가 남아 있을 수 있어 '오늘'이라고 쓰지 않는다
-    expect(notice()).toHaveTextContent('남은 뽑기권도 그때 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.')
+    expect(notice()).toHaveTextContent('남은 뽑기권은 다시 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.')
     expect(cells('1등')).toEqual(['1등', '11/11', '2.2%'])
     expect(challenge()).not.toBeInTheDocument()
+  })
+
+  it('아래를 읽던 중에 멈추면 맨 위의 안내가 보이게 올린다', () => {
+    showHome(OPEN)
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    act(() => void saveState(pauseEvent(OPEN)!))
+    sync()
+    expect(notice()).toHaveAccessibleName('잠시 멈췄어요')
+    expect(scroll).toHaveBeenCalledWith(0, 0)
+    scroll.mockRestore()
   })
 
   it('1등이 모두 나오면 새 회차 준비 안내, 다 나간 1등은 흐린 글자, 도전하기는 숨긴다', () => {
@@ -195,7 +207,7 @@ describe('오래 그대로 두면 [제안 2026-12-24]', () => {
     vi.restoreAllMocks()
   })
   const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
-  const start = () => screen.queryByRole('button', { name: '화면을 누르면 시작해요' })
+  const start = () => screen.queryByRole('button', { name: '도전하기' })
 
   it('진행 중이면 1분 뒤 대기 화면으로. 읽느라 화면을 움직이면 처음부터 다시 센다', () => {
     showHome(OPEN)

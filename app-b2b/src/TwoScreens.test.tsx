@@ -100,7 +100,7 @@ const toDraw = () => {
 }
 /** 볼러가 상품과 확률을 지나 미션 고르기까지 */
 const toJoin = () => {
-  press('화면을 누르면 시작해요')
+  press('도전하기')
   follow('도전하기')
   press('확인했어요')
 }
@@ -216,14 +216,15 @@ describe('번호와 접수', () => {
     lookAt('bowler')
     expect(title()).toBe('1번 접수됐어요')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
-    expect(screen.getByText('볼링을 마치면 직원에게 번호를 말해 주세요.')).toBeInTheDocument()
+    expect(screen.getByText('볼링을 마치면 여기서 ‘성공 인증하기’를 눌러 주세요.')).toBeInTheDocument()
+    expect(screen.getByText('히든 미션에 성공하면 바로 직원에게 알려 주세요.')).toBeInTheDocument()
     expect(region('달성 점수')).toHaveTextContent('2게임 합계 350점 이상')
     expect(document.body).not.toHaveTextContent('더블 스타트')
     expect(document.body).not.toHaveTextContent('직원에게 이 번호를 보여 주세요')
     wait(END_MS - 100)
     expect(title()).toBe('1번 접수됐어요')
     wait(100)
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
   })
 
   it("기다리지 않고 '처음으로'를 눌러도 된다", () => {
@@ -232,7 +233,7 @@ describe('번호와 접수', () => {
     act(() => void saveState(acceptEntry(saved(), 1)!))
     sync()
     press('처음으로')
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
   })
 
   it('떠 있는 번호를 취소하면 볼러용 화면에도 취소됐다고 나온다', () => {
@@ -247,7 +248,7 @@ describe('번호와 접수', () => {
     expect(screen.getByText('다시 도전하려면 번호를 새로 받아 주세요.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '달성 점수' })).not.toBeInTheDocument()
     wait(END_MS)
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
   })
 })
 
@@ -290,11 +291,11 @@ describe('다 뽑고 상품을 주고받을 때', () => {
     start(RESULT)
     wait(SETTLE_MS)
     press('처음으로')
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     lookAt('operator')
     expect(card()).toHaveTextContent('1번 뽑기 끝줄 상품 2개상품 지급')
     follow(/^2번/)
-    press(/뽑기 시작$/)
+    press('인증 확인')
     expect(region('2번 뽑는 중')).toBeInTheDocument()
     expect(card()).not.toBeInTheDocument()
     expect(within(group('상품 지급')).getByRole('link')).toHaveTextContent('1번 2개 남음')
@@ -311,12 +312,12 @@ describe('다 뽑고 상품을 주고받을 때', () => {
     lookAt('bowler')
     expect(title()).toBe('1번 상품을 모두 드렸어요')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
-    expect(screen.getByText('함께해 주셔서 고마워요.')).toBeInTheDocument()
+    expect(screen.getByText('함께해 주셔서 고마워요. 못 받은 상품이 있으면 직원에게 말해 주세요.')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('상품을 받으세요')
     wait(END_MS - 100)
     expect(title()).toBe('1번 상품을 모두 드렸어요')
     wait(100)
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     expect(saved().resultNo).toBeNull()
     lookAt('operator')
     follow('직원 화면으로')
@@ -371,7 +372,7 @@ describe('다 뽑고 상품을 주고받을 때', () => {
     expect(title()).toBe('1번 상품을 모두 드렸어요')
     expect(screen.queryByText(/저장하지 못해 닫지 않았어요/)).not.toBeInTheDocument()
     wait(END_MS)
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     expect(saved().resultNo).toBeNull()
   })
 
@@ -379,7 +380,7 @@ describe('다 뽑고 상품을 주고받을 때', () => {
     start(RESULT)
     lookAt('operator')
     follow(/^2번/)
-    press(/뽑기 시작$/)
+    press('인증 확인')
     press('잠시 멈추기')
     confirm('잠시 멈추기')
     expect(card()).toHaveTextContent('줄 상품 2개')
@@ -401,7 +402,7 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     press('더블 스타트')
     passed()
     expect(document.body).toHaveTextContent('볼러용 화면에서 다른 팀이 고르는 중이라 지금은 저장만 해요. 볼러용 화면이 비면 뽑아요.')
-    expect(screen.queryByRole('button', { name: /뽑기 시작/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '인증 확인' })).not.toBeInTheDocument()
     press('2장 저장하기')
     expect(entry(1).status).toBe('ready')
     expect(group('뽑기 대기')).toHaveTextContent(
@@ -424,7 +425,7 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     expect(group('뽑기 대기')).not.toHaveTextContent('시작할 수 없어요')
     expect(button('1번 2장 뽑기 시작')).toBeInTheDocument()
     follow(/^1번 2장/)
-    press('2장 뽑기 시작')
+    press('인증 확인')
     lookAt('bowler')
     expect(title()).toBe('1번 성공 확인 뽑기권 2장')
   })
@@ -432,9 +433,9 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
   it('버튼을 누르는 순간 볼러가 고르기 시작했어도 시작하지 않고 저장만 한다', () => {
     start(BOWLING)
     passed()
-    expect(button('2장 뽑기 시작')).toBeInTheDocument()
+    expect(button('인증 확인')).toBeInTheDocument()
     localStorage.setItem(IN_USE_KEY, JSON.stringify({ at: 'choosing' }))
-    fireEvent.click(button('2장 뽑기 시작'))
+    fireEvent.click(button('인증 확인'))
     expect(entry(1).status).toBe('ready')
   })
 
@@ -511,7 +512,7 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
 
   it('규칙만 읽는 중이면 기다리지 않는다. 고르다가 규칙을 다시 보는 중이면 기다린다', () => {
     start(OPEN)
-    press('화면을 누르면 시작해요')
+    press('도전하기')
     follow('도전하기')
     expect(title()).toBe('도전하기 전에 확인해 주세요')
     expect(readInUse()).toBeNull()
@@ -567,7 +568,7 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     wait(2000)
     expect(region('잠시 멈췄어요')).toBeInTheDocument()
     lookAt('operator')
-    expect(screen.getByRole('status')).toHaveTextContent('이벤트를 멈췄어요. 1번의 남은 뽑기 1장은 번호로 보관했어요.')
+    expect(screen.getByRole('status')).toHaveTextContent('이벤트를 멈췄어요. 1번의 남은 뽑기 1장은 뽑기 대기로 옮겼어요.')
   })
 
   it('캡슐이 나오는 중에 멈춰도 여는 때가 늦어지지 않는다', () => {
@@ -593,6 +594,67 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     expect(title()).toBe('뽑기를 마쳤어요 1번')
   })
 
+  it('마지막 캡슐을 여는 동안 빠진 성공을 더하면, 다 연 뒤 그 화면에서 이어서 뽑는다', () => {
+    start(DRAWING)
+    drop()
+    openCapsule()
+    lookAt('operator')
+    follow('빠진 성공 더하기')
+    press(/히든 미션$/)
+    press('퍼펙트 늘리기')
+    // 그사이 볼러가 마지막 장을 뽑았고, 아직 열지 않았다
+    lookAt('bowler')
+    drop()
+    expect(entry(1)).toMatchObject({ status: 'done', drawn: 2 })
+    expect(readInUse()).toMatchObject({ at: 'opening', no: 1 })
+    lookAt('operator')
+    expect(document.body).toHaveTextContent('남은 0장 + 더하기 1장 = 1장')
+    expect(document.body).toHaveTextContent('더하면 볼러용 화면에서 바로 뽑아요.')
+    press('1장 더하기')
+    expect(entry(1)).toMatchObject({ status: 'drawing', awarded: 3 })
+    expect(screen.getByRole('status')).toHaveTextContent('1번에 뽑기권 1장을 더했어요. 볼러용 화면에서 1장을 뽑아요.')
+    expect(document.body).not.toHaveTextContent('뽑기 끝')
+    lookAt('bowler')
+    openCapsule()
+    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 1장')
+    drop()
+    expect(entry(1)).toMatchObject({ status: 'done', drawn: 3 })
+  })
+
+  it('마지막 1등을 여는 팀에 더하면 1등을 미리 알리지 않고, 볼러의 결과 화면에는 늘어난 장수를 보관했다고 나온다', () => {
+    vi.mocked(Math.random).mockImplementation(pickFirst)
+    start(ONE_LEFT)
+    lookAt('operator')
+    follow('빠진 성공 더하기')
+    press('볼러 1 히든 미션')
+    press('퍼펙트 늘리기')
+    lookAt('bowler')
+    drop()
+    expect(saved().status).toBe('awaiting-round')
+    lookAt('operator')
+    expect(document.body).toHaveTextContent('1번이 캡슐을 여는 중이라 지금은 더하기만 해요. 다 연 뒤에 뽑아요.')
+    expect(document.body).not.toHaveTextContent('새 회차')
+    press('1장 더하기')
+    expect(entry(1)).toMatchObject({ status: 'ready', awarded: 5, drawn: 3 })
+    lookAt('bowler')
+    openCapsule()
+    // 1등 축하가 끝나면 결과 화면이다
+    wait(10_000)
+    expect(title()).toBe('1등이 모두 나왔어요 1번')
+    expect(document.body).toHaveTextContent('남은 뽑기 2장은 1번으로 보관했어요')
+    // 결과를 읽는 중에 더해도 그대로 있고 장수만 늘어난다
+    openWindow('/staff/check?no=1&add=1')
+    lookAt('operator')
+    press('볼러 2 히든 미션')
+    press('퍼펙트 늘리기')
+    expect(document.body).toHaveTextContent('새 회차를 기다리고 있어 지금은 더하기만 해요. 새 회차를 연 뒤에 뽑아요.')
+    press('1장 더하기')
+    lookAt('bowler')
+    expect(title()).toBe('1등이 모두 나왔어요 1번')
+    expect(document.body).toHaveTextContent('남은 뽑기 3장은 1번으로 보관했어요')
+  })
+
   it("'나중에 이어 뽑기'를 누르면 첫 화면으로 가고, 이어서 뽑으면 뽑기권 안내 없이 남은 장수부터다", () => {
     start(DRAWING)
     drop()
@@ -601,7 +663,7 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     press('나중에 이어 뽑기')
     expect(screen.getByRole('status')).toHaveTextContent(/^1번의 남은 뽑기 1장을 뽑기 대기로 옮겼어요\.$/)
     lookAt('bowler')
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     expect(readInUse()).toBeNull()
 
     lookAt('operator')
@@ -624,7 +686,7 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     lookAt('bowler')
     openCapsule()
     wait(1500)
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     lookAt('operator')
     expect(screen.queryByRole('region', { name: '1번 뽑는 중' })).not.toBeInTheDocument()
     expect(group('뽑기 대기')).toHaveTextContent('1번 1장')
@@ -660,13 +722,16 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
     expect(entry(1).status).toBe('done')
   })
 
-  it("'성공 확인으로 돌아가기'를 누르면 첫 화면으로 가고, 뽑기권은 쓰지 않는다", () => {
+  it.each([
+    ['뽑기 대기로 되돌리기', '직원 화면'],
+    ['성공 확인 고치기', '1번 성공 확인 1명'],
+  ])("'%s'를 누르면 첫 화면으로 가고, 뽑기권은 쓰지 않는다", (name, at) => {
     start(DRAWING)
     lookAt('operator')
-    press('성공 확인으로 돌아가기')
-    expect(title()).toBe('1번 성공 확인 1명')
+    press(name)
+    expect(title()).toBe(at)
     lookAt('bowler')
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
     expect(entry(1)).toMatchObject({ status: 'ready', drawn: 0 })
   })
 
@@ -805,25 +870,29 @@ describe('고르는 중에 이벤트가 닫혔을 때', () => {
     const at = title()
     act(() => void saveState(pauseEvent(saved())!))
     sync()
-    expect(document.body).toHaveTextContent('지금은 도전할 수 없어요.')
+    expect(document.body).toHaveTextContent('이벤트를 잠시 멈췄어요. 고르던 것은 그대로 있어요. 다시 시작하면 이어서 고를 수 있어요.')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    // 오래 멈춰도 고르던 것을 지우지 않는다. 다시 시작하면 그때부터 시간을 센다
+    wait(10 * 60_000)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     act(() => void saveState(resumeEvent(saved())!))
     sync()
     expect(title()).toBe(at)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     expect(document.body).toHaveTextContent('더블 스타트')
   })
 
   it('상품과 확률을 보다가 멈춘 채 두어도 첫 화면으로 돌아가, 다시 열리면 대기 화면이 나온다', () => {
     start(OPEN)
-    press('화면을 누르면 시작해요')
+    press('도전하기')
     act(() => void saveState(pauseEvent(saved())!))
     sync()
     wait(60_000)
     expect(region('잠시 멈췄어요')).toBeInTheDocument()
     act(() => void saveState(resumeEvent(saved())!))
     sync()
-    expect(button('화면을 누르면 시작해요')).toBeInTheDocument()
+    expect(button('도전하기')).toBeInTheDocument()
   })
 })
 

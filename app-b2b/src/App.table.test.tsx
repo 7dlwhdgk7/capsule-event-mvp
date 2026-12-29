@@ -69,7 +69,7 @@ const pairAtCheck = () => {
 }
 /** 뽑기를 시작하면 볼러 화면에 그 장수가 그대로 나온다 (버튼에 적힌 수만 보지 않는다) */
 const startsWith = (tickets: number) => {
-  press(`${tickets}장 뽑기 시작`)
+  press('인증 확인')
   goBowler()
   expect(screenText()).toContain(`남은 뽑기 ${tickets}장`)
 }
@@ -81,7 +81,7 @@ const soloDraws = (tickets: 2 | 3 | 4) => {
   pressIn('볼링 중', no)
   press('통과')
   picks.forEach((name) => press(name))
-  press(`${tickets}장 뽑기 시작`)
+  press('인증 확인')
   goBowler()
   return no
 }
@@ -212,7 +212,7 @@ describe('미션 고르기와 번호', () => {
     for (const name of ['접수 대기', '볼링 중', '뽑기 대기', '상품 지급']) expect(group(name).has(no)).toBe(false)
     // 끝난 번호에 남지만 다시 여는 링크는 없다
     press('끝난 번호 1개')
-    expect(screenText()).toContain(`${no} 번호 취소`)
+    expect(screenText()).toContain(`${no} 취소한 번호`)
     expect(has(new RegExp(`^${no}`))).toBe(false)
     goBowler()
     expect(getNumber([[]])).toBe('2번')
@@ -229,17 +229,16 @@ describe('미션 고르기와 번호', () => {
       pressIn('볼링 중', no)
       press('통과')
       press('더블 스타트')
-      press('5장 뽑기 시작')
+      press('인증 확인')
       goBowler()
       expect(title()).toContain(no)
     }
     startFive('2번')
     goStaff()
-    press('성공 확인으로 돌아가기')
+    press('뽑기 대기로 되돌리기')
     wait(500)
-    // 장수는 취소되지 않고 2번에 남아 있다
-    press('직원 화면')
-    wait(500)
+    // 직원 화면에 그대로 있고, 장수는 취소되지 않고 2번에 남아 있다
+    expect(title()).toBe('직원 화면')
     expect(group('뽑기 대기')).toEqual(new Map([['2번', '5장']]))
     pressIn('뽑기 대기', '2번')
     press('볼링 중으로 되돌리기')

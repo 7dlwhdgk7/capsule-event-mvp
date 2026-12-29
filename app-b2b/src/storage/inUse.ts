@@ -12,6 +12,8 @@ export type InUse =
   | { at: 'choosing' }
   /** 받은 번호가 떠 있고, 아직 접수하지 않았다 */
   | { at: 'number'; no: number }
+  /** 볼링을 마친 팀이 자기 번호를 골라 인증을 기다린다 [확정 2026-12-29] */
+  | { at: 'claim'; no: number }
   /** 뽑은 캡슐이 나오거나 열리는 중. from 은 그 번호가 이번에 누르기 전까지 뽑은 수: 그 뒤의 것이 아직 열지 않은 캡슐이다 */
   | { at: 'opening'; no: number; from: number }
 
@@ -46,6 +48,13 @@ const subscribe = (onChange: () => void) => {
 
 /** 누르는 순간의 값 */
 export const readInUse = (): InUse | null => parse(text())
+
+/**
+ * 이 번호의 뽑기를 시작하지 못하게 막는지. 바로 이 번호가 인증을 기다리거나 캡슐을 여는 중이면
+ * 그 화면이 이 번호의 뽑기로 이어지므로 막지 않는다
+ */
+export const isInTheWay = (inUse: InUse | null, no: number): inUse is InUse =>
+  inUse !== null && !((inUse.at === 'claim' || inUse.at === 'opening') && inUse.no === no)
 
 /** 운영자 화면에서: 볼러 화면이 비었는지 바로바로 본다 */
 export const useInUse = (): InUse | null => parse(useSyncExternalStore(subscribe, text))

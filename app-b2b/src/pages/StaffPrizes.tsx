@@ -4,10 +4,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { NoEntry } from '../components/NoEntry'
 import { ignoreHeldEnter, isFirstPress } from '../components/press'
-import { drawsOf } from '../domain/entry'
-import { givePrizes, giveRows, takeBack } from '../domain/payout'
+import { canAddMissed, drawsOf } from '../domain/entry'
+import { givePrizes, giveRows, lastGiven, takeBack, takeBackAll } from '../domain/payout'
 import type { GiveRow } from '../domain/payout'
-import { ROUTES } from '../routes'
+import type { Entry, EntryStatus } from '../domain/types'
+import { ROUTES, missedPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 
 /**
@@ -25,30 +26,43 @@ function timeText(at: string): string {
     : date.toLocaleString('ko-KR', { month: 'long', day: 'numeric', ...time })
 }
 
+/** 모두 준 뒤 직원 화면에 남기는 한 줄. 다른 팀의 번호에 눌렀을 때 바로 알아보고, 어디에서 되돌리는지 알 수 있게 [확정 2026-12-29] */
+function givenText(no: number, count: number, status: EntryStatus): string {
+  const where = status === 'done' ? '끝난 번호' : status === 'ready' ? '뽑기 대기' : null
+  return `${no}번의 상품 ${count}개를 모두 지급했어요.${where ? ` 잘못 눌렀다면 ‘${where}’의 ${no}번에서 취소할 수 있어요.` : ''}`
+}
+
 // 상품 지급 (B-09, Task 11): 번호 하나가 뽑은 상품을 주고 '지급'으로 남긴다.
 // 사용자가 정한 것 [확정 2026-12-21]: 직원 화면의 '상품 지급' 묶음에서 번호 찾기 / 하나씩 + 모두 한 번에 / 같은 상품은 개수로 묶기 / 확인 창을 거쳐 지급 취소.
+// '모두 지급'은 '모두 지급 취소'로 한 번에 되돌린다 [확정 2026-12-29].
 export default function StaffPrizes() {
   const { state } = useAppState()
   const [params] = useSearchParams()
   const entry = state.entries.find((e) => String(e.no) === params.get('no'))
   const total = entry ? drawsOf(state, entry.no).length : 0
   // 번호를 바꾸거나 상품이 늘면 줄 순서를 새로 정한다
-  return entry && total > 0 ? <Prizes key={`${entry.no}-${total}`} no={entry.no} total={total} /> : <NoEntry title={ROUTES.prizes.title} />
+  return entry && total > 0 ? <Prizes key={`${entry.no}-${total}`} entry={entry} total={total} /> : <NoEntry title={ROUTES.prizes.title} />
 }
 
-function Prizes({ no, total }: { no: number; total: number }) {
+function Prizes({ entry, total }: { entry: Entry; total: number }) {
   const { state, update, saveFailed } = useAppState()
+  const { no } = entry
   const [failed, setFailed] = useState(false)
   // 그 뒤에 저장이 됐으면 못 했다는 알림을 거둔다
   if (failed && !saveFailed) setFailed(false)
   // 이 화면에서 지급을 취소해, '직원 화면으로'가 있던 자리에 지급할 것이 다시 생겼는지
   const [undone, setUndone] = useState(false)
+  // 이 화면에서 지급했는지. 지난 기록을 보러 온 것이면 직원 화면에 방금 준 것처럼 알리지 않는다
+  const [gave, setGave] = useState(false)
   const lastGive = useRef({ button: '', time: -Infinity, moved: false })
   const totalRef = useRef<HTMLParagraphElement>(null)
   const rows = giveRows(state, no)
   // 줄 순서는 처음 연 때로 정해 둔다. 지급한 줄이 아래로 내려가면 다음 줄이 손가락 밑으로 올라와 잘못 지급된다
   const [order] = useState(() => rows.map((r) => r.key))
   const left = rows.reduce((sum, r) => sum + r.left, 0)
+  // 여러 상품을 한 번에 준 때만. 한 가지면 그 줄의 '지급 취소'와 같다
+  const last = left === 0 ? lastGiven(state, no) : null
+  const together = last && last.kinds > 1 ? last : null
 
   // '모두 지급' 버튼이 사라지면 결과가 적힌 자리로 키보드 위치를 옮긴다 (줄마다의 버튼은 Row 가 옮긴다)
   const hadLeft = useRef(left > 0)
@@ -60,13 +74,15 @@ function Prizes({ no, total }: { no: number; total: number }) {
   /** 지급하고 저장했으면 true */
   const give = (e: MouseEvent, only?: { row: GiveRow; count: number }): boolean => {
     const button = only ? `${only.row.key} ${only.count > 1 ? '모두' : '하나'}` : '전부'
-    const last = lastGive.current
-    const tooSoon = e.timeStamp - last.time < PRESS_GAP_MS && (last.button === button || (last.moved && only !== undefined))
+    const before = lastGive.current
+    const tooSoon = e.timeStamp - before.time < PRESS_GAP_MS && (before.button === button || (before.moved && only !== undefined))
     if (!isFirstPress(e) || tooSoon) return false
     const saved = update((s) => givePrizes(s, no, new Date().toISOString(), only && { key: only.row.key, count: only.count }) ?? s)
     const moved = only !== undefined && (only.count < only.row.left || only.row.given.length > 0)
-    if (saved) lastGive.current = { button, time: e.timeStamp, moved }
-    else setFailed(true)
+    if (saved) {
+      lastGive.current = { button, time: e.timeStamp, moved }
+      setGave(true)
+    } else setFailed(true)
     return saved
   }
   const giveAll = (kind: 'button--accent action-next' | 'button--line') => (
@@ -105,6 +121,14 @@ function Prizes({ no, total }: { no: number; total: number }) {
             )
           })}
         </ul>
+        {/* 다 뽑은 뒤에 "하나 빠졌어요"라고 할 때 [확정 2026-12-29] */}
+        {canAddMissed(state, entry) && (
+          <div className="check-undo">
+            <Link to={missedPath(no)} replace className="button button--line">
+              빠진 성공 더하기
+            </Link>
+          </div>
+        )}
       </div>
 
       <div className="action-bar join-bar give-bar">
@@ -127,10 +151,31 @@ function Prizes({ no, total }: { no: number; total: number }) {
         </div>
         {/* 다 준 번호의 지급을 취소한 뒤에는 '직원 화면으로'를 제자리에 둔다. 나가려고 누른 것이 도로 모두 지급하지 않게 */}
         {left > 0 && undone && giveAll('button--line')}
+        {together && (
+          <ConfirmButton
+            label="모두 지급 취소"
+            title={`${timeText(together.at)}에 준 상품 ${together.count}개의 지급을 모두 취소할까요?`}
+            text={
+              '잘못 눌렀을 때 써요. 아직 주지 않은 상품으로 돌아가요. 볼러가 이미 받아 갔다면 취소하지 마세요.' +
+              (together.count < total ? ' 그 전에 따로 준 상품은 그대로예요.' : '')
+            }
+            action="모두 지급 취소하기"
+            onConfirm={() => {
+              const saved = update((s) => takeBackAll(s, no, together.at) ?? s)
+              if (saved) setUndone(true)
+              return saved
+            }}
+          />
+        )}
         {left > 0 && !undone ? (
           giveAll('button--accent action-next')
         ) : (
-          <Link to={ROUTES.staff.path} replace className="button button--accent action-next">
+          <Link
+            to={ROUTES.staff.path}
+            replace
+            state={gave && left === 0 ? { done: givenText(no, total, entry.status) } : undefined}
+            className="button button--accent action-next"
+          >
             직원 화면으로
           </Link>
         )}

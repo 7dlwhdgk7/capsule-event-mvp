@@ -69,7 +69,7 @@ export const TeamTarget = (team: Team) => (
 )
 
 /**
- * 직원이 점수판과 견줄 점수: 점수는 크게, 셈은 한 줄 (접수, 성공 확인) [확정 2026-12-29].
+ * 직원이 포스기와 견줄 점수: 점수는 크게, 셈은 한 줄 (접수, 성공 확인) [확정 2026-12-29].
  * 핸디와 쿠폰 같은 설명은 i 버튼 창에 있다 (targetNotes)
  */
 export function StaffTarget(team: Team) {

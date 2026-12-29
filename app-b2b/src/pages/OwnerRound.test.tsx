@@ -108,7 +108,7 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     expect(await screen.findByText('제2회차를 열었어요.')).toHaveAttribute('role', 'status')
     lookAt('bowler')
     expect(title()).toBe(SETUP.name)
-    await press('화면을 누르면 시작해요')
+    await press('도전하기')
     expect(screen.getByText(/^제2회차 남은 캡슐/)).toHaveTextContent('10/10개')
   })
 

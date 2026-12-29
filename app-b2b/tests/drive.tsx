@@ -86,8 +86,22 @@ export const goAward = () => {
 
 /** 대기 화면이면 눌러서 상품과 확률로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
 export function enterGuide() {
-  if (!has('화면을 누르면 시작해요')) return
-  press('화면을 누르면 시작해요')
+  if (!atWelcome()) return
+  press('도전하기')
+  wait(500)
+}
+/** 대기 화면인지. '도전하기'는 상품과 확률 화면에도 있어, 달성 점수로 안다 */
+export const atWelcome = () => document.querySelector('.welcome-score') !== null
+
+/** 볼링을 마친 팀이 볼러용 화면에서 자기 번호를 골라 인증을 요청한다. 직원이 확인할 때까지 그 화면에 있다 */
+export function askClaim(no: string) {
+  lookAt('bowler')
+  if (!atWelcome()) throw new Error(`대기 화면이 아니다: ${title()}`)
+  press('성공 인증하기')
+  wait(500)
+  press(no)
+  wait(500)
+  press('인증 요청하기')
   wait(500)
 }
 

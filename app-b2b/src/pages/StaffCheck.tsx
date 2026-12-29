@@ -9,6 +9,7 @@ import { PickedLines } from '../components/PickedLines'
 import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
 import { StaffTarget } from '../components/TeamTarget'
+import { useClaim } from '../components/useClaim'
 import { inUseText } from '../components/inUseText'
 import type { Wait } from '../components/inUseText'
 import { nameOf } from '../components/missionText'
@@ -17,13 +18,18 @@ import { isFirstPress } from '../components/press'
 import { targetNotes } from '../components/targetNotes'
 import {
   acceptEntry,
+  addMissed,
+  addMissedAndStart,
+  canAddMissed,
   cancelEntry,
   clearJudgement,
   countAward,
   drawingEntry,
+  earlyTimes,
   hasOldSetup,
   judgeAndStart,
   judgeEntry,
+  recordHidden,
   setupOf,
   startDrawing,
   ticketsLeft,
@@ -33,21 +39,26 @@ import {
 import type { Judgement } from '../domain/entry'
 import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, Entry, EventStatus, Mission } from '../domain/types'
-import { ROUTES, prizesPath } from '../routes'
+import { ROUTES, missedPath, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
-import { readInUse, useInUse } from '../storage/inUse'
+import { isInTheWay, readInUse, useInUse } from '../storage/inUse'
 import type { InUse } from '../storage/inUse'
 import { useShownStatus } from '../storage/useShownStatus'
 
 const SAVE_FAILED = '저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.'
 
+/** 직원이 누르는 성공 표시: 볼러마다, 그리고 팀 */
+type Marks = Omit<Judgement, 'passed'>
+
 // 번호 하나를 여는 화면 (B-06·B-16, Task 9-2). 접수 대기면 접수, 볼링 중부터 첫 뽑기 전까지는 성공 확인.
+// 뽑기 시작한 뒤에는 고칠 수 없고, 빠뜨린 성공만 더할 수 있다 [확정 2026-12-29].
 export default function StaffCheck() {
   const { state } = useAppState()
   const [params] = useSearchParams()
   const entry = state.entries.find((e) => String(e.no) === params.get('no'))
+  if (!entry) return <NoEntry title={ROUTES.check.title} />
   // 번호마다 새로 시작한다. 앞 번호에서 누르던 것이 남지 않게
-  return entry ? <Opened key={entry.no} entry={entry} /> : <NoEntry title={ROUTES.check.title} />
+  return params.has('add') ? <Adding key={`add-${entry.no}`} entry={entry} /> : <Opened key={entry.no} entry={entry} />
 }
 
 function Opened({ entry }: { entry: Entry }) {
@@ -156,7 +167,8 @@ function whyNotNow(state: AppState, status: EventStatus, no: number, inUse: InUs
   const other = drawingEntry(state)
   if (other) return other.no !== no ? { why: `${other.no}번이 뽑는 중이라`, when: `${other.no}번이 끝난 뒤에` } : null
   // 볼러용 화면을 다른 팀이 쓰고 있으면 고르던 것이 사라지지 않게 기다린다 [확정 2026-12-29]
-  return inUseText(inUse)
+  // 여는 캡슐이 마지막 1등이면 이 번호도 바로 이어서 뽑지 못한다. 무엇이 나왔는지는 말하지 않고, 다 열기를 기다린다고만 한다
+  return isInTheWay(inUse, no) || state.status !== 'open' ? inUseText(inUse) : null
 }
 
 /** 이 미션의 성공 횟수를 times 번으로 맞춘다 */
@@ -165,30 +177,41 @@ const withTimes = (ids: readonly string[], id: string, times: number): string[] 
   ...Array.from({ length: times }, () => id),
 ]
 
+/** 저장된 성공 표시. 달성 점수를 통과하기 전이면 볼링 중에 확인받은 히든 미션만 있다 [확정 2026-12-29] */
+const marksOf = ({ passed, players, teamSucceeded, early }: Entry): Marks =>
+  passed === true
+    ? { succeeded: players.map((p) => p.succeeded), teamSucceeded }
+    : { succeeded: early?.solo ?? players.map(() => []), teamSucceeded: early?.team ?? [] }
+
+const timesIn = ({ succeeded, teamSucceeded }: Marks) => succeeded.flat().length + teamSucceeded.length
+/** 누른 순서와 관계없이 같은 표시인지 */
+const isSameMarks = (a: Marks, b: Marks) => {
+  const sorted = ({ succeeded, teamSucceeded }: Marks) =>
+    JSON.stringify([...succeeded, teamSucceeded].map((ids) => [...ids].sort()))
+  return sorted(a) === sorted(b)
+}
+
 function Judge({ entry }: { entry: Entry }) {
   const { state, update, saveFailed } = useAppState()
   const setup = setupOf(state, entry)
-  const { no, players } = entry
-  const people = players.length
+  const { no } = entry
   const goStaff = useGoStaff()
 
   const [passed, setPassed] = useState(entry.passed)
-  const [succeeded, setSucceeded] = useState(() => players.map((p) => p.succeeded))
-  const [team, setTeam] = useState(entry.teamSucceeded)
+  const [marks, setMarks] = useState(() => marksOf(entry))
   /** 막대에 띄우는 안내: 달성 점수를 먼저 눌러야 함 / 저장하지 못함 */
   const [notice, setNotice] = useState<'score' | 'failed' | null>(null)
   if (notice === 'failed' && !saveFailed) setNotice(null) // 다시 저장이 되면 알림을 거둔다
   const firstChoice = useRef<HTMLInputElement>(null)
-  /** 뜻을 보고 있는 미션 */
-  const [info, setInfo] = useState<Mission | null>(null)
   /** 이미 저장한 번호를 다시 열었는지. 처음 연 때로 정해, 직원 화면으로 돌아가는 사이에 글이 바뀌지 않게 한다 */
   const [reopened] = useState(entry.status !== 'bowling')
+  /** 한 장도 뽑지 않았는데 남은 장수를 모두 취소한 번호인지 */
+  const [voided] = useState(entry.voided > 0)
 
   const anyMission = setup.missions.length > 0
   const side = setup.missions.filter((m) => m.kind === 'personal')
-  const solo = setup.missions.filter((m) => m.kind === 'solo')
-  const teamMissions = people > 1 ? setup.missions.filter((m) => m.kind === 'team') : []
-  const judgement: Judgement = { passed: passed === true, succeeded, teamSucceeded: team }
+  const anyHidden = setup.missions.some((m) => m.kind === 'solo' || (m.kind === 'team' && entry.players.length > 1))
+  const judgement: Judgement = { passed: passed === true, ...marks }
   const award = countAward(setup, judgement)
   const hidden = award.solo + award.team
   // 이벤트에 없는 것은 말하지 않는다: 사이드 미션을 켜지 않았으면 '사이드 0'도 적지 않는다
@@ -198,32 +221,48 @@ function Judge({ entry }: { entry: Entry }) {
     hidden > 0 && `히든 ${hidden}`,
   ].filter((part) => part !== false)
   const wait = whyNotNow(state, useShownStatus(), no, useInUse())
+  /** 볼러용 화면에서 이 번호가 인증을 기다리는 중인지 */
+  const claiming = useClaim()?.no === no
 
-  // 달성 점수를 통과해야 미션 성공을 누를 수 있다 [확정 2026-12-16]
+  // 달성 점수를 통과해야 미션 성공을 누를 수 있다 [확정 2026-12-16].
+  // 히든 미션은 볼링 중에 성공하는 즉시 확인받으므로 점수보다 먼저 누를 수 있다 [확정 2026-12-29]
   const locked = passed !== true
+  const hiddenLocked = passed === false
   const tellLocked = () => setNotice('score')
-  const changePlayer = (player: number, id: string, times: number) => {
-    setNotice(null)
-    setSucceeded((all) => all.map((ids, i) => (i === player ? withTimes(ids, id, times) : ids)))
+  /** 점수는 아직 누르지 않고 히든 미션만 새로 눌렀다: 그것만 저장하고 볼링 중으로 둔다. 인증을 기다리는 팀은 볼링을 마쳤으므로 점수까지 누른다 */
+  const onlyHidden = passed === null && !claiming && !isSameMarks(marks, marksOf(entry))
+
+  const saveHidden = () => {
+    let after: Entry | undefined
+    const saved = update((s) => {
+      const next = recordHidden(s, no, { solo: marks.succeeded.map((ids) => [...ids]), team: [...marks.teamSucceeded] })
+      after = next?.entries.find((e) => e.no === no)
+      return next ?? s
+    })
+    if (!saved || !after) setNotice('failed')
+    else if (earlyTimes(after) === 0) goStaff(`${no}번에 저장한 히든 미션을 지웠어요.`)
+    else goStaff(`${no}번의 히든 미션 성공을 저장했어요. 달성 점수를 통과하면 뽑기권에 더해요.`)
   }
 
   const finish = () => {
+    if (onlyHidden) return saveHidden()
     if (passed === null) {
-      if (anyMission) setNotice('score')
+      if (side.length > 0) setNotice('score')
       firstChoice.current?.focus()
       return
     }
     let after: Entry | undefined
     // 화면이 다시 그려지기 전에 볼러가 고르기 시작했을 수도 있어 누르는 순간에 한 번 더 본다
-    const judge = readInUse() ? judgeEntry : judgeAndStart
+    const judge = isInTheWay(readInUse(), no) ? judgeEntry : judgeAndStart
     const saved = update((s) => {
       const next = judge(s, no, judgement)
       after = next?.entries.find((e) => e.no === no)
       return next ?? s
     })
     if (!saved || !after) setNotice('failed')
-    else if (after.status === 'drawing') goStaff(startedText(after))
-    else if (after.status === 'done') goStaff(`${no}번은 0장으로 끝냈어요. 잘못 눌렀다면 ‘끝난 번호’에서 고칠 수 있어요.`)
+    else if (after.status === 'drawing') goStaff(`${no}번의 인증을 확인했어요. 볼러용 화면에서 ${ticketsLeft(after)}장을 뽑아요.`)
+    // 볼러용 화면에는 0장이라고 나오지 않는다. 직원이 말로 알려 준다 [확정 2026-12-29]
+    else if (after.status === 'done') goStaff(`${no}번은 0장으로 끝냈어요. 볼러에게 알려 주세요. 잘못 눌렀다면 ‘끝난 번호’에서 고칠 수 있어요.`)
     else goStaff(`${no}번의 뽑기권 ${after.awarded}장을 저장했어요.`)
   }
 
@@ -232,14 +271,23 @@ function Judge({ entry }: { entry: Entry }) {
       <div className="page-stack">
         <div>
           <Title entry={entry}>{ROUTES.check.title}</Title>
+          {/* 볼러가 인증을 요청하거나 거두어도 줄 수를 그대로 둔다. 바뀌면 누르려던 미션 칸이 손가락 밑에서 밀린다. 기다린다는 말은 아래 막대에 */}
           <p className="page-lead">
-            {reopened
-              ? '이미 저장한 성공 확인이에요. 번호를 잘못 눌렀다면 맨 아래 ‘볼링 중으로 되돌리기’를 눌러 주세요.'
-              : '점수판을 보고 눌러 주세요.'}
+            {voided
+              ? '뽑기권을 모두 취소한 번호예요. 성공을 다시 확인하면 뽑기권이 되살아나요.'
+              : reopened
+                ? '이미 저장한 성공 확인이에요. 아직 볼링을 치는 팀이면 맨 아래 ‘볼링 중으로 되돌리기’를 눌러 주세요.'
+                : '포스기를 보고 눌러 주세요.'}
             {anyMission && (
               <>
                 <br />
                 모든 미션은 한 게임 안에서 판정해요.
+              </>
+            )}
+            {!reopened && anyHidden && (
+              <>
+                <br />
+                히든 미션은 볼링 중에도 성공하는 대로 저장할 수 있어요.
               </>
             )}
           </p>
@@ -267,75 +315,29 @@ function Judge({ entry }: { entry: Entry }) {
           {passed === false && anyMission && <p className="card-note">달성 점수보다 낮으면 모든 미션이 실패예요.</p>}
         </TargetCard>
 
-        {side.length + solo.length > 0 && (
-          <ul className="picked-list" aria-label="볼러별 성공 확인">
-            {players.map((player, i) => {
-              const name = people === 1 ? '고른 미션' : `볼러 ${i + 1}`
-              const picks = side.filter((m) => player.picks.includes(m.id))
-              return (
-                <li key={i} className="card picked-card">
-                  {(people > 1 || side.length > 0) && <h2 className="section-title">{name}</h2>}
-                  {side.length > 0 && picks.length === 0 && <p className="picked-none">고른 미션 없음</p>}
-                  {picks.length > 0 && (
-                    <ul className="check-list">
-                      {picks.map((m) => (
-                        <SuccessCell
-                          key={m.id}
-                          mission={m}
-                          on={succeeded[i].includes(m.id)}
-                          locked={locked}
-                          onLocked={tellLocked}
-                          onInfo={setInfo}
-                          onChange={(on) => changePlayer(i, m.id, on ? 1 : 0)}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                  {solo.length > 0 && (
-                    <HiddenFold
-                      title="히든 미션"
-                      label={people === 1 ? '히든 미션' : `${name} 히든 미션`}
-                      idPrefix={`check-${i}`}
-                      missions={solo}
-                      ids={succeeded[i]}
-                      locked={locked}
-                      onLocked={tellLocked}
-                      onInfo={setInfo}
-                      onChange={(id, times) => changePlayer(i, id, times)}
-                    />
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-
-        {teamMissions.length > 0 && (
-          <section className="card" aria-label="히든 미션 · 팀">
-            <HiddenFold
-              title="히든 미션 · 팀"
-              idPrefix="check-team"
-              missions={teamMissions}
-              ids={team}
-              locked={locked}
-              onLocked={tellLocked}
-              onInfo={setInfo}
-              onChange={(id, times) => {
-                setNotice(null)
-                setTeam((ids) => withTimes(ids, id, times))
-              }}
-            />
-          </section>
-        )}
+        <MissionChecks
+          entry={entry}
+          marks={marks}
+          locked={locked}
+          hiddenLocked={hiddenLocked}
+          onLocked={tellLocked}
+          onChange={(next) => {
+            setNotice(null)
+            setMarks(next)
+          }}
+        />
 
         {entry.status === 'bowling' ? <CancelNumber entry={entry} /> : <BackToBowling entry={entry} />}
       </div>
-      {info && <MissionInfoSheet mission={info} ticket={ticketFor(info)} onClose={() => setInfo(null)} />}
 
       <div className="action-bar join-bar">
         <div className="join-status" role="status">
           <p className="action-total">
-            {passed === null ? (
+            {onlyHidden ? (
+              <>
+                히든 미션 <strong>{timesIn(marks)}번</strong> 성공
+              </>
+            ) : passed === null ? (
               '달성 점수부터 눌러 주세요.'
             ) : (
               <>
@@ -344,11 +346,20 @@ function Judge({ entry }: { entry: Entry }) {
               </>
             )}
           </p>
-          {notice === 'score' && <p className="join-blocked">달성 점수를 통과해야 미션 성공을 누를 수 있어요.</p>}
+          {/* 점수를 누르기 전에도 히든 미션은 누를 수 있다 [확정 2026-12-29] */}
+          {notice === 'score' && (
+            <p className="join-blocked">
+              {passed === null ? '사이드 미션은 달성 점수를 통과한 뒤에 누를 수 있어요.' : '달성 점수를 통과해야 미션 성공을 누를 수 있어요.'}
+            </p>
+          )}
           {notice === 'failed' && <p className="join-blocked join-failed">{SAVE_FAILED}</p>}
-          {wait && award.total > 0 && notice === null && (
+          {onlyHidden && notice === null && (
+            <p className="check-wait">달성 점수를 통과하면 뽑기권에 더해요.</p>
+          )}
+          {claiming && passed === null && notice === null && <p className="check-wait">볼러용 화면에서 기다리고 있어요.</p>}
+          {award.total > 0 && notice === null && (
             <p className="check-wait">
-              {wait.why} 지금은 저장만 해요. {wait.when} 뽑아요.
+              {wait ? `${wait.why} 지금은 저장만 해요. ${wait.when} 뽑아요.` : '확인하면 볼러용 화면에서 바로 뽑아요.'}
             </p>
           )}
         </div>
@@ -357,16 +368,118 @@ function Judge({ entry }: { entry: Entry }) {
           className={`button ${passed !== null && award.total === 0 ? 'button--ink' : 'button--accent'} action-next`}
           onClick={(e) => isFirstPress(e) && finish()}
         >
-          {passed === null
-            ? '뽑기 시작'
-            : award.total === 0
+          {onlyHidden
+            ? '히든 미션 저장하기'
+            : passed !== null && award.total === 0
               ? '0장으로 끝내기'
-              : wait
+              : passed !== null && wait
                 ? `${award.total}장 저장하기`
-                : `${award.total}장 뽑기 시작`}
+                : '인증 확인'}
         </button>
       </div>
     </section>
+  )
+}
+
+/**
+ * 볼러마다 고른 미션과 히든 미션, 팀의 히든 미션을 성공으로 누르는 칸들 (성공 확인, 빠진 성공 더하기).
+ * base 는 이미 인정해 뺄 수 없는 것. 성공 확인에는 없다
+ */
+function MissionChecks({
+  entry,
+  marks,
+  base,
+  locked = false,
+  hiddenLocked = false,
+  onLocked = () => {},
+  onChange,
+}: {
+  entry: Entry
+  marks: Marks
+  base?: Marks
+  /** 사이드 미션 / 히든 미션을 아직 누를 수 없는지 */
+  locked?: boolean
+  hiddenLocked?: boolean
+  onLocked?: () => void
+  onChange: (marks: Marks) => void
+}) {
+  const { state } = useAppState()
+  const { players } = entry
+  const people = players.length
+  const { missions } = setupOf(state, entry)
+  const side = missions.filter((m) => m.kind === 'personal')
+  const solo = missions.filter((m) => m.kind === 'solo')
+  const teamMissions = people > 1 ? missions.filter((m) => m.kind === 'team') : []
+  /** 뜻을 보고 있는 미션 */
+  const [info, setInfo] = useState<Mission | null>(null)
+  const { succeeded, teamSucceeded } = marks
+  const changePlayer = (player: number, id: string, times: number) =>
+    onChange({ ...marks, succeeded: succeeded.map((ids, i) => (i === player ? withTimes(ids, id, times) : ids)) })
+
+  return (
+    <>
+      {side.length + solo.length > 0 && (
+        <ul className="picked-list" aria-label="볼러별 성공 확인">
+          {players.map((player, i) => {
+            const name = people === 1 ? '고른 미션' : `볼러 ${i + 1}`
+            const picks = side.filter((m) => player.picks.includes(m.id))
+            return (
+              <li key={i} className="card picked-card">
+                {(people > 1 || side.length > 0) && <h2 className="section-title">{name}</h2>}
+                {side.length > 0 && picks.length === 0 && <p className="picked-none">고른 미션 없음</p>}
+                {picks.length > 0 && (
+                  <ul className="check-list">
+                    {picks.map((m) => (
+                      <SuccessCell
+                        key={m.id}
+                        mission={m}
+                        on={succeeded[i].includes(m.id)}
+                        fixed={base?.succeeded[i].includes(m.id)}
+                        locked={locked}
+                        onLocked={onLocked}
+                        onInfo={setInfo}
+                        onChange={(on) => changePlayer(i, m.id, on ? 1 : 0)}
+                      />
+                    ))}
+                  </ul>
+                )}
+                {solo.length > 0 && (
+                  <HiddenFold
+                    title="히든 미션"
+                    label={people === 1 ? '히든 미션' : `${name} 히든 미션`}
+                    idPrefix={`check-${i}`}
+                    missions={solo}
+                    ids={succeeded[i]}
+                    base={base?.succeeded[i]}
+                    locked={hiddenLocked}
+                    onLocked={onLocked}
+                    onInfo={setInfo}
+                    onChange={(id, times) => changePlayer(i, id, times)}
+                  />
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {teamMissions.length > 0 && (
+        <section className="card" aria-label="히든 미션 · 팀">
+          <HiddenFold
+            title="히든 미션 · 팀"
+            idPrefix="check-team"
+            missions={teamMissions}
+            ids={teamSucceeded}
+            base={base?.teamSucceeded}
+            locked={hiddenLocked}
+            onLocked={onLocked}
+            onInfo={setInfo}
+            onChange={(id, times) => onChange({ ...marks, teamSucceeded: withTimes(teamSucceeded, id, times) })}
+          />
+        </section>
+      )}
+      {info && <MissionInfoSheet mission={info} ticket={ticketFor(info)} onClose={() => setInfo(null)} />}
+    </>
   )
 }
 
@@ -414,7 +527,10 @@ function BackToBowling({ entry }: { entry: Entry }) {
       <ConfirmButton
         label="볼링 중으로 되돌리기"
         title={`${entry.no}번을 볼링 중으로 되돌릴까요?`}
-        text="번호를 잘못 눌렀을 때 써요. 이 번호에 누른 성공 확인을 지우고, 볼링을 마친 뒤 다시 확인해요."
+        text={
+          '번호를 잘못 눌렀을 때 써요. 이 번호에 누른 성공 확인을 지우고, 볼링을 마친 뒤 다시 확인해요.' +
+          (earlyTimes(entry) > 0 ? ' 볼링 중에 저장한 히든 미션은 남아요.' : '')
+        }
         action="볼링 중으로 되돌리기"
         onConfirm={() => {
           const saved = update((s) => clearJudgement(s, entry.no) ?? s)
@@ -436,6 +552,7 @@ const ticketFor = ({ kind }: Mission) => (kind === 'team' ? '팀에 뽑기권' :
 function SuccessCell({
   mission,
   on,
+  fixed = false,
   locked,
   onLocked,
   onInfo,
@@ -443,6 +560,8 @@ function SuccessCell({
 }: {
   mission: Mission
   on: boolean
+  /** 이미 인정해 끌 수 없는지 (빠진 성공 더하기) */
+  fixed?: boolean
   locked: boolean
   onLocked: () => void
   onInfo: (mission: Mission) => void
@@ -456,15 +575,23 @@ function SuccessCell({
         type="button"
         className="mission-toggle"
         aria-pressed={shown}
-        aria-disabled={locked || undefined}
+        aria-disabled={locked || fixed || undefined}
         onClick={(e) => {
-          if (!isFirstPress(e)) return
+          if (!isFirstPress(e) || fixed) return
           if (locked) onLocked()
           else onChange(!on)
         }}
       >
         <span className="mission-mark" aria-hidden="true" />
-        <span className="mission-name">{nameOf(mission)}</span>
+        <span className="mission-name">
+          {nameOf(mission)}
+          {fixed && (
+            <>
+              {' '}
+              <span className="mission-fixed">이미 인정</span>
+            </>
+          )}
+        </span>
       </button>
       <MissionInfoButton mission={mission} onOpen={() => onInfo(mission)} />
     </li>
@@ -478,6 +605,7 @@ function HiddenFold({
   idPrefix,
   missions,
   ids,
+  base = [],
   locked,
   onLocked,
   onInfo,
@@ -488,6 +616,8 @@ function HiddenFold({
   idPrefix: string
   missions: readonly Mission[]
   ids: readonly string[]
+  /** 이미 인정한 것. 그 횟수 아래로는 줄일 수 없다 */
+  base?: readonly string[]
   locked: boolean
   onLocked: () => void
   onInfo: (mission: Mission) => void
@@ -519,7 +649,7 @@ function HiddenFold({
                 label={nameOf(m)}
                 info={<MissionInfoButton mission={m} onOpen={() => onInfo(m)} />}
                 value={times}
-                min={0}
+                min={timesOf(base, m.id)}
                 max={timesAllowed(m)}
                 unit="번"
                 onChange={(next) => onChange(m.id, next)}
@@ -531,6 +661,117 @@ function HiddenFold({
     </Fold>
   )
 }
+
+// ── 뽑기 시작한 뒤에 빠진 성공 더하기 ────────────────
+
+/**
+ * 확인할 때 빠뜨린 성공만 더한다 [확정 2026-12-29]. 이미 인정한 것은 뺄 수 없고,
+ * 볼러가 미리 고르지 않은 사이드 미션은 나오지 않는다. 더한 만큼 뽑기권이 늘고, 뽑을 수 있으면 볼러용 화면에서 바로 이어서 뽑는다
+ */
+function Adding({ entry }: { entry: Entry }) {
+  const { state } = useAppState()
+  // 처음 연 때로 정한다. 더하고 직원 화면으로 가는 사이에 다른 화면이 비치지 않게
+  const [can] = useState(() => canAddMissed(state, entry))
+  return can ? <AddMissed entry={entry} /> : <Opened entry={entry} />
+}
+
+function AddMissed({ entry }: { entry: Entry }) {
+  const { state, update, saveFailed } = useAppState()
+  const setup = setupOf(state, entry)
+  const { no } = entry
+  const goStaff = useGoStaff()
+  const [base] = useState(() => marksOf(entry))
+  const [marks, setMarks] = useState(base)
+  /** 막대에 띄우는 안내: 아무것도 누르지 않음 / 저장하지 못함 */
+  const [notice, setNotice] = useState<'none' | 'failed' | null>(null)
+  if (notice === 'failed' && !saveFailed) setNotice(null) // 다시 저장이 되면 알림을 거둔다
+  // 받은 장수는 처음 연 때로 둔다. 더하고 직원 화면으로 가는 사이에 두 번 더한 것처럼 비치지 않게.
+  // 여는 동안 볼러가 뽑거나 직원이 취소한 장수는 바로 뺀다
+  const [awarded] = useState(entry.awarded)
+  const left = awarded - entry.drawn - entry.voided
+  const count = (of: Marks) => countAward(setup, { passed: true, ...of }).total
+  const more = count(marks) - count(base)
+  const wait = whyNotNow(state, useShownStatus(), no, useInUse())
+  const drawing = drawingEntry(state)?.no === no
+
+  const add = () => {
+    if (more === 0) return setNotice('none')
+    let done: Entry | undefined
+    // 누르는 순간 볼러용 화면을 다른 팀이 쓰고 있으면 더하기만 한다
+    const change = isInTheWay(readInUse(), no) ? addMissed : addMissedAndStart
+    const saved = update((s) => {
+      const next = change(s, no, marks)
+      done = next?.entries.find((e) => e.no === no)
+      return next ?? s
+    })
+    if (!saved || !done) return setNotice('failed')
+    goStaff(
+      `${no}번에 뽑기권 ${more}장을 더했어요. ` +
+        (done.status === 'drawing' ? `볼러용 화면에서 ${ticketsLeft(done)}장을 뽑아요.` : '뽑기 대기에서 이어서 뽑아 주세요.'),
+    )
+  }
+
+  return (
+    <section className="check-page page-with-bar">
+      <div className="page-stack">
+        <div>
+          <Title entry={entry}>{ADD_TITLE}</Title>
+          <p className="page-lead">
+            확인할 때 빠뜨린 성공만 눌러 주세요. 더한 뽑기권은 다시 줄일 수 없어요.
+            {setup.missions.some((m) => m.kind === 'personal') && (
+              <>
+                <br />
+                미리 고르지 않은 사이드 미션은 더할 수 없어요.
+              </>
+            )}
+          </p>
+        </div>
+        <OldSetupNote entry={entry} />
+        <MissionChecks
+          entry={entry}
+          marks={marks}
+          base={base}
+          onChange={(next) => {
+            setNotice(null)
+            setMarks(next)
+          }}
+        />
+      </div>
+      <div className="action-bar join-bar">
+        <div className="join-status" role="status">
+          <p className="action-total">
+            {more === 0 ? (
+              '빠진 성공을 눌러 주세요.'
+            ) : (
+              <>
+                <span>
+                  남은 {left}장 + 더하기 {more}장 ={' '}
+                </span>
+                <strong>{left + more}장</strong>
+              </>
+            )}
+          </p>
+          {notice === 'none' && <p className="join-blocked">더할 성공을 먼저 눌러 주세요.</p>}
+          {notice === 'failed' && <p className="join-blocked join-failed">{SAVE_FAILED}</p>}
+          {more > 0 && notice === null && !drawing && (
+            <p className="check-wait">
+              {wait ? `${wait.why} 지금은 더하기만 해요. ${wait.when} 뽑아요.` : '더하면 볼러용 화면에서 바로 뽑아요.'}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`button ${more > 0 ? 'button--accent' : 'button--ink'} action-next`}
+          onClick={(e) => isFirstPress(e) && add()}
+        >
+          {more > 0 ? `${more}장 더하기` : '더하기'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+const ADD_TITLE = '빠진 성공 더하기'
 
 // ── 성공 확인을 고칠 수 없는 번호 ────────────────────
 
@@ -546,7 +787,7 @@ function Closed({ entry }: { entry: Entry }) {
 
   const resume = () => {
     // 방금 볼러가 고르기 시작했으면 까닭이 곧 이 화면에 나온다
-    if (readInUse()) return
+    if (isInTheWay(readInUse(), no)) return
     let after: Entry | undefined
     const saved = update((s) => {
       const next = startDrawing(s, no)
@@ -584,6 +825,11 @@ function Closed({ entry }: { entry: Entry }) {
         {status !== 'drawing' && drawn > 0 && (
           <Link to={prizesPath(no)} replace className="button button--line">
             뽑은 상품 보기
+          </Link>
+        )}
+        {canAddMissed(state, entry) && (
+          <Link to={missedPath(no)} replace className="button button--line">
+            {ADD_TITLE}
           </Link>
         )}
         <Link to={ROUTES.staff.path} replace className="button button--line">

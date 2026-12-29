@@ -7,7 +7,7 @@ import { PRIZES_10, PRIZES_500 } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
 import { lookAt, openWindow } from '../../tests/windows'
 import { openNextRound } from '../domain/event'
-import { acceptEntry, addEntry, closeResult, drawForEntry, drawRest, judgeAndStart, startDrawing } from '../domain/entry'
+import { acceptEntry, addEntry, closeResult, drawForEntry, drawRest, judgeAndStart, postponeDrawing, startDrawing } from '../domain/entry'
 import { givePrizes } from '../domain/payout'
 import type { AppState, DrawRecord } from '../domain/types'
 import { STORAGE_KEY, saveState } from '../storage/store'
@@ -229,6 +229,85 @@ describe('지급 취소', () => {
     await userEvent.click(main()!)
     expect(givenTimes()).toEqual([null, null, null, null])
     expect(group('상품 지급 1팀')).toEqual(['1번 4개 남음'])
+  })
+
+  it('모두 지급을 잘못 눌렀으면 한 번에 되돌린다. 그 전에 따로 준 상품은 그대로다 [확정 2026-12-29]', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T15:20') })
+    const once = givePrizes(FOUR, 1, new Date('2026-12-21T15:12').toISOString(), { key: '4:스낵', count: 1 })!
+    show(once)
+    expect(screen.queryByRole('button', { name: '모두 지급 취소' })).not.toBeInTheDocument()
+    await press('남은 3개 모두 지급')
+    await press('모두 지급 취소')
+    const dialog = screen.getByRole('dialog', { name: '오후 3:20에 준 상품 3개의 지급을 모두 취소할까요?' })
+    expect(dialog).toHaveTextContent('볼러가 이미 받아 갔다면 취소하지 마세요. 그 전에 따로 준 상품은 그대로예요.')
+    await press('모두 지급 취소하기')
+    expect(givenTimes()).toEqual(once.draws.map((d) => d.givenAt))
+    // 누른 자리에는 '직원 화면으로'가 남아 있어, 나가려고 눌러도 도로 지급하지 않는다
+    expect(document.querySelector('.action-bar .action-next')).toHaveTextContent('직원 화면으로')
+    expect(screen.queryByRole('button', { name: '모두 지급 취소' })).not.toBeInTheDocument()
+    expect(bar()).toHaveTextContent('남은 상품 3개')
+    await link('직원 화면으로')
+    await act(() => new Promise((r) => setTimeout(r, 200)))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('한 줄이라도 되돌려 줄 상품이 남으면 한 번에 취소하는 버튼은 없다', async () => {
+    show(won([['스낵', 4], ['볼', 1], ['가방', 2]]))
+    await press('남은 3개 모두 지급')
+    expect(button('모두 지급 취소')).toBeInTheDocument()
+    await press('볼 지급 취소')
+    await press('지급 취소하기')
+    expect(screen.queryByRole('button', { name: '모두 지급 취소' })).not.toBeInTheDocument()
+  })
+
+  it('전에 모두 준 번호를 보기만 하고 나가면 방금 준 것처럼 알리지 않는다', async () => {
+    show(givePrizes(FOUR, 1, NOW)!)
+    await link('직원 화면으로')
+    await act(() => new Promise((r) => setTimeout(r, 200)))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('한 가지만 준 번호에는 그 줄의 지급 취소만 있다', () => {
+    show(givePrizes(won([['스낵', 4], ['스낵', 4]]), 1, NOW)!)
+    expect(button('스낵 2개 지급 취소')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '모두 지급 취소' })).not.toBeInTheDocument()
+  })
+
+  it('저장하지 못하면 모두 지급을 취소하지 않고 알린다', async () => {
+    show(givePrizes(FOUR, 1, NOW)!)
+    breakStorage()
+    await press('모두 지급 취소')
+    await press('모두 지급 취소하기')
+    expect(givenTimes()).not.toContain(null)
+    expect(within(document.querySelector('.action-bar') as HTMLElement).getByRole('alert')).toHaveTextContent('저장하지 못했어요')
+  })
+
+  it('모두 준 뒤 직원 화면이 어느 번호에 몇 개를 주었고 어디에서 되돌리는지 알린다', async () => {
+    show(FOUR)
+    await press('남은 4개 모두 지급')
+    await link('직원 화면으로')
+    expect(
+      await screen.findByText('1번의 상품 4개를 모두 지급했어요. 잘못 눌렀다면 ‘끝난 번호’의 1번에서 취소할 수 있어요.'),
+    ).toHaveAttribute('role', 'status')
+    await press('끝난 번호 1개')
+    await link(/^1번/)
+    expect(button('모두 지급 취소')).toBeInTheDocument()
+    // 지난 기록을 보기만 하고 나가면 방금 준 것처럼 알리지 않는다
+    await link('직원 화면으로')
+    await act(() => new Promise((r) => setTimeout(r, 200)))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('남은 장수가 있는 번호는 뽑기 대기에서 되돌린다고 알린다', async () => {
+    const kept = postponeDrawing(drawForEntry(drawing(3, openEvent(PRIZES_500)), NOW)!, 1)!
+    show(kept)
+    await press('남은 1개 지급')
+    await link('직원 화면으로')
+    expect(await screen.findByText(/잘못 눌렀다면 ‘뽑기 대기’의 1번에서 취소할 수 있어요\.$/)).toBeInTheDocument()
+    expect(group('뽑기 대기 1팀')).toEqual(['1번 2장'])
+    await link('1번 2장')
+    await link('뽑은 상품 보기')
+    expect(button(/지급 취소$/)).toBeInTheDocument()
   })
 
   it('줄 상품이 남아 있던 번호는 지급을 취소해도 모두 지급이 제자리에 있다', async () => {

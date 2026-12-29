@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { PrizeTable } from '../components/PrizeTable'
 import { useIdle } from '../components/useIdle'
@@ -22,11 +23,11 @@ const TABLES: readonly (readonly Grade[])[] = [
 const NOTICE: Record<Exclude<EventStatus, 'open' | 'preparing'>, { title: string; text: string }> = {
   paused: {
     title: '잠시 멈췄어요',
-    text: '다시 열리면 도전하고 캡슐을 뽑을 수 있어요. 남은 뽑기권도 그때 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요. 궁금한 점은 직원에게 물어봐 주세요.',
+    text: '볼링을 마쳤거나 받을 상품이 있으면 직원에게 번호를 말해 주세요. 남은 뽑기권은 다시 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.',
   },
   'awaiting-round': {
     title: '1등이 모두 나왔어요',
-    text: '캡슐통을 새로 채워 다음 회차를 준비하고 있어요. 남은 뽑기권은 새 회차가 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.',
+    text: '캡슐통을 새로 채워 다음 회차를 준비하고 있어요. 볼링을 마쳤거나 받을 상품이 있으면 직원에게 번호를 말해 주세요. 남은 뽑기권은 새 회차가 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.',
   },
 }
 
@@ -47,6 +48,14 @@ export default function CounterHome() {
     else window.scrollTo(0, 0)
   })
 
+  // 읽던 중에 이벤트를 멈추거나 다시 시작하면 맨 위의 안내부터 보이게 올린다
+  const lastStatus = useRef(status)
+  useLayoutEffect(() => {
+    if (lastStatus.current === status) return
+    lastStatus.current = status
+    window.scrollTo(0, 0)
+  }, [status])
+
   if (status === 'preparing' || box === null) {
     return (
       <section className="page-stack counter-page">
@@ -64,6 +73,13 @@ export default function CounterHome() {
   return (
     <div className={open ? 'counter-page page-with-bar' : 'counter-page'}>
       <div className="page-stack">
+        {/* 제목보다 위, 화면 맨 위에 [확정 2026-12-17] */}
+        {notice && (
+          <section className="card counter-notice" aria-labelledby="counter-notice-title">
+            <h2 id="counter-notice-title">{notice.title}</h2>
+            <p>{notice.text}</p>
+          </section>
+        )}
         <div>
           <h1 className="page-title">{ROUTES.guide.title}</h1>
           <p className="prize-left">
@@ -75,13 +91,6 @@ export default function CounterHome() {
           </p>
         </div>
 
-        {notice && (
-          <section className="card counter-notice" aria-labelledby="counter-notice-title">
-            <h2 id="counter-notice-title">{notice.title}</h2>
-            <p>{notice.text}</p>
-          </section>
-        )}
-
         <div className="prize-tables">
           {TABLES.filter((grades) => box.prizes.some((p) => grades.includes(p.grade))).map((grades) => (
             // 아주 좁거나 크게 확대하면 표만 카드 안에서 옆으로 움직인다 (볼러 앱과 같음)
@@ -92,9 +101,12 @@ export default function CounterHome() {
         </div>
       </div>
 
-      {/* 진행 중일 때만 도전할 수 있다 */}
+      {/* 진행 중일 때만 도전할 수 있다. 볼링을 마친 팀이 여기로 왔으면 첫 화면의 '성공 인증하기'로 돌아갈 수 있어야 한다 [제안 2026-12-30] */}
       {open && (
-        <div className="action-bar counter-bar">
+        <div className="action-bar join-bar">
+          <Link to={ROUTES.home.path} replace className="button button--line">
+            처음으로
+          </Link>
           <Link to={ROUTES.join.path} replace className="button button--accent action-next">
             도전하기
           </Link>

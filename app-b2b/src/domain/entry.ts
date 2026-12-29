@@ -4,7 +4,7 @@
 import { drawCapsule } from './capsule'
 import { kindsToAsk, raisedScore } from './score'
 import { DRAWS_PER_MISSION, isSameRules } from './setup'
-import type { AppState, DrawRecord, Entry, EventSetup, Mission, Player, PlayerKind } from './types'
+import type { AppState, DrawRecord, EarlyHidden, Entry, EventSetup, Mission, Player, PlayerKind } from './types'
 
 /** 번호 하나로 접수할 수 있는 팀 인원 [제안] */
 export const MAX_PLAYERS = 6
@@ -14,7 +14,7 @@ export const MAX_HIDDEN_REPEAT = 10
 
 // ── 뽑기권 계산 ──────────────────────────────────────
 
-/** 직원이 점수판을 보고 누른 결과 */
+/** 직원이 포스기를 보고 누른 결과 */
 export type Judgement = {
   /** 팀 합계가 달성 점수를 통과했는지 */
   passed: boolean
@@ -150,8 +150,26 @@ export function cancelEntry(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['waiting', 'bowling'], () => ({ status: 'cancelled' }))
 }
 
+/** 볼링 중에 확인받은 히든 미션이 모두 몇 번인지 */
+export const earlyTimes = ({ early }: Entry): number => (early ? early.solo.flat().length + early.team.length : 0)
+
 /**
- * 성공 여부를 저장하고 뽑기권을 계산한다. 첫 뽑기 전까지는 다시 눌러 고칠 수 있다.
+ * 볼링 중에 성공한 히든 미션을 바로 적어 둔다 [확정 2026-12-29]: 퍼펙트와 칠 텐은 성공하는 즉시 직원에게 확인받는다.
+ * 뽑기권은 볼링을 마치고 달성 점수를 통과해야 받는다. 다시 적으면 앞에 적은 것을 바꾸고, 하나도 없으면 지운다
+ */
+export function recordHidden(state: AppState, no: number, { solo, team }: EarlyHidden): AppState | null {
+  return changeEntry(state, no, ['bowling'], (entry) => {
+    const setup = setupOf(state, entry)
+    const people = entry.players.length
+    if (solo.length !== people || !solo.every((ids) => areHidden(setup, ids, 'solo'))) return null
+    if (!areHidden(setup, team, 'team') || (team.length > 0 && people < 2)) return null
+    const any = solo.flat().length + team.length > 0
+    return { early: any ? { solo: solo.map((ids) => [...ids]), team: [...team] } : undefined }
+  })
+}
+
+/**
+ * 성공 여부를 저장하고 뽑기권을 계산한다. 첫 뽑기 전까지는 다시 눌러 고칠 수 있다. 그 뒤에는 빠진 것만 더한다 (addMissed).
  * 한 장도 뽑지 않고 장수를 잘못 취소했을 때도 다시 누르면 되살아난다.
  * 0장이면 뽑을 것이 없으므로 바로 완료가 된다.
  */
@@ -182,6 +200,7 @@ export function judgeEntry(state: AppState, no: number, judgement: Judgement): A
 /**
  * 성공 확인을 지우고 볼링 중으로 되돌린다 [제안]. 아직 치고 있는 다른 팀의 번호에 잘못 눌렀을 때 쓴다.
  * 남겨 두면 그 팀이 돌아왔을 때 남의 결과가 눌린 채로 보인다. 한 장이라도 뽑으면 할 수 없다.
+ * 볼링 중에 확인받은 히든 미션(early)은 그 팀의 것이므로 남긴다.
  */
 export function clearJudgement(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['ready', 'drawing', 'done'], (entry) =>
@@ -199,12 +218,63 @@ export function clearJudgement(state: AppState, no: number): AppState | null {
 }
 
 /**
- * 성공 여부를 저장하고 바로 뽑기를 시작한다 (성공 확인의 "5장 뽑기 시작"). 이미 저장한 번호를 직원 화면에서 시작하는 것은 startDrawing.
+ * 성공 여부를 저장하고 바로 뽑기를 시작한다 (성공 확인의 '인증 확인' [확정 2026-12-29]). 이미 저장한 번호를 직원 화면에서 시작하는 것은 startDrawing.
  * 0장이거나 지금 뽑을 수 없는 때(멈춤, 다른 팀이 뽑는 중)에는 저장만 한다. 어느 쪽인지는 번호의 상태로 안다.
  */
 export function judgeAndStart(state: AppState, no: number, judgement: Judgement): AppState | null {
   const judged = judgeEntry(state, no, judgement)
   return judged && (startDrawing(judged, no) ?? judged)
+}
+
+/**
+ * 뽑기 시작한 뒤에 빠진 성공을 더할 수 있는 번호인지 [확정 2026-12-29].
+ * 달성 점수를 통과했고, 골랐는데 성공으로 누르지 않은 사이드 미션이나 더 인정할 히든 미션이 있어야 한다
+ */
+export function canAddMissed(state: AppState, entry: Entry): boolean {
+  if (entry.drawn === 0 || entry.passed !== true || entry.status === 'cancelled') return false
+  const { missions } = setupOf(state, entry)
+  const isLeft = (m: Mission, ids: readonly string[]) => timesOf(ids, m.id) < timesAllowed(m)
+  return missions.some((m) => {
+    if (m.kind === 'team') return entry.players.length > 1 && isLeft(m, entry.teamSucceeded)
+    return entry.players.some((p) => (m.kind === 'solo' || p.picks.includes(m.id)) && isLeft(m, p.succeeded))
+  })
+}
+
+/**
+ * 확인할 때 빠뜨린 성공을 더한다 [확정 2026-12-29]. 뽑는 중이거나 다 뽑은 뒤에도 할 수 있고, 뽑기권이 그만큼 늘어난다.
+ * 이미 인정한 성공을 빼거나, 볼러가 미리 고르지 않은 사이드 미션을 더할 수는 없다. 더한 것이 없으면 null.
+ * 다 뽑은 번호는 뽑기 대기로 돌아가고, 떠 있던 그 번호의 결과 화면은 닫힌다.
+ * 마지막 1등을 뽑은 팀의 결과만 그대로 둔다: 새 회차를 열 때까지 더 뽑을 수 없고, 늘어난 장수도 거기에 보관했다고 나온다
+ */
+export function addMissed(state: AppState, no: number, { succeeded, teamSucceeded }: Omit<Judgement, 'passed'>): AppState | null {
+  const added = changeEntry(state, no, ['ready', 'drawing', 'done'], (entry) => {
+    const setup = setupOf(state, entry)
+    const { players } = entry
+    if (entry.drawn === 0 || entry.passed !== true || succeeded.length !== players.length) return null
+    const keeps = (after: readonly string[], before: readonly string[]) =>
+      before.every((id) => timesOf(after, id) >= timesOf(before, id))
+    if (!players.every((p, i) => keeps(succeeded[i], p.succeeded) && isPlayerSuccess(setup, p, succeeded[i]))) return null
+    if (!keeps(teamSucceeded, entry.teamSucceeded) || !areHidden(setup, teamSucceeded, 'team')) return null
+    if (teamSucceeded.length > 0 && players.length < 2) return null
+
+    const count = (ids: readonly (readonly string[])[], team: readonly string[]) =>
+      countAward(setup, { passed: true, succeeded: ids, teamSucceeded: team }).total
+    const more = count(succeeded, teamSucceeded) - count(players.map((p) => p.succeeded), entry.teamSucceeded)
+    if (more < 1) return null
+    return {
+      status: entry.status === 'drawing' ? 'drawing' : 'ready',
+      players: players.map((p, i) => ({ ...p, succeeded: [...succeeded[i]] })),
+      teamSucceeded: [...teamSucceeded],
+      awarded: entry.awarded + more,
+    }
+  })
+  return added && added.resultNo === no && state.status !== 'awaiting-round' ? closeResult(added) : added
+}
+
+/** 빠진 성공을 더하고 바로 이어서 뽑는다. 지금 뽑을 수 없으면 더하기만 한다 */
+export function addMissedAndStart(state: AppState, no: number, marks: Omit<Judgement, 'passed'>): AppState | null {
+  const added = addMissed(state, no, marks)
+  return added && (startDrawing(added, no) ?? added)
 }
 
 // ── 뽑기 ─────────────────────────────────────────────

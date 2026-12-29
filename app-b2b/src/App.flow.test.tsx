@@ -1,7 +1,10 @@
 // Task 18 완료 확인: 준비부터 새 회차까지 실제 앱을 눌러 한 번에 진행한다 (캡슐 500개 통 [확정 2026-12-22]).
 // 화면에 보이는 상품을 손으로 세듯 따로 세고, 남은 캡슐, 장수, 지급 기록이 그 값과 같은지 본다.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { lookAt } from '../tests/windows'
 import {
+  askClaim,
+  atWelcome,
   barText,
   capsulesLeft,
   drawAll,
@@ -24,6 +27,7 @@ import {
   wonPrizes,
 } from '../tests/drive'
 import { PRIZES_500, pickLast, seededRandom } from '../tests/fixtures/capsule'
+import { END_MS } from './components/EndPage'
 
 beforeEach(() => {
   localStorage.clear()
@@ -69,7 +73,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   const checkHome = () => {
     const left = 500 - out.length
     // 달성 점수는 1등이 나올 때마다 1인당 5점씩 오른다. 진행 중에만 대기 화면이 나온다
-    if (has('화면을 누르면 시작해요')) expect(textOf('.welcome-score')).toBe(`달성 점수: 1인 기준 ${350 + 5 * firstGrade}점`)
+    if (atWelcome()) expect(textOf('.welcome-score')).toBe(`달성 점수: 1인 기준 ${350 + 5 * firstGrade}점`)
     expect(capsulesLeft()).toEqual([left, 500])
     const row = (remaining: number, total: number) => [remaining, total, `${((remaining / left) * 100).toFixed(1)}%`]
     const rows = PRIZES_500.map((p) => ({ ...p, left: p.quantity - countOf(out, p.name) }))
@@ -90,13 +94,20 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     expect(capsulesLeft()).toEqual([500 - out.length, 500])
     return fresh.length
   }
-  /** 직원: 접수하고 볼링을 친 뒤 '통과'까지 누른다 */
+  /** 직원이 접수하고, 볼링을 친 볼러가 인증을 요청하면, 직원이 '통과'까지 누른다 */
   const passScore = (no: string) => {
     goStaff()
     pressIn('접수 대기', no)
     press('접수하기')
+    lookAt('bowler')
+    wait(END_MS)
+    askClaim(no)
+    expect(title()).toBe(`${no} 직원이 확인하고 있어요`)
+    goStaff()
+    expect(screenText()).toContain(`${no}이 인증을 기다려요`)
+    press('성공 확인')
     wait(500)
-    pressIn('볼링 중', no)
+    expect(title()).toContain(`${no} 성공 확인`)
     press('통과')
   }
   /** 직원: 그 번호의 상품을 모두 준다. 화면의 상품과 개수가 손으로 센 값과 같아야 한다 */
@@ -128,7 +139,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   expect(textOf('#check-score-rule')).toContain('670점 이상 팀 2게임 합계')
   press('더블 스타트')
   expect(barText()).toContain('기본 4 + 사이드 1 = 5장')
-  press('5장 뽑기 시작')
+  press('인증 확인')
   goBowler()
   drawOne()
   drawOne()
@@ -167,7 +178,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     // 번호를 받을 때의 점수. 이 팀이 뽑는 동안에는 오르지 않는다
     expect(textOf('#check-score-rule strong')).toBe(`${(6 * (350 + 5 * firstGrade)).toLocaleString('ko-KR')}점 이상`)
     expect(barText()).toBe('기본 12 + 사이드 0 = 12장')
-    press('12장 뽑기 시작')
+    press('인증 확인')
     goBowler()
     if (firstGrade < 6) drawAll()
     else {
@@ -198,7 +209,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   // ── 마지막 1등: 4장 중 2장째에 나와 2장이 남는다
   const last = getNumber([[], []])
   passScore(last)
-  press('4장 뽑기 시작')
+  press('인증 확인')
   goBowler()
   random = pickLast
   drawOne()
