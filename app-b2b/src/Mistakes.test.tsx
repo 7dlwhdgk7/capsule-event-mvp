@@ -179,8 +179,17 @@ describe('계속 두드리기 (태블릿)', () => {
     expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0 })
   })
 
+  it("뽑기 대기의 '뽑기 시작'을 세 번 눌러도 그 자리에 나온 '성공 확인으로 돌아가기'는 눌리지 않는다", () => {
+    show(judgeEntry(BOWLING, 1, PASS)!, '/staff')
+    const start = button('1번 2장 뽑기 시작')
+    tapAt([0, 200, 400], () => (start.isConnected ? start : button('성공 확인으로 돌아가기')))
+    expect(title()).toBe('직원 화면')
+    expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0, voided: 0 })
+  })
+
   it('확인 창을 읽기 전에 취소되지 않는다', () => {
     show(pauseEvent(judgeEntry(BOWLING, 1, PASS)!)!, '/staff')
+    fireEvent.click(button('영업을 끝낼 때'))
     const target = () => {
       const dialog = document.querySelector<HTMLElement>('dialog[open]')
       return dialog ? within(dialog).getByRole('button', { name: '2장 취소하기' }) : button('남은 뽑기권 2장 모두 취소')

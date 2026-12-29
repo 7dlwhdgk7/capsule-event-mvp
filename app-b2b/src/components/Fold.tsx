@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { isFirstPress } from './press'
 
-// 접어 두고 눌러서 펼치는 칸 (미션 고르기와 직원 화면의 히든 미션, 끝난 번호, 뽑기 화면).
+// 접어 두고 눌러서 펼치는 칸 (미션 고르기와 성공 확인의 히든 미션, 직원 화면의 끝난 번호와 영업을 끝낼 때, 뽑기 화면 등).
 // locked 면 펼치지 않고, 누르면 까닭을 알리게 onLocked 를 부른다.
 export function Fold({
   title,

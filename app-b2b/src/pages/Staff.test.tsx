@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRIZES_10, PRIZES_500, pickFirst } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
 import { lookAt, openWindow } from '../../tests/windows'
+import indexCss from '../index.css?raw'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { acceptEntry, addEntry, cancelEntry, closeResult, drawForEntry, judgeAndStart, judgeEntry, pauseEvent, voidTickets } from '../domain/entry'
 import { cancelOpen, changeSetup, openEvent as openAgain } from '../domain/event'
@@ -85,6 +86,36 @@ describe('직원 화면', () => {
     expect(group('뽑기 대기 1팀')).toEqual(['2번 4장'])
     expect(group('상품 지급 0팀')).toEqual([])
     expect(screen.queryByRole('button', { name: /^끝난 번호/ })).not.toBeInTheDocument()
+    // 카운터에 와 있는 팀이 먼저, 치는 중인 팀이 마지막 [확정 2026-12-29]
+    expect([...document.querySelectorAll('.staff-group h2')].map((h) => h.textContent)).toEqual([
+      '접수 대기 1팀',
+      '뽑기 대기 1팀',
+      '상품 지급 0팀',
+      '볼링 중 1팀',
+    ])
+  })
+
+  it('태블릿은 앞의 세 묶음을 왼쪽에, 볼링 중을 오른쪽에 둔다 [확정 2026-12-29]. 더 넓으면 세 칸, 네 칸', () => {
+    show(BOWLING)
+    expect([...document.querySelectorAll('.staff-groups > section')].map((s) => s.className.split('staff-group--')[1])).toEqual([
+      'waiting',
+      'ready',
+      'prizes',
+      'bowling',
+    ])
+    /** 그 너비부터의 규칙 가운데 묶음 자리를 정하는 것 */
+    const at = (width: number) =>
+      indexCss
+        .replaceAll('\r\n', '\n')
+        .split(`@media (min-width: ${width}px) {\n`)
+        .map((rest) => rest.split('\n}\n')[0])
+        .find((rules) => rules.includes('.staff-groups {'))!
+    expect(at(768)).toMatch(/\.staff-groups \{\s+grid-template-columns: repeat\(2,/)
+    expect(at(768)).toMatch(/--bowling \{\s+grid-area: 1 \/ 2 \/ span 3;/)
+    expect(at(1024)).toMatch(/\.staff-groups \{\s+grid-template-columns: repeat\(3,/)
+    expect(at(1024)).toMatch(/--bowling \{\s+grid-area: 1 \/ 3 \/ span 2;/)
+    expect(at(1200)).toMatch(/\.staff-groups \{\s+grid-template-columns: repeat\(4,/)
+    expect(at(1200)).toMatch(/--bowling \{\s+grid-area: 1 \/ 4;/)
   })
 
   it('팀이 없으면 묶음마다 없다고 알린다', () => {
@@ -233,6 +264,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     await press('다시 시작')
     expect(eventState()).toHaveTextContent('이벤트가 멈춰 있어요.')
     expect(eventState()).toHaveTextContent('저장하지 못했어요. 화면 위의')
+    await press('영업을 끝낼 때')
     await press('남은 뽑기권 4장 모두 취소')
     await pressIn(dialog(), '4장 취소하기')
     expect(screen.getAllByText(/^저장하지 못했어요\. 화면 위의/)).toHaveLength(2)
@@ -256,7 +288,13 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     const one = judgeEntry(BOWLING, 1, { ...PASS_ONLY, succeeded: [[]] })!
     show(pauseEvent(drawForEntry(judgeAndStart(one, 2, PASS_ONLY)!, NOW, pickFirst)!)!)
     const closing = screen.getByRole('region', { name: '영업을 끝낼 때' })
-    expect(closing).toHaveTextContent('뽑기권은 그날까지만 쓸 수 있어요.')
+    // 바쁜 시간에 잘못 누르지 않게 접어 둔다 [확정 2026-12-29]
+    expect(within(closing).getByText(/^뽑기권은 그날까지만 쓸 수 있어요/)).not.toBeVisible()
+    expect(within(closing).queryByRole('button', { name: /모두 취소/ })).not.toBeInTheDocument()
+    // 접혀 있어도 화면 읽기 프로그램이 제목으로 찾을 수 있다
+    expect(within(closing).getByRole('heading', { level: 2, name: '영업을 끝낼 때' })).toBeInTheDocument()
+    await pressIn(closing, '영업을 끝낼 때')
+    expect(within(closing).getByText(/^뽑기권은 그날까지만 쓸 수 있어요/)).toBeVisible()
     await pressIn(closing, '남은 뽑기권 5장 모두 취소')
     expect(dialog()).toHaveTextContent('뽑기 대기 2팀의 뽑기권이에요. 오늘 영업이 끝났는지 확인해 주세요. 이미 뽑은 상품은 그대로 남아요.')
     // 한 장도 뽑지 않은 번호는 실제로 되살릴 수 있으므로 나누어 알린다
@@ -285,6 +323,7 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     ['새 회차를 기다리는 동안', AWAITING, 1],
   ])('영업을 끝낼 때 칸은 %s도 나온다', async (_, state, tickets) => {
     show(state)
+    await press('영업을 끝낼 때')
     await press(`남은 뽑기권 ${tickets}장 모두 취소`)
     await pressIn(dialog(), `${tickets}장 취소하기`)
     expect(saved().status).toBe(state.status)
@@ -294,6 +333,83 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
   it('남은 뽑기권이 없으면 영업을 끝낼 때 칸이 없고, 뽑는 중인 팀의 장수는 넣지 않는다', () => {
     show(TWO_DRAWING)
     expect(screen.queryByRole('region', { name: '영업을 끝낼 때' })).not.toBeInTheDocument()
+  })
+})
+
+describe('뽑기 대기에서 바로 시작하기 [확정 2026-12-29]', () => {
+  const starts = () => within(screen.getByRole('region', { name: /^뽑기 대기/ })).queryAllByRole('button').map((b) => b.getAttribute('aria-label'))
+
+  it('기다리는 순서와 관계없이 번호 옆에서 한 번에 시작하고, 끝나면 시작했다는 말을 거둔다', async () => {
+    show(judgeEntry(judgeEntry(BOWLING, 2, PASS_ONLY)!, 3, PASS_ONLY)!)
+    expect(starts()).toEqual(['2번 4장 뽑기 시작', '3번 4장 뽑기 시작'])
+    // 장수는 번호 옆에 있어 버튼에는 짧게 적는다
+    expect(button('3번 4장 뽑기 시작')).toHaveTextContent(/^뽑기 시작$/)
+    await press('3번 4장 뽑기 시작')
+    expect(title()).toBe('직원 화면')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(entry(3).status).toBe('drawing')
+    expect(screen.getByRole('status')).toHaveTextContent('3번의 뽑기를 시작했어요. 볼러용 화면에서 4장을 뽑아요.')
+    expect(screen.getByRole('status')).toHaveFocus()
+    expect(screen.getByRole('region', { name: '3번 뽑는 중' })).toBeInTheDocument()
+    // 뽑는 팀이 있으면 다른 팀은 시작할 수 없다. 번호는 그대로 보인다
+    expect(starts()).toEqual([])
+    expect(group('뽑기 대기 1팀')).toEqual(['2번 4장'])
+    lookAt('bowler')
+    expect(title()).toBe('3번 성공 확인 뽑기권 4장')
+
+    lookAt('operator')
+    await press('남은 4장 취소')
+    await pressIn(dialog(), '4장 취소하기')
+    expect(screen.getByRole('status')).toHaveTextContent('3번의 남은 뽑기권 4장을 취소했어요.')
+    expect(starts()).toEqual(['2번 4장 뽑기 시작'])
+  })
+
+  it('시작했다는 말은 그 팀이 다 뽑으면 사라진다', async () => {
+    show(judgeEntry(BOWLING, 2, PASS_ONLY)!)
+    await press('2번 4장 뽑기 시작')
+    expect(screen.getByRole('status')).toHaveTextContent('2번의 뽑기를 시작했어요.')
+    // 볼러용 화면에서 다 뽑아 저장했다
+    act(() => {
+      saveState(closeResult([1, 2, 3, 4].reduce((s) => drawForEntry(s, NOW, pickFirst)!, saved())))
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY }))
+    })
+    expect(screen.getByRole('region', { name: '2번 뽑기 끝' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('뽑다가 멈춘 팀은 이어서 뽑는다. 멈춰 있는 동안에는 버튼이 없다', async () => {
+    show(pauseEvent(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)!)
+    expect(group('뽑기 대기 1팀')).toEqual(['2번 3장'])
+    expect(starts()).toEqual([])
+    await press('다시 시작')
+    expect(starts()).toEqual(['2번 3장 이어서 뽑기'])
+    // 막 나온 버튼은 잠깐 받지 않는다
+    await act(() => new Promise((done) => setTimeout(done, 450)))
+    expect(button('2번 3장 이어서 뽑기')).toHaveTextContent(/^이어서 뽑기$/)
+    await press('2번 3장 이어서 뽑기')
+    expect(entry(2)).toMatchObject({ status: 'drawing', drawn: 1 })
+    lookAt('bowler')
+    expect(title()).toBe('2번 캡슐 뽑기')
+  })
+
+  it('새 회차를 기다리는 동안에는 버튼이 없다', () => {
+    show(AWAITING)
+    expect(group('뽑기 대기 1팀')).toEqual(['1번 1장'])
+    expect(starts()).toEqual([])
+  })
+
+  it('저장하지 못하면 시작하지 않고 그 번호 아래에 알린다', async () => {
+    const ready = judgeEntry(BOWLING, 2, PASS_ONLY)!
+    show(ready)
+    const broken = breakStorage()
+    await press('2번 4장 뽑기 시작')
+    const waiting = screen.getByRole('region', { name: /^뽑기 대기/ })
+    expect(within(waiting).getByRole('alert')).toHaveTextContent('저장하지 못했어요. 화면 위의')
+    expect(screen.queryByRole('region', { name: '2번 뽑는 중' })).not.toBeInTheDocument()
+    expect(saved()).toEqual(ready)
+    broken.mockRestore()
+    await press('다시 저장하기')
+    expect(within(waiting).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 

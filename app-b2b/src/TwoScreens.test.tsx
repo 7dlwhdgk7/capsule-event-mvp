@@ -143,6 +143,70 @@ describe('번호와 접수', () => {
     expect(within(group('접수 대기')).getByRole('link')).toHaveTextContent(/^1번 1명$/)
   })
 
+  it('지운 기록을 되돌려 예전 번호가 돌아온 것은 새 번호로 알리지 않는다', () => {
+    start(addEntry(OPEN, [[]], new Date().toISOString())!)
+    wait(180_000)
+    lookAt('operator')
+    const before = saved()
+    act(() => void saveState({ ...before, entries: [] }))
+    sync()
+    act(() => void saveState(before))
+    sync()
+    expect(within(group('접수 대기')).getByRole('link')).toHaveTextContent(/^1번 1명$/)
+    expect(document.querySelector('[data-alert="new-number"]')).toBeEmptyDOMElement()
+  })
+
+  it("직원이 다른 화면을 보고 있어도 오른쪽 위 '직원 화면' 버튼에 접수를 기다리는 팀 수가 나온다 [확정 2026-12-29]", () => {
+    start(BOWLING)
+    lookAt('operator')
+    follow(/^1번/)
+    expect(title()).toBe('1번 성공 확인 1명')
+    const back = () => screen.getByRole('link', { name: /^직원 화면/ })
+    const alert = () => document.querySelector('[data-alert="new-number"]')
+    // 기다리는 팀이 없으면 적지 않는다
+    expect(back()).toHaveAccessibleName('직원 화면')
+    fireEvent.click(screen.getByRole('radio', { name: '통과' }))
+    lookAt('bowler')
+    getNumber()
+
+    lookAt('operator')
+    expect(back()).toHaveAccessibleName('직원 화면 접수 대기 1팀')
+    expect(screen.getByText('접수 대기 1팀')).toHaveClass('work-count--new')
+    expect(alert()).toHaveTextContent('2번이 접수 대기에 들어왔어요.')
+    // 하던 일은 그대로다
+    expect(screen.getByRole('radio', { name: '통과' })).toBeChecked()
+    // 새 번호를 접수하면 앞서 기다리던 팀이 있어도 밝은 표시는 없다
+    lookAt('bowler')
+    press('처음으로')
+    wait(120_000)
+    lookAt('operator')
+    expect(screen.getByText('접수 대기 1팀')).not.toHaveClass('work-count--new')
+    lookAt('bowler')
+    getNumber()
+    lookAt('operator')
+    expect(screen.getByText('접수 대기 2팀')).toHaveClass('work-count--new')
+    act(() => {
+      saveState(acceptEntry(saved(), 3)!)
+      sync()
+    })
+    expect(screen.getByText('접수 대기 1팀')).not.toHaveClass('work-count--new')
+    expect(alert()).toBeEmptyDOMElement()
+    // 새 번호 표시는 1~2분 뒤에 사라지고, 접수할 때까지 팀 수는 남는다
+    wait(120_000)
+    expect(back()).toHaveAccessibleName('직원 화면 접수 대기 1팀')
+    expect(screen.getByText('접수 대기 1팀')).not.toHaveClass('work-count--new')
+
+    fireEvent.click(back())
+    sync()
+    // 직원 화면에는 묶음에 적혀 있다
+    expect(screen.queryByRole('link', { name: /^직원 화면/ })).not.toBeInTheDocument()
+    follow(/^2번/)
+    press('접수하기')
+    expect(alert()).toBeEmptyDOMElement()
+    follow(/^1번/)
+    expect(back()).toHaveAccessibleName('직원 화면')
+  })
+
   it('접수하면 볼러용 화면이 접수됐다고 바뀌고, 5초 뒤 첫 화면으로 돌아간다', () => {
     start(OPEN)
     getNumber()
@@ -343,6 +407,8 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     expect(group('뽑기 대기')).toHaveTextContent(
       '볼러용 화면에서 다른 팀이 고르는 중이라 아직 시작할 수 없어요. 볼러용 화면이 비면 시작해 주세요.',
     )
+    // 시작할 수 없는 동안에는 번호 옆에도 버튼이 없다
+    expect(within(group('뽑기 대기')).queryByRole('button')).not.toBeInTheDocument()
 
     lookAt('bowler')
     expect(button('더블 스타트')).toHaveAttribute('aria-pressed', 'true')
@@ -350,11 +416,13 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     press('번호 받기')
     lookAt('operator')
     expect(group('뽑기 대기')).toHaveTextContent('볼러용 화면에 2번이 떠 있어 아직 시작할 수 없어요. 2번을 접수한 뒤에 시작해 주세요.')
+    expect(within(group('뽑기 대기')).queryByRole('button')).not.toBeInTheDocument()
 
     // 접수하면 '접수됐어요'가 떠 있어도 바로 시작할 수 있다
     follow(/^2번/)
     press('접수하기')
     expect(group('뽑기 대기')).not.toHaveTextContent('시작할 수 없어요')
+    expect(button('1번 2장 뽑기 시작')).toBeInTheDocument()
     follow(/^1번 2장/)
     press('2장 뽑기 시작')
     lookAt('bowler')
@@ -368,6 +436,17 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     localStorage.setItem(IN_USE_KEY, JSON.stringify({ at: 'choosing' }))
     fireEvent.click(button('2장 뽑기 시작'))
     expect(entry(1).status).toBe('ready')
+  })
+
+  it('뽑기 대기의 뽑기 시작도 누르는 순간에 한 번 더 본다', () => {
+    start(judgeEntry(BOWLING, 1, PASS)!)
+    lookAt('operator')
+    localStorage.setItem(IN_USE_KEY, JSON.stringify({ at: 'choosing' }))
+    fireEvent.click(button('1번 2장 뽑기 시작'))
+    expect(entry(1).status).toBe('ready')
+    sync()
+    expect(group('뽑기 대기')).toHaveTextContent('볼러용 화면에서 다른 팀이 고르는 중이라 아직 시작할 수 없어요.')
+    expect(within(group('뽑기 대기')).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('앞 팀이 캡슐을 다 열 때까지 다음 팀을 시작할 수 없고, 무엇이 나왔는지도 먼저 보이지 않는다', () => {
@@ -390,6 +469,7 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     expect(group('상품 지급')).toHaveTextContent('0팀')
     expect(screen.queryByRole('region', { name: '끝난 번호' })).not.toBeInTheDocument()
     expect(group('뽑기 대기')).toHaveTextContent('1번이 캡슐을 여는 중이라 아직 시작할 수 없어요. 다 연 뒤에 시작해 주세요.')
+    expect(within(group('뽑기 대기')).queryByRole('button')).not.toBeInTheDocument()
 
     lookAt('bowler')
     press('캡슐 열기')
@@ -399,6 +479,20 @@ describe('볼러용 화면을 쓰는 동안에는 뽑기를 기다린다', () =>
     expect(screen.queryByRole('region', { name: '1번 뽑는 중' })).not.toBeInTheDocument()
     expect(within(group('상품 지급')).getByRole('link')).toHaveTextContent('1번 2개 남음')
     expect(group('뽑기 대기')).not.toHaveTextContent('시작할 수 없어요')
+  })
+
+  it("번호를 누르려는 순간 그 자리에 '뽑기 시작'이 나와도 바로 시작되지 않는다", () => {
+    start(judgeEntry(BOWLING, 1, PASS)!)
+    toJoin()
+    lookAt('operator')
+    expect(within(group('뽑기 대기')).queryByRole('button')).not.toBeInTheDocument()
+    localStorage.removeItem(IN_USE_KEY)
+    sync()
+    fireEvent.click(button('1번 2장 뽑기 시작'))
+    expect(entry(1).status).toBe('ready')
+    wait(500)
+    fireEvent.click(button('1번 2장 뽑기 시작'))
+    expect(entry(1).status).toBe('drawing')
   })
 
   it('쓰던 창을 닫거나 새로고침하면 바로 비고, 갑자기 꺼졌던 것은 다시 켤 때 지운다', () => {
@@ -664,6 +758,7 @@ describe('창을 읽는 사이에 볼러가 뽑았을 때', () => {
   it('영업을 끝낼 때: 다른 팀이 캡슐을 여는 중이어도 뽑기 대기의 뽑기권은 취소할 수 있다', () => {
     start(drawForEntry(DRAWING, NOW.toString(), pickLast)!)
     lookAt('operator')
+    press('영업을 끝낼 때')
     press('남은 뽑기권 2장 모두 취소')
     drawMeanwhile()
     confirm('2장 취소하기')

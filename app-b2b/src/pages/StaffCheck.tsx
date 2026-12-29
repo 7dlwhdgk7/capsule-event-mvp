@@ -12,6 +12,7 @@ import { StaffTarget } from '../components/TeamTarget'
 import { inUseText } from '../components/inUseText'
 import type { Wait } from '../components/inUseText'
 import { nameOf } from '../components/missionText'
+import { startedText } from '../components/startedText'
 import { isFirstPress } from '../components/press'
 import { targetNotes } from '../components/targetNotes'
 import {
@@ -158,9 +159,6 @@ function whyNotNow(state: AppState, status: EventStatus, no: number, inUse: InUs
   return inUseText(inUse)
 }
 
-/** 뽑기를 시작한 뒤 직원 화면에 알리는 한 줄. 볼러용 화면은 저절로 뽑기권을 알리는 화면으로 바뀐다 [확정 2026-12-29] */
-const started = (e: Entry) => `${e.no}번의 뽑기를 시작했어요. 볼러용 화면에서 ${ticketsLeft(e)}장을 뽑아요.`
-
 /** 이 미션의 성공 횟수를 times 번으로 맞춘다 */
 const withTimes = (ids: readonly string[], id: string, times: number): string[] => [
   ...ids.filter((x) => x !== id),
@@ -224,7 +222,7 @@ function Judge({ entry }: { entry: Entry }) {
       return next ?? s
     })
     if (!saved || !after) setNotice('failed')
-    else if (after.status === 'drawing') goStaff(started(after))
+    else if (after.status === 'drawing') goStaff(startedText(after))
     else if (after.status === 'done') goStaff(`${no}번은 0장으로 끝냈어요. 잘못 눌렀다면 ‘끝난 번호’에서 고칠 수 있어요.`)
     else goStaff(`${no}번의 뽑기권 ${after.awarded}장을 저장했어요.`)
   }
@@ -555,7 +553,7 @@ function Closed({ entry }: { entry: Entry }) {
       after = next?.entries.find((e) => e.no === no)
       return next ?? s
     })
-    if (saved && after) goStaff(started(after))
+    if (saved && after) goStaff(startedText(after))
     else setFailed(true)
   }
 

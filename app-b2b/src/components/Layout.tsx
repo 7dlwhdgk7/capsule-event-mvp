@@ -8,6 +8,7 @@ import { staffTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { SaveAlert } from './SaveAlert'
+import { NewNumberAlert, WaitingCount } from './WaitingCount'
 import { mayFocus } from './mayFocus'
 import { isStrayPress, pressOf } from './press'
 import type { Press } from './press'
@@ -67,9 +68,11 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
             <nav className="work-nav" aria-label="화면 이동">
               <Link to={ROUTES.staff.path} replace>
                 {staffTitle(state)}
+                <WaitingCount />
               </Link>
             </nav>
           )}
+          <NewNumberAlert />
         </header>
       )}
       <main ref={mainRef} className="app-main" tabIndex={-1}>

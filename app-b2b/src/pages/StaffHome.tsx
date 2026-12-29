@@ -5,7 +5,9 @@ import { ConfirmButton } from '../components/ConfirmButton'
 import { Fold } from '../components/Fold'
 import { PrepareSteps } from '../components/PrepareSteps'
 import { inUseText } from '../components/inUseText'
-import { isFirstPress } from '../components/press'
+import { isNewNumber } from '../components/newNumber'
+import { SECOND_PRESS_MS, isFirstPress } from '../components/press'
+import { startedText } from '../components/startedText'
 import { useNow } from '../components/useNow'
 import {
   drawingEntry,
@@ -13,6 +15,7 @@ import {
   pauseEvent,
   resumeEvent,
   postponeDrawing,
+  startDrawing,
   stopDrawing,
   ticketsLeft,
   voidLeftovers,
@@ -23,15 +26,8 @@ import type { Entry, EventStatus } from '../domain/types'
 import { isOnlyPreparing, ownerLinks, staffTitle } from '../ownerWork'
 import { ROUTES, checkPath, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
-import { useInUse, useOpening } from '../storage/inUse'
+import { readInUse, useInUse, useOpening } from '../storage/inUse'
 import { useShownStatus } from '../storage/useShownStatus'
-
-/** 번호를 나누는 세 묶음 [확정 2026-12-21]. 상품 지급까지 네 묶음을 한 화면에 모두 보여 준다 */
-const GROUPS = [
-  { status: 'waiting', title: '접수 대기', empty: '접수할 팀이 없어요.' },
-  { status: 'bowling', title: '볼링 중', empty: '볼링을 치는 팀이 없어요.' },
-  { status: 'ready', title: '뽑기 대기', empty: '뽑기를 기다리는 팀이 없어요.' },
-] as const satisfies readonly { status: Entry['status']; title: string; empty: string }[]
 
 const SAVE_FAILED = '저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.'
 
@@ -42,10 +38,8 @@ const NOTICE: Record<Exclude<EventStatus, 'open'>, string> = {
   'awaiting-round': '1등이 모두 나왔어요. 사장님에게 새 회차 확인을 요청해 주세요. 접수와 성공 확인은 할 수 있고, 뽑기는 새 회차를 연 뒤에 시작해요.',
 }
 
-/** 받은 지 이만큼 안 된 번호에 '새 번호'를 붙인다. 1분마다 다시 보므로 1~2분 동안 붙어 있다 [제안] */
-const NEW_MS = 60_000
-
 // 직원 화면 (B-06·B-09·B-16, Task 9-2·11): 번호를 묶음으로 보여 주고, 번호를 누르면 접수, 성공 확인, 상품 지급이 열린다.
+// 뽑기 대기는 번호 옆 버튼으로 이 화면에서 바로 시작한다 [확정 2026-12-29].
 // 볼러용 화면에서 받은 번호는 바로 접수 대기에 '새 번호'로 나타난다. 저절로 열지는 않는다 [확정 2026-12-29].
 export default function StaffHome() {
   const { state } = useAppState()
@@ -78,30 +72,25 @@ export default function StaffHome() {
   const opening = openingNo !== drawing?.no ? openingNo : null
   // 마지막 1등이 나와 보관된 것과 구별한다. 무엇이 나왔는지는 다 열 때까지 드러내지 않는다
   const postponed = state.status === 'open' && entries.some((e) => e.no === opening && e.status === 'ready')
+  /** 이 화면에서 뽑기를 시작하고 알린 말 */
+  const [startText, setStartText] = useState('')
   // 뽑기를 시작했다는 알림은 그 팀이 끝나면 거둔다. 이 화면은 하루 종일 켜 두므로 지난 말이 남아 있으면 헷갈린다
   const drawingNo = drawing?.no ?? opening
   const [seenNo, setSeenNo] = useState(drawingNo)
   if (seenNo !== drawingNo) {
     setSeenNo(drawingNo)
-    if (drawingNo === null && message === done) setMessage('')
-  }
-  // 볼러가 번호를 받으면 목록이 저절로 바뀐다. 표시를 볼 수 없는 화면 읽기 프로그램에는 글로 한 번 알린다
-  const last = entries.at(-1)
-  const [lastNo, setLastNo] = useState(last?.no ?? 0)
-  const [arrived, setArrived] = useState('')
-  if ((last?.no ?? 0) !== lastNo) {
-    setLastNo(last?.no ?? 0)
-    setArrived(last?.status === 'waiting' && last.no > lastNo ? `${last.no}번이 접수 대기에 들어왔어요.` : '')
+    if (drawingNo === null && (message === done || message === startText)) setMessage('')
   }
   // 방금 다 뽑은 팀. '뽑는 중'이 있던 자리에서 바로 상품을 줄 수 있게 한다 [확정 2026-12-29]
   const ended = openingNo === null ? justFinished(state) : undefined
   const [endedNo, setEndedNo] = useState(ended?.no)
+  const [endedText, setEndedText] = useState('')
   if (ended?.no !== endedNo) {
     setEndedNo(ended?.no)
     // 앞 팀의 상품이 남은 채 다음 팀이 한 장도 뽑지 않고 멈추면 앞 팀이 다시 보인다. 그때는 방금 마쳤다고 읽지 않는다
     if (ended && ended.no === seenNo) {
       const kept = ticketsLeft(ended)
-      setArrived(
+      setEndedText(
         kept > 0
           ? `${ended.no}번의 뽑기가 멈췄어요. 남은 뽑기 ${kept}장은 번호로 보관했어요.`
           : `${ended.no}번이 뽑기를 마쳤어요.`,
@@ -109,12 +98,17 @@ export default function StaffHome() {
     }
   }
   const now = useNow()
-  const isNew = (e: Entry) => e.status === 'waiting' && now - Date.parse(e.createdAt) < NEW_MS
   // 뽑는 팀이 있거나 이벤트가 멈춰 있으면 맨 위에 이미 적혀 있다
   const inUse = inUseText(useInUse())
-  const wait = status === 'open' && !drawing ? inUse : null
+  const free = status === 'open' && !drawing
+  const wait = free ? inUse : null
   // 캡슐을 여는 중인 번호의 남은 장수는 다 연 뒤에 센다. 다른 팀의 것은 그동안에도 취소할 수 있다
   const leftover = leftoverTickets(state, opening)
+  // 캡슐을 여는 중인 번호는 '뽑는 중' 칸에만 보인다
+  const listOf = (group: Entry['status']) => entries.filter((e) => e.status === group && e.no !== opening)
+  const waiting = listOf('waiting')
+  const ready = listOf('ready')
+  const bowling = listOf('bowling')
   // 줄 상품이 남은 번호 [확정 2026-12-21]. 남은 장수를 보관한 번호는 뽑기 대기에도 함께 보인다
   const toGive = entries.filter((e) => e.status !== 'drawing' && e.no !== opening && notGivenCount(state, e.no) > 0)
   // 상품까지 모두 준 번호만 끝난 번호로 내려간다
@@ -132,7 +126,7 @@ export default function StaffHome() {
         {message}
       </p>
       <p className="sr-only" aria-live="polite">
-        {arrived}
+        {endedText}
       </p>
 
       {!notOpened && <EventState drawing={drawing} onDone={report} />}
@@ -153,26 +147,34 @@ export default function StaffHome() {
         <PrepareSteps />
       ) : (
         <>
+          {/* 네 묶음을 한 화면에 모두 보여 준다 [확정 2026-12-21]. 카운터에 와 있는 팀이 먼저, 치는 중이라 할 일이 없는 팀이 마지막 [확정 2026-12-29] */}
           <div className="staff-groups">
-            {GROUPS.map((group) => {
-              const list = entries.filter((e) => e.status === group.status && e.no !== opening)
-              return (
-                <Group
-                  key={group.status}
-                  id={group.status}
-                  title={group.title}
-                  empty={group.empty}
-                  teams={list.length}
-                  note={group.status === 'ready' && wait && `${wait.why} 아직 시작할 수 없어요. ${wait.when} 시작해 주세요.`}
-                >
-                  {list.map((e) => (
-                    <NumberLink key={e.no} no={e.no} to={checkPath(e.no)} isNew={isNew(e)}>
-                      {group.status === 'ready' ? `${ticketsLeft(e)}장` : `${e.players.length}명`}
-                    </NumberLink>
-                  ))}
-                </Group>
-              )
-            })}
+            <Group id="waiting" title="접수 대기" empty="접수할 팀이 없어요." teams={waiting.length}>
+              {waiting.map((e) => (
+                <NumberLink key={e.no} no={e.no} to={checkPath(e.no)} isNew={isNewNumber(e, now)}>
+                  {e.players.length}명
+                </NumberLink>
+              ))}
+            </Group>
+            <Group
+              id="ready"
+              title="뽑기 대기"
+              empty="뽑기를 기다리는 팀이 없어요."
+              teams={ready.length}
+              note={wait && `${wait.why} 아직 시작할 수 없어요. ${wait.when} 시작해 주세요.`}
+            >
+              {ready.map((e) => (
+                <ReadyNumber
+                  key={e.no}
+                  entry={e}
+                  canStart={free && !wait}
+                  onStarted={(text) => {
+                    setStartText(text)
+                    report(text)
+                  }}
+                />
+              ))}
+            </Group>
             <Group id="prizes" title={ROUTES.prizes.title} empty="줄 상품이 없어요." teams={toGive.length}>
               {toGive.map((e) => (
                 <NumberLink key={e.no} no={e.no} to={prizesPath(e.no)}>
@@ -180,10 +182,17 @@ export default function StaffHome() {
                 </NumberLink>
               ))}
             </Group>
+            <Group id="bowling" title="볼링 중" empty="볼링을 치는 팀이 없어요." teams={bowling.length}>
+              {bowling.map((e) => (
+                <NumberLink key={e.no} no={e.no} to={checkPath(e.no)}>
+                  {e.players.length}명
+                </NumberLink>
+              ))}
+            </Group>
           </div>
           {finished.length > 0 && (
             <section className="card" aria-label="끝난 번호">
-              <Fold title={`끝난 번호 ${finished.length}개`}>
+              <Fold heading title={`끝난 번호 ${finished.length}개`}>
                 <ul className="entry-list entry-list--wide">
                   {finished.map((e) =>
                     e.status === 'cancelled' ? (
@@ -315,7 +324,10 @@ function EventState({
   )
 }
 
-/** 영업을 끝낼 때: 다 뽑지 못한 뽑기권을 한꺼번에 취소한다. 뽑기권은 그날까지만 쓸 수 있다 [확정 2026-12-21] */
+/**
+ * 영업을 끝낼 때: 다 뽑지 못한 뽑기권을 한꺼번에 취소한다. 뽑기권은 그날까지만 쓸 수 있다 [확정 2026-12-21].
+ * 바쁜 시간에 잘못 누르지 않게 접어 둔다 [확정 2026-12-29]
+ */
 function Closing({
   tickets,
   opening,
@@ -328,28 +340,25 @@ function Closing({
   const { state, update } = useAppState()
   const teams = state.entries.filter((e) => e.status === 'ready' && e.no !== opening).length
   return (
-    <section className="card staff-state" aria-labelledby="staff-closing">
-      <div>
-        <h2 id="staff-closing" className="section-title">
-          영업을 끝낼 때
-        </h2>
+    <section className="card staff-closing" aria-label="영업을 끝낼 때">
+      <Fold title="영업을 끝낼 때" heading reveal>
         <p className="staff-empty">뽑기권은 그날까지만 쓸 수 있어요. 다 뽑지 못한 뽑기권을 취소해 주세요.</p>
-      </div>
-      <ConfirmButton
-        label={`남은 뽑기권 ${tickets}장 모두 취소`}
-        title={`남은 뽑기권 ${tickets}장을 모두 취소할까요?`}
-        text={
-          `뽑기 대기 ${teams}팀의 뽑기권이에요. 오늘 영업이 끝났는지 확인해 주세요. 이미 뽑은 상품은 그대로 남아요. ` +
-          '한 장이라도 뽑은 번호의 뽑기권은 되살릴 수 없고, 한 장도 뽑지 않은 번호는 ‘끝난 번호’에서 고칠 수 있어요.'
-        }
-        action={`${tickets}장 취소하기`}
-        danger
-        onConfirm={() => {
-          const saved = update((s) => voidLeftovers(s, opening) ?? s)
-          if (saved) onDone(`남은 뽑기권 ${tickets}장을 모두 취소했어요.`)
-          return saved
-        }}
-      />
+        <ConfirmButton
+          label={`남은 뽑기권 ${tickets}장 모두 취소`}
+          title={`남은 뽑기권 ${tickets}장을 모두 취소할까요?`}
+          text={
+            `뽑기 대기 ${teams}팀의 뽑기권이에요. 오늘 영업이 끝났는지 확인해 주세요. 이미 뽑은 상품은 그대로 남아요. ` +
+            '한 장이라도 뽑은 번호의 뽑기권은 되살릴 수 없고, 한 장도 뽑지 않은 번호는 ‘끝난 번호’에서 고칠 수 있어요.'
+          }
+          action={`${tickets}장 취소하기`}
+          danger
+          onConfirm={() => {
+            const saved = update((s) => voidLeftovers(s, opening) ?? s)
+            if (saved) onDone(`남은 뽑기권 ${tickets}장을 모두 취소했어요.`)
+            return saved
+          }}
+        />
+      </Fold>
     </section>
   )
 }
@@ -372,7 +381,7 @@ function Group({
   children: ReactNode
 }) {
   return (
-    <section className="card staff-group" aria-labelledby={`staff-${id}`}>
+    <section className={`card staff-group staff-group--${id}`} aria-labelledby={`staff-${id}`}>
       <h2 id={`staff-${id}`} className="section-title">
         {title} <span className="staff-count">{teams}팀</span>
       </h2>
@@ -394,6 +403,63 @@ function NumberLink({ no, to, isNew = false, children }: { no: number; to: strin
           </>
         )}
       </Link>
+    </li>
+  )
+}
+
+/** 뽑기를 기다리는 번호. 번호를 누르면 성공 확인을 고치고, 옆의 버튼으로 바로 시작한다 [확정 2026-12-29] */
+function ReadyNumber({
+  entry,
+  canStart,
+  onStarted,
+}: {
+  entry: Entry
+  /** 지금 볼러용 화면에서 뽑을 수 있는지. 다른 팀이 뽑거나 고르는 중이면 버튼을 두지 않는다 */
+  canStart: boolean
+  onStarted: (text: string) => void
+}) {
+  const { update, saveFailed } = useAppState()
+  const [failed, setFailed] = useState(false)
+  if (failed && !saveFailed) setFailed(false) // 다시 저장이 되면 알림을 거둔다
+  const { no, drawn } = entry
+  const left = ticketsLeft(entry)
+  // 뽑다가 멈춘 팀은 이어서 뽑는다
+  const text = drawn > 0 ? '이어서 뽑기' : '뽑기 시작'
+  // 앞 팀이 막 끝나면 번호가 있던 자리에 버튼이 나온다. 번호를 누르려던 손이 닿아 시작되지 않게 잠깐 받지 않는다
+  const couldStart = useRef(canStart)
+  const shownAt = useRef(-Infinity)
+  useEffect(() => {
+    if (canStart && !couldStart.current) shownAt.current = performance.now()
+    couldStart.current = canStart
+  }, [canStart])
+  const start = () => {
+    if (performance.now() - shownAt.current < SECOND_PRESS_MS) return
+    // 방금 볼러가 고르기 시작했으면 까닭이 곧 이 묶음에 나온다
+    if (readInUse()) return
+    let after: Entry | undefined
+    const saved = update((s) => {
+      const next = startDrawing(s, no)
+      after = next?.entries.find((e) => e.no === no)
+      return next ?? s
+    })
+    if (!saved) setFailed(true)
+    else if (after) onStarted(startedText(after))
+  }
+  return (
+    <li className="ready-row">
+      <Link to={checkPath(no)} replace className="entry-link">
+        <strong>{no}번</strong> <span>{left}장</span>
+      </Link>
+      {canStart && (
+        <button type="button" className="button" aria-label={`${no}번 ${left}장 ${text}`} onClick={(e) => isFirstPress(e) && start()}>
+          {text}
+        </button>
+      )}
+      {failed && (
+        <p className="field-error" role="alert">
+          {SAVE_FAILED}
+        </p>
+      )}
     </li>
   )
 }

@@ -199,7 +199,7 @@ export function clearJudgement(state: AppState, no: number): AppState | null {
 }
 
 /**
- * 성공 여부를 저장하고 바로 뽑기를 시작한다 (직원 화면의 "5장 뽑기 시작").
+ * 성공 여부를 저장하고 바로 뽑기를 시작한다 (성공 확인의 "5장 뽑기 시작"). 이미 저장한 번호를 직원 화면에서 시작하는 것은 startDrawing.
  * 0장이거나 지금 뽑을 수 없는 때(멈춤, 다른 팀이 뽑는 중)에는 저장만 한다. 어느 쪽인지는 번호의 상태로 안다.
  */
 export function judgeAndStart(state: AppState, no: number, judgement: Judgement): AppState | null {
