@@ -14,8 +14,10 @@ import { canCancelOpen, cancelOpen, clearRecords, hasRecords, openEvent, restore
 import { raisedScore } from '../domain/score'
 import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { AppState, EventStatus, Mission } from '../domain/types'
+import { ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useOpening } from '../storage/inUse'
 import { useShownBox, useShownStatus } from '../storage/useShownStatus'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -35,7 +37,9 @@ const SAVE_FIRST = '아직 저장하지 못했어요. 화면 위의 ‘다시 �
 // 아무도 뽑기 전에는 열기를 취소할 수 있고 [확정 2026-12-17], 연습한 기록을 지울 수 있다 [확정 2026-12-17].
 // 지운 기록은 이벤트를 새로 열기 전까지 되돌릴 수 있다 [확정 2026-12-22].
 export default function OwnerOpen() {
-  const { state, saveFailed, update } = useAppState()
+  const { state: stored, saveFailed, update, unsaved } = useAppState()
+  // 저장하지 못한 내용도 적은 화면과 같게 보여 준다. 다시 저장할 때까지 열 수는 없다
+  const state = unsaved() ?? stored
   const navigate = useNavigate()
   const [confirm, setConfirm] = useState<'open' | 'cancel' | 'clear' | null>(null)
   /** 열기 취소, 기록 지우기의 결과 한 줄. failed 면 하지 못한 것이라 빨갛게, 그중 저장하지 못한 것은 unsaved */
@@ -72,8 +76,12 @@ export default function OwnerOpen() {
   const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason ?? missionReason)
   const canCancel = canCancelOpen(state)
   const now = useNow()
-  // 1등이 모두 나온 뒤에는 이 점수로 도전할 팀이 없다. 새 회차는 시작 점수부터다
-  const raised = status === 'awaiting-round' ? 0 : raisedScore(state, now)
+  /** 1등이 모두 나온 뒤에 고치는 이벤트 내용과 미션은 다음 회차의 것이다 */
+  const nextRound = status === 'awaiting-round' ? '다음 회차 ' : ''
+  const opening = useOpening()
+  // 1등이 모두 나온 뒤에는 이 점수로 도전할 팀이 없다. 새 회차는 시작 점수부터다.
+  // 볼러가 캡슐을 여는 동안에는 무엇이 나왔는지 점수로 먼저 드러나지 않게, 어떤 상품이든 줄을 거둔다
+  const raised = status === 'awaiting-round' || opening !== null ? 0 : raisedScore(state, now)
   const editedAfterClear =
     cleared !== undefined && JSON.stringify([cleared.prizes, cleared.setup]) !== JSON.stringify([state.prizes, setup])
 
@@ -149,7 +157,7 @@ export default function OwnerOpen() {
 
   return (
     <section className={preparing ? 'page-with-bar open-page' : 'open-page'}>
-      <h1 className="page-title">{ROUTES.open.title}</h1>
+      <h1 className="page-title">{ownerTitle('open', state, status)}</h1>
       <p className="page-note">{NOTE[status]}</p>
       {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
       <p
@@ -178,9 +186,9 @@ export default function OwnerOpen() {
             </>
           ) : canCancel && box.round > 1 ? (
             <>
-              <p>아직 아무도 뽑지 않았어요. 상품이나 수량이 틀렸다면 새 회차 열기에서 열기를 취소하고 고칠 수 있어요.</p>
+              <p>아직 아무도 뽑지 않았어요. 상품이나 수량이 틀렸다면 열기를 취소하고 고칠 수 있어요.</p>
               <Link to={ROUTES.round.path} replace className="button button--line">
-                새 회차 열기로 가기
+                열기 취소하러 가기
               </Link>
             </>
           ) : canCancel ? (
@@ -231,7 +239,7 @@ export default function OwnerOpen() {
           <section className="card open-card" aria-labelledby="open-setup-title">
             <div className="open-card-head">
               <h2 id="open-setup-title" className="section-title">
-                이벤트 내용
+                {nextRound}이벤트 내용
               </h2>
               <EditLink id="open-edit-setup" to={ROUTES.missions.path} label="이벤트 내용 고치기" errorId={setupReason ? 'open-setup-error' : null} />
             </div>
@@ -283,7 +291,7 @@ export default function OwnerOpen() {
           <section className="card open-card" aria-labelledby="open-missions-title">
             <div className="open-card-head">
               <h2 id="open-missions-title" className="section-title">
-                미션
+                {nextRound}미션
               </h2>
               <p className="open-card-sum">
                 {count(setup.missions.length)}개 · 사이드 {count(setup.missions.filter((m) => m.kind === 'personal').length)} ·

@@ -11,10 +11,11 @@ import { isBeforeFirstDraw } from '../domain/entry'
 import { canCancelOpen, cancelOpen, isSameAsLastRound, openNextRound } from '../domain/event'
 import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { CapsuleBox } from '../domain/types'
+import { ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { readInUse, useOpening } from '../storage/inUse'
-import { useShownBox } from '../storage/useShownStatus'
+import { useShownBox, useShownStatus } from '../storage/useShownStatus'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -31,7 +32,9 @@ export default function OwnerRound() {
 }
 
 function RoundPage() {
-  const { status } = useAppState().state
+  const { state } = useAppState()
+  const { status } = state
+  const shown = useShownStatus()
   const box = useShownBox()
   const opening = useOpening()
   const ready = status === 'awaiting-round' && opening === null
@@ -46,7 +49,7 @@ function RoundPage() {
 
   return (
     <section className={ready ? 'page-with-bar open-page' : 'open-page'}>
-      <h1 className="page-title">{ROUTES.round.title}</h1>
+      <h1 className="page-title">{ownerTitle('round', state, shown)}</h1>
       {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
       <p ref={messageRef} className="open-feedback" role="status" tabIndex={-1}>
         {message}
@@ -87,7 +90,8 @@ function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => v
   const total = countByGrade(box.prizes, fullRemaining(box.prizes))[1]
   return (
     <>
-      <p className="page-note">1등이 모두 나오면 이 화면에서 제{box.round + 1}회차를 열 수 있어요.</p>
+      {/* 방금 연 회차를 취소하러 온 때에는 다음 회차 이야기를 하지 않는다 */}
+      {!(canCancel && box.round > 1) && <p className="page-note">1등이 모두 나오면 이 화면에서 제{box.round + 1}회차를 열 수 있어요.</p>}
       <section className="card open-status" aria-labelledby="round-status-title">
         <h2 id="round-status-title" className="section-title">
           제{box.round}회차가 열려 있어요
@@ -132,7 +136,9 @@ function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => v
 
 /** 1등이 모두 나왔을 때: 지난 회차와 같은 구성이 채워져 있다. 맞으면 그대로 열고, 다르면 고친다 */
 function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) => void }) {
-  const { state, saveFailed, update } = useAppState()
+  const { state: stored, saveFailed, update, unsaved } = useAppState()
+  // 저장하지 못한 내용도 적은 화면과 같게 보여 준다. 다시 저장할 때까지 열 수는 없다
+  const state = unsaved() ?? stored
   const navigate = useNavigate()
 
   const { prizes, setup } = state

@@ -3,6 +3,7 @@
 // 회원1은 볼러 1, 회원2는 볼러 2. 기본 뽑기권은 1인당 2장, 미션은 모두 1장이다.
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { lookAt, openWindow } from '../tests/windows'
 import {
   barText,
   capsulesLeft,
@@ -371,8 +372,10 @@ describe('회차가 끝날 때', () => {
   it('1등이 1개 남아 있는데 새 회차를 열려 함: 열 수 없음', () => {
     start(nearEnd())
     goStaff()
-    expect(document.querySelector('.staff-state a')).toBeNull()
-    press('새 회차 열기')
+    // 열 수 있을 때까지는 여는 칸이 없다. 주소로 들어가도 열 수 없다
+    expect(has('새 회차 열기')).toBe(false)
+    openWindow('/owner/round')
+    lookAt('operator')
     expect(screenText()).toContain('1등이 모두 나오면 이 화면에서 제2회차를 열 수 있어요.')
     expect(screenText()).toMatch(/남은 1등 1 \/ 11개/)
     expect(has(/회차 이대로 열기/)).toBe(false)
@@ -388,15 +391,17 @@ describe('회차가 끝날 때', () => {
       prizes: [ball, bag, { ...towel, id: 'towel-3', grade: 3 }, { ...towel, id: 'towel-4', grade: 4 }],
     })
     goStaff()
-    press('상품 입력')
+    press('이어서 입력하기')
     press('미션 정하기')
     expect(title()).toBe('상품 입력')
     expect(screenText()).toContain('같은 이름의 상품이 있어요.')
-    press('직원 화면')
+    press('이벤트 준비')
     wait(500)
-    press('최종 확인과 이벤트 열기')
+    // 최종 확인으로 가는 버튼이 없다. 주소로 들어가도 확인 창이 뜨지 않고 열리지 않는다
+    expect(has('최종 확인하기')).toBe(false)
+    openWindow('/owner/open')
+    lookAt('operator')
     press('이벤트 열기')
-    // 확인 창이 뜨지 않고 열리지 않는다
     expect(document.querySelector('dialog[open]')).toBeNull()
     expect(screenText()).toContain('이름이 같은 상품이 있어요.')
     goBowler()

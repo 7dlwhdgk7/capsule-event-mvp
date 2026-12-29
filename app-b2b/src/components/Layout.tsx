@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { drawingEntry, resultEntry } from '../domain/entry'
 import { ROLE_NAME } from '../role'
 import type { Role } from '../role'
+import { staffTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { SaveAlert } from './SaveAlert'
@@ -65,7 +66,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
           {pathname !== ROUTES.staff.path && (
             <nav className="work-nav" aria-label="화면 이동">
               <Link to={ROUTES.staff.path} replace>
-                {ROUTES.staff.title}
+                {staffTitle(state)}
               </Link>
             </nav>
           )}

@@ -25,6 +25,7 @@ import {
 import { openEvent } from '../src/domain/event'
 import { givePrizes } from '../src/domain/payout'
 import type { AppState, PlayerKind, Prize } from '../src/domain/types'
+import { staffTitle } from '../src/ownerWork'
 import { lockName } from '../src/role'
 import type { Role } from '../src/role'
 import { ROUTES } from '../src/routes'
@@ -405,8 +406,11 @@ function render() {
 const list = root.querySelector('.demo-scenes')!
 SCENES.forEach((scene, i) => {
   let summary: string
+  let first: string = ROUTES.staff.title
   try {
-    summary = scene.describe(scene.build())
+    const state = scene.build()
+    summary = scene.describe(state)
+    first = staffTitle(state)
   } catch (error) {
     summary = `장면을 만들지 못했어요. ${error instanceof Error ? error.message : ''}`
   }
@@ -420,8 +424,8 @@ SCENES.forEach((scene, i) => {
   text.textContent = summary
   const opens = document.createElement('p')
   opens.className = 'demo-opens'
-  const operator = scene.route.role === 'operator' ? scene.route : ROUTES.staff
-  opens.textContent = `열리는 화면: 볼러용 ${ROUTES.home.title}, 운영자용 ${operator.title}`
+  const operator = scene.route.role === 'operator' ? scene.route.title : first
+  opens.textContent = `열리는 화면: 볼러용 ${ROUTES.home.title}, 운영자용 ${operator}`
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'button button--accent'

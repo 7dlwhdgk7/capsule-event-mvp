@@ -411,14 +411,17 @@ describe('검토 뒤 고친 것', () => {
     expect(within(card('상품')).getByText('이름 없는 상품').parentElement).toHaveTextContent('이름 없는 상품2개')
   })
 
-  it('2회차부터는 여기서 취소하지 않고, 아직 뽑지 않았으면 새 회차 열기로 보낸다', async () => {
+  it('2회차부터는 여기서 취소하지 않고, 아직 뽑지 않았으면 취소하는 화면으로 보낸다', async () => {
     const opened = openEvent()
     const lastBox = { ...opened.box!, remaining: { ...opened.box!.remaining, ...Object.fromEntries(EXAMPLE_PRIZES.filter((p) => p.grade === 1).map((p) => [p.id, 0])) } }
     startWith({ ...opened, box: { ...opened.box!, round: 2 }, lastBox })
-    expect(card('제2회차 · 진행 중')).toHaveTextContent('새 회차 열기에서 열기를 취소하고 고칠 수 있어요.')
+    expect(card('제2회차 · 진행 중')).toHaveTextContent('상품이나 수량이 틀렸다면 열기를 취소하고 고칠 수 있어요.')
     expect(card('제2회차 · 진행 중')).not.toHaveTextContent('뽑기가 시작되어')
     expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
-    await userEvent.click(link('새 회차 열기로 가기'))
+    // 이 화면에서 취소하는 것이 아니므로 이름에 넣지 않는다
+    expect(title()).toBe('연 내용 보기·연습 기록 지우기')
+    await userEvent.click(link('열기 취소하러 가기'))
+    expect(title()).toBe('새 회차 열기 취소')
     expect(button('열기 취소')).toBeInTheDocument()
   })
 
@@ -427,20 +430,20 @@ describe('검토 뒤 고친 것', () => {
     const remaining = { ...opened.box!.remaining, ...Object.fromEntries(EXAMPLE_PRIZES.filter((p) => p.grade === 1).map((p) => [p.id, 0])) }
     startWith(withTeam(openNextRound({ ...opened, status: 'awaiting-round', box: { ...opened.box!, remaining } })!, 1))
     expect(card('제2회차 · 진행 중')).toHaveTextContent('뽑기가 시작되어 이번 회차의 상품과 수량은 바꿀 수 없어요.')
-    expect(screen.queryByRole('link', { name: '새 회차 열기로 가기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '열기 취소하러 가기' })).not.toBeInTheDocument()
   })
 
-  it('상품 입력에서도 열기를 취소할 자리로 보낸다: 1회차는 최종 확인, 2회차부터는 새 회차 열기', () => {
+  it('남은 상품 보기에서도 열기를 취소할 자리로 보낸다: 1회차는 최종 확인, 2회차부터는 새 회차 열기', () => {
     const opened = openEvent()
     const lastBox = { ...opened.box!, remaining: { ...opened.box!.remaining, ...Object.fromEntries(EXAMPLE_PRIZES.filter((p) => p.grade === 1).map((p) => [p.id, 0])) } }
     saveState(opened)
     const view = openAt('/owner/box')
-    expect(link('최종 확인으로 가기')).toHaveAttribute('href', '/owner/open')
+    expect(link('열기 취소하러 가기')).toHaveAttribute('href', '/owner/open')
     view.unmount()
     saveState({ ...opened, box: { ...opened.box!, round: 2 }, lastBox })
     openAt('/owner/box')
-    expect(screen.getByText(/수량이 틀렸다면 새 회차 열기에서 열기를 취소하고/)).toBeInTheDocument()
-    expect(link('새 회차 열기로 가기')).toHaveAttribute('href', '/owner/round')
+    expect(screen.getByText(/수량이 틀렸다면 열기를 취소하고/)).toBeInTheDocument()
+    expect(link('열기 취소하러 가기')).toHaveAttribute('href', '/owner/round')
   })
 
   it('1등이 나온 만큼 오른 점수를 알리고, 1등이 모두 나온 뒤에는 다음 회차가 시작 점수부터라 말하지 않는다', () => {
@@ -457,7 +460,7 @@ describe('검토 뒤 고친 것', () => {
     expect(card('이벤트 내용')).toHaveTextContent(line)
     view.unmount()
     startWith({ ...partly, status: 'awaiting-round', box: { ...opened.box!, remaining } })
-    expect(card('이벤트 내용')).not.toHaveTextContent('지금 달성 점수는')
+    expect(card('다음 회차 이벤트 내용')).not.toHaveTextContent('지금 달성 점수는')
   })
 
   it('팀 합계 점수는 한 사람 몫씩 묶여 줄 중간에서 끊기지 않는다', () => {

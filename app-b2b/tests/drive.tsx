@@ -55,7 +55,8 @@ export const barText = () => textOf('.action-bar .action-total')
 /** 운영자용 창을 본다. 다른 화면을 열어 둔 채였으면 직원 화면으로 돌아간다 */
 export function goStaff() {
   lookAt('operator')
-  if (has('직원 화면')) press('직원 화면')
+  // 이벤트를 열기 전에는 이름이 '이벤트 준비'다
+  for (const home of ['직원 화면', '이벤트 준비']) if (has(home)) press(home)
   wait(500)
 }
 /**

@@ -25,7 +25,10 @@ function renderAt(...history: string[]) {
 const heading = (name: string) => screen.queryByRole('heading', { level: 1, name })
 /** 카운터 첫 화면과 상품과 확률은, 이벤트를 열기 전에는 큰 제목이 준비 중 안내다 (Task 8) */
 const PREPARING = '이벤트를 준비하고 있어요'
-const titleOf = ({ path, title }: RouteInfo) => (path === ROUTES.home.path || path === ROUTES.guide.path ? PREPARING : title)
+/** 직원 화면은 이벤트를 열기 전에는 이름이 '이벤트 준비'다 [확정 2026-12-29] */
+const PREPARE = '이벤트 준비'
+const titleOf = ({ path, title }: RouteInfo) =>
+  path === ROUTES.home.path || path === ROUTES.guide.path ? PREPARING : path === ROUTES.staff.path ? PREPARE : title
 
 /** 뽑는 팀이 없으면 뽑기 화면은 첫 화면으로 보낸다. 뽑는 때의 모습은 Draw.test 에서 본다 */
 const OPENABLE = ROUTE_LIST.filter((r) => r.path !== ROUTES.draw.path)
@@ -43,7 +46,7 @@ describe('화면 이동', () => {
     expect(header.getByText(role === 'bowler' ? '볼링장 캡슐 이벤트' : '운영자용')).toBeInTheDocument()
     // 볼러용에는 운영자 화면으로 가는 버튼도 링크도 없고, 운영자용에는 직원 화면으로 돌아가는 링크만 있다
     expect(header.queryAllByRole('button')).toEqual([])
-    expect(header.queryAllByRole('link').map((a) => a.textContent)).toEqual(role === 'bowler' || path === '/staff' ? [] : ['직원 화면'])
+    expect(header.queryAllByRole('link').map((a) => a.textContent)).toEqual(role === 'bowler' || path === '/staff' ? [] : [PREPARE])
   })
 
   // 창마다 자기 화면만 있다. 볼러가 주소를 바꿔도 운영자 화면은 열리지 않는다
@@ -54,7 +57,7 @@ describe('화면 이동', () => {
         <AppRoutes role={other} />
       </MemoryRouter>,
     )
-    expect(heading(other === 'bowler' ? PREPARING : '직원 화면')).toBeInTheDocument()
+    expect(heading(other === 'bowler' ? PREPARING : PREPARE)).toBeInTheDocument()
   })
 
   it('없는 주소는 그 창의 첫 화면으로 간다', () => {
@@ -63,24 +66,24 @@ describe('화면 이동', () => {
   })
 
   // 상품과 확률은 볼러가 대기 화면을 눌러서만, 미션 고르기는 그 화면의 '도전하기'로만, 성공 확인, 뽑기, 상품 지급은 직원이 번호를 눌러야 간다 (Staff.test, StaffPrizes.test)
-  const NOT_FROM_STAFF: string[] = [ROUTES.home, ROUTES.guide, ROUTES.staff, ROUTES.join, ROUTES.check, ROUTES.draw, ROUTES.prizes].map((r) => r.path)
-  it.each(ROUTE_LIST.filter((r) => !NOT_FROM_STAFF.includes(r.path)))(
-    '직원 화면에서 $title 화면으로 간다',
-    async ({ title }) => {
-      renderAt('/staff')
-      await userEvent.click(screen.getByRole('link', { name: title }))
-      expect(heading(title)).toBeInTheDocument()
-      expect(screen.getByRole('main')).toHaveFocus()
-    },
-  )
+  // 최종 확인과 새 회차 열기는 할 수 있을 때만 칸이 생긴다 (OwnerWork.test)
+  it.each([
+    ['상품 입력하기', ROUTES.box.title],
+    ['미션 정하기', ROUTES.missions.title],
+  ])("이벤트 준비에서 '%s'를 누르면 %s 화면으로 간다", async (name, title) => {
+    renderAt('/staff')
+    await userEvent.click(screen.getByRole('link', { name }))
+    expect(heading(title)).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveFocus()
+  })
 
-  it('직원 화면으로 돌아온 뒤 뒤로 가기를 눌러도 끝낸 일의 화면이 나오지 않는다', async () => {
+  it('첫 화면으로 돌아온 뒤 뒤로 가기를 눌러도 끝낸 일의 화면이 나오지 않는다', async () => {
     renderAt('/staff', '/staff')
-    await userEvent.click(screen.getByRole('link', { name: ROUTES.box.title }))
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    expect(heading('직원 화면')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: '상품 입력하기' }))
+    await userEvent.click(screen.getByRole('link', { name: PREPARE }))
+    expect(heading(PREPARE)).toBeInTheDocument()
     await userEvent.click(screen.getByText('테스트용 뒤로'))
-    expect(heading('직원 화면')).toBeInTheDocument()
+    expect(heading(PREPARE)).toBeInTheDocument()
   })
 })
 
@@ -111,7 +114,7 @@ describe('어느 화면으로 쓸지 고르기 [확정 2026-12-29]', () => {
 
   it.each([
     ['?screen=bowler', '볼러용 · 볼링장 캡슐 이벤트', PREPARING],
-    ['?screen=operator', '운영자용 · 볼링장 캡슐 이벤트', '직원 화면'],
+    ['?screen=operator', '운영자용 · 볼링장 캡슐 이벤트', PREPARE],
   ])('%s 로 열면 묻지 않고 그 화면이 나온다. 창 이름으로도 가른다', async (search, name, title) => {
     openAt(search)
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()

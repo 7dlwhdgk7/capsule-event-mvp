@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Fold } from '../components/Fold'
+import { PrepareSteps } from '../components/PrepareSteps'
 import { inUseText } from '../components/inUseText'
 import { isFirstPress } from '../components/press'
 import { useNow } from '../components/useNow'
@@ -19,12 +20,11 @@ import {
 } from '../domain/entry'
 import { giveRows, justFinished, notGivenCount } from '../domain/payout'
 import type { Entry, EventStatus } from '../domain/types'
+import { isOnlyPreparing, ownerLinks, staffTitle } from '../ownerWork'
 import { ROUTES, checkPath, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useInUse, useOpening } from '../storage/inUse'
 import { useShownStatus } from '../storage/useShownStatus'
-
-const OWNER_ROUTES = [ROUTES.box, ROUTES.missions, ROUTES.open, ROUTES.round]
 
 /** 번호를 나누는 세 묶음 [확정 2026-12-21]. 상품 지급까지 네 묶음을 한 화면에 모두 보여 준다 */
 const GROUPS = [
@@ -121,11 +121,12 @@ export default function StaffHome() {
   const finished = entries
     .filter((e) => (e.status === 'done' || e.status === 'cancelled') && e.no !== opening && !toGive.includes(e))
     .sort((a, b) => b.no - a.no)
-  const notOpened = status === 'preparing' && entries.length === 0
+  const notOpened = isOnlyPreparing(state)
 
   return (
     <div className="page-stack staff-page">
-      <h1 className="page-title">{ROUTES.staff.title}</h1>
+      <h1 className="page-title">{staffTitle(state)}</h1>
+      {notOpened && <p className="page-lead">차례대로 정하고 이벤트를 열어 주세요.</p>}
       {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
       <p ref={messageRef} className="open-feedback" role="status" tabIndex={-1}>
         {message}
@@ -149,7 +150,7 @@ export default function StaffHome() {
       {ended && !drawingCard && <Ended entry={ended} />}
 
       {notOpened ? (
-        <p className="card">아직 이벤트를 열지 않았어요. 아래 ‘사장님 일’에서 상품과 미션을 정하고 이벤트를 열어 주세요.</p>
+        <PrepareSteps />
       ) : (
         <>
           <div className="staff-groups">
@@ -211,18 +212,30 @@ export default function StaffHome() {
         </>
       )}
 
-      <nav className="link-group" aria-label="사장님 일">
-        <h2 className="section-title">사장님 일</h2>
-        <ul className="link-grid">
-          {OWNER_ROUTES.map((r) => (
-            <li key={r.path}>
-              <Link to={r.path} replace>
-                {r.title}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {/* 이벤트를 연 뒤에도 펼쳐 둔다 [확정 2026-12-29] */}
+      {status !== 'preparing' && (
+        <nav className="link-group" aria-label="사장님 일">
+          <h2 className="section-title">사장님 일</h2>
+          <ul className="link-grid">
+            {ownerLinks(state, status).map((r) => (
+              <li key={r.path}>
+                <Link to={r.path} replace>
+                  {r.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      {/* 열기를 취소했고 받은 번호가 남아 있다. 번호를 먼저 두고, 다시 열기까지 할 일은 그 아래에 */}
+      {status === 'preparing' && !notOpened && (
+        <section className="link-group" aria-labelledby="prepare-title">
+          <h2 id="prepare-title" className="section-title">
+            이벤트 다시 열기
+          </h2>
+          <PrepareSteps heading="h3" />
+        </section>
+      )}
     </div>
   )
 }

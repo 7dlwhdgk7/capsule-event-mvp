@@ -45,6 +45,8 @@ const namesIn = (grade: Grade) =>
     .map((el) => (el as HTMLInputElement).value)
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const NEXT = '미션 정하기'
+/** 이벤트 준비에서 상품 입력으로 가는 버튼. 적어 둔 내용에 따라 이름이 다르다 */
+const TO_BOX = /^(상품 입력하기|이어서 입력하기|상품 고치기)$/
 
 const BALL: Prize = { id: 'ball', name: '볼', grade: 1, quantity: 2 }
 const TOWEL: Prize = { id: 'towel', name: '볼타올', grade: 3, quantity: 30 }
@@ -432,8 +434,8 @@ describe('저장하지 못했을 때', () => {
     const full = fail()
     await press('3등 상품 추가')
     await userEvent.keyboard('볼타올{Enter}30')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    expect(title()).toBe('직원 화면')
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
+    expect(title()).toBe('이벤트 준비')
     full.mockRestore()
     await press('다시 저장하기')
     expect(savedBriefly()).toEqual([
@@ -447,8 +449,8 @@ describe('저장하지 못했을 때', () => {
     startWith([BALL])
     const full = fail()
     await userEvent.type(box('1등 1번째 상품 이름'), ' 신형')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    await userEvent.click(screen.getByRole('link', { name: '상품 입력' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
+    await userEvent.click(screen.getByRole('link', { name: TO_BOX }))
     expect(namesIn(1)).toEqual(['볼 신형'])
     expect(saved()).toEqual([BALL])
     full.mockRestore()
@@ -465,10 +467,10 @@ describe('저장하지 못했을 때', () => {
     await press('되돌리기')
     await press('볼타올 지우기')
     await press('되돌리기')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    await userEvent.click(screen.getByRole('link', { name: '상품 입력' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
+    await userEvent.click(screen.getByRole('link', { name: TO_BOX }))
     expect([namesIn(1), namesIn(3)]).toEqual([['볼', '가방'], ['볼타올']])
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
     full.mockRestore()
     await press('다시 저장하기')
     expect(saved()).toEqual([BALL, BAG, SNACK, TOWEL])
@@ -479,8 +481,8 @@ describe('저장하지 못했을 때', () => {
     const full = fail()
     await userEvent.type(box('1등 1번째 상품 이름'), 'x{Backspace}')
     await userEvent.type(box('볼 수량'), '3{Backspace}2')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    await userEvent.click(screen.getByRole('link', { name: '상품 입력' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
+    await userEvent.click(screen.getByRole('link', { name: TO_BOX }))
     expect(box('1등 1번째 상품 이름')).toHaveValue('볼')
     expect(box('볼 수량')).toHaveValue('2')
     full.mockRestore()
@@ -493,7 +495,7 @@ describe('저장하지 못했을 때', () => {
     const full2 = fail()
     await press('예시 불러오기')
     await press('되돌리기')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
     full2.mockRestore()
     await press('다시 저장하기')
     expect(saved()).toEqual([])
@@ -505,8 +507,8 @@ describe('저장하지 못했을 때', () => {
     await userEvent.type(box('1등 1번째 상품 이름'), ' 신형')
     full.mockRestore()
     await userEvent.type(box('1등 1번째 상품 이름'), '!')
-    await userEvent.click(screen.getByRole('link', { name: '직원 화면' }))
-    await userEvent.click(screen.getByRole('link', { name: '상품 입력' }))
+    await userEvent.click(screen.getByRole('link', { name: '이벤트 준비' }))
+    await userEvent.click(screen.getByRole('link', { name: TO_BOX }))
     expect(namesIn(1)).toEqual(['볼 신형!'])
     expect(saved()).toEqual([{ ...BALL, name: '볼 신형!' }])
   })
@@ -572,7 +574,7 @@ describe('이벤트가 열린 동안 (Task 7)', () => {
     const state = drawnOnce()
     saveState(state)
     open()
-    expect(title()).toBe('상품 입력')
+    expect(title()).toBe('남은 상품 보기')
     expect(screen.getByText('제1회차가 열려 있어 상품과 수량은 볼 수만 있어요.')).toBeInTheDocument()
     expect(screen.queryAllByRole('textbox')).toEqual([])
     expect(screen.queryByRole('button', { name: NEXT })).not.toBeInTheDocument()
@@ -584,15 +586,15 @@ describe('이벤트가 열린 동안 (Task 7)', () => {
     expect(within(list).getByText('스낵').parentElement).toHaveTextContent('스낵67 / 68개')
     expect(within(list).getByText('볼').parentElement).toHaveTextContent('볼2 / 2개')
     // 아무도 뽑기 전이 아니므로 열기 취소 안내가 없다
-    expect(screen.queryByRole('link', { name: '최종 확인으로 가기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '열기 취소하러 가기' })).not.toBeInTheDocument()
     expect(loadState()).toEqual({ kind: 'ok', state })
   })
 
-  it('아직 아무도 뽑지 않았으면 최종 확인에서 열기를 취소하고 고치라고 알려 준다', async () => {
+  it('아직 아무도 뽑지 않았으면 열기를 취소하고 고치라고 알리고, 취소하는 화면으로 보낸다', async () => {
     saveState(openEvent([BALL, SNACK]))
     open()
-    await userEvent.click(screen.getByRole('link', { name: '최종 확인으로 가기' }))
-    expect(title()).toBe('최종 확인과 이벤트 열기')
+    await userEvent.click(screen.getByRole('link', { name: '열기 취소하러 가기' }))
+    expect(title()).toBe('연 내용 보기·열기 취소')
     expect(screen.getByRole('button', { name: '열기 취소' })).toBeInTheDocument()
   })
 })

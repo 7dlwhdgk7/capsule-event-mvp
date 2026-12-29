@@ -94,11 +94,12 @@ describe('직원 화면', () => {
     }
   })
 
-  it('이벤트를 연 적이 없으면 묶음 대신 여는 방법을 알린다', () => {
+  it('이벤트를 연 적이 없으면 묶음 대신 준비할 일을 보여 준다', () => {
     show({ ...OPEN, status: 'preparing', box: null })
-    expect(screen.getByText(/아직 이벤트를 열지 않았어요/)).toBeInTheDocument()
+    expect(title()).toBe('이벤트 준비')
     expect(screen.queryByRole('region', { name: /접수 대기/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '최종 확인과 이벤트 열기' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '사장님 일' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '최종 확인하기' })).toBeInTheDocument()
   })
 
   it('끝난 번호는 접어 두고, 한 장도 뽑지 않고 끝난 번호는 다시 열어 고친다', async () => {

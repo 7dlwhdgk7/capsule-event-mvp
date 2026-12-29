@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { BoxSummary } from '../components/BoxSummary'
 import { PrizeEditor } from '../components/PrizeEditor'
 import { canCancelOpen, isPrizeListLocked } from '../domain/event'
+import { ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownBox, useShownStatus } from '../storage/useShownStatus'
@@ -19,7 +20,7 @@ export default function OwnerBox() {
     const first = box.round === 1
     return (
       <section>
-        <h1 className="page-title">{ROUTES.box.title}</h1>
+        <h1 className="page-title">{ownerTitle('box', state, status)}</h1>
         <p className="page-note">
           {ended
             ? '1등이 모두 나와 이번 회차가 끝났어요. 다음 회차의 상품은 새 회차 열기에서 정해요.'
@@ -28,11 +29,9 @@ export default function OwnerBox() {
         {!ended && canCancelOpen(state) && (
           <div className="card locked-note">
             {/* 열기는 연 자리에서 취소한다 */}
-            <p>
-              아직 아무도 뽑지 않았어요. 수량이 틀렸다면 {first ? '최종 확인' : '새 회차 열기'}에서 열기를 취소하고 고쳐 주세요.
-            </p>
+            <p>아직 아무도 뽑지 않았어요. 수량이 틀렸다면 열기를 취소하고 고쳐 주세요.</p>
             <Link to={(first ? ROUTES.open : ROUTES.round).path} replace className="button button--line">
-              {first ? '최종 확인으로' : '새 회차 열기로'} 가기
+              열기 취소하러 가기
             </Link>
           </div>
         )}

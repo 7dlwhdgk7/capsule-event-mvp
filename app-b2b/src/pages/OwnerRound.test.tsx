@@ -162,6 +162,23 @@ describe('상품·수량을 고쳐 열기', () => {
     expect(countAll(saved().box!.prizes, saved().box!.remaining)).toBe(11)
   })
 
+  it('고친 수량을 저장하지 못한 채 돌아와도 없어진 것처럼 보이지 않고, 저장하기 전에는 열리지 않는다', async () => {
+    show(OVER_ALL_DRAWN)
+    await follow('상품·수량 고치기')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('꽉 참', 'QuotaExceededError')
+    })
+    const quantity = screen.getByRole('textbox', { name: '볼 수량' })
+    await userEvent.clear(quantity)
+    await userEvent.type(quantity, '2')
+    await follow('직원 화면')
+    await userEvent.click(within(card('이벤트 상태')).getByRole('link', { name: '새 회차 열기' }))
+    expect(card('제2회차 상품')).toHaveTextContent('3종 · 캡슐 11개')
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차와 다른 구성이에요.')
+    await press(OPEN)
+    expect(saved().status).toBe('awaiting-round')
+  })
+
   it('고친 것을 한 번 묻고 지난 구성으로 되돌린다', async () => {
     const prizes: Prize[] = [{ ...PRIZES_10[0], name: '새 볼', quantity: 9 }, ...PRIZES_10.slice(1)]
     show({ ...OVER_ALL_DRAWN, prizes })
@@ -290,7 +307,8 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
     show(second)
     const status = card('제2회차가 열려 있어요')
     expect(status).toHaveTextContent('남은 1등 11 / 11개')
-    expect(screen.getByText('1등이 모두 나오면 이 화면에서 제3회차를 열 수 있어요.')).toBeInTheDocument()
+    // 취소하러 온 화면에서 다음 회차 이야기부터 하지 않는다
+    expect(screen.queryByText(/이 화면에서 제3회차를 열 수 있어요/)).not.toBeInTheDocument()
     await press('열기 취소')
     const ask = screen.getByRole('dialog', { name: '제2회차 열기를 취소할까요?' })
     expect(ask).toHaveTextContent('받은 번호와 뽑기 기록은 그대로 남아요.')
@@ -346,6 +364,7 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
   it('한 장이라도 뽑았으면 취소 버튼이 없다', () => {
     const drawn = drawForEntry(startDrawing(openNextRound(OVER)!, 1)!, NOW, pickLast)!
     show(drawn)
+    expect(title()).toBe('새 회차 열기')
     expect(card('제2회차가 열려 있어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
   })

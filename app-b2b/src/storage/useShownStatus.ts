@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { drawsOf } from '../domain/entry'
 import type { CapsuleBox, EventStatus } from '../domain/types'
 import { useAppState } from './appStateContext'
-import { useOpening } from './inUse'
+import { useInUse, useOpening } from './inUse'
 
 /**
  * 운영자용 화면에 보일 이벤트 상태. 마지막 1등은 누른 순간 정해지지만, 볼러가 열어 볼 때까지는
@@ -13,11 +13,18 @@ export function useShownStatus(): EventStatus {
   return status === 'awaiting-round' && opening !== null ? 'open' : status
 }
 
-/** 위와 같은 까닭으로, 등급과 상품마다 남은 수도 볼러가 캡슐을 다 연 뒤에 줄인다 */
+/**
+ * 위와 같은 까닭으로, 등급과 상품마다 남은 수도 볼러가 캡슐을 다 연 뒤에 줄인다.
+ * 기억해 둔 것이 아니라 저장된 기록에서 아직 열지 않은 것을 도로 더하므로, 여는 동안 이 화면에 새로 들어와도 드러나지 않는다
+ */
 export function useShownBox(): CapsuleBox | null {
-  const { box } = useAppState().state
-  const opening = useOpening()
-  const [before, setBefore] = useState(box)
-  if (opening === null && before !== box) setBefore(box)
-  return opening !== null && before?.round === box?.round ? before : box
+  const { state } = useAppState()
+  const inUse = useInUse()
+  const { box } = state
+  if (box === null || inUse?.at !== 'opening') return box
+  const remaining = { ...box.remaining }
+  for (const { round, prizeId } of drawsOf(state, inUse.no).slice(inUse.from)) {
+    if (round === box.round) remaining[prizeId] = (remaining[prizeId] ?? 0) + 1
+  }
+  return { ...box, remaining }
 }

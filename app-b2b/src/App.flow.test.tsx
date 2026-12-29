@@ -41,7 +41,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   // ── 사장님: 상품을 넣고 미션을 켜고 연다
   expect(screenText()).toContain('이벤트를 준비하고 있어요')
   goStaff()
-  press('상품 입력')
+  press('상품 입력하기')
   press('예시 불러오기')
   expect(barText()).toContain('합계 500개')
   press('미션 정하기')

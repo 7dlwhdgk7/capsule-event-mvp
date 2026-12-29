@@ -200,6 +200,77 @@ nav a {
   margin-top: 28px;
 }
 
+/* 이벤트 준비: 순서와 지금까지 넣은 내용. 버튼은 휴대폰에서 아래에 꽉 차게, 넓으면 오른쪽에 */
+.prep-steps {
+  display: grid;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prep-step {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 16px var(--gap);
+}
+
+.prep-no {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.prep-text {
+  display: grid;
+  gap: 4px;
+}
+
+.prep-text .section-title {
+  margin: 0;
+  line-height: 32px;
+}
+
+.prep-text p {
+  color: var(--text-sub);
+}
+
+.prep-text .prep-sum {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.prep-check {
+  margin-left: 6px;
+  color: var(--grade3-text);
+  vertical-align: -4px;
+}
+
+.prep-step .button {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 768px) {
+  .prep-step {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .prep-no {
+    align-self: start;
+  }
+
+  .prep-step .button {
+    grid-column: 3;
+    min-width: 176px;
+  }
+}
+
 .link-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));

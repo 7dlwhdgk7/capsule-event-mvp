@@ -109,7 +109,7 @@ export default function Draw() {
   // 마지막 장이었는지 (또는 마지막 1등이 나왔거나 운영자가 끝내 멈췄는지)
   const over = run !== null && isOver(run)
   // 연출이 도는 동안에는 다음 팀의 뽑기를 시작하지 못하게 알린다
-  useTellInUse(run && run.phase !== 'rest' ? { at: 'opening', no: run.no } : null)
+  useTellInUse(run && run.phase !== 'rest' ? { at: 'opening', no: run.no, from: drawsOf(run.before, run.no).length } : null)
 
   // 이번에 뽑은 기록
   const drawn = run ? drawnBy(run) : []
@@ -235,7 +235,7 @@ function Drawing({
     const now = new Date().toISOString()
     let before: AppState | undefined
     // 뽑은 기록보다 먼저 알려야, 열기 전에 운영자 화면에 상품이 드러나거나 다음 팀이 시작되는 틈이 없다
-    tellInUse({ at: 'opening', no: entry.no })
+    tellInUse({ at: 'opening', no: entry.no, from: draws.length })
     const saved = update((s) => {
       // 누르는 순간 운영자가 멈췄거나 다른 번호로 바꿨으면 뽑지 않는다
       if (drawingEntry(s)?.no !== entry.no) return s

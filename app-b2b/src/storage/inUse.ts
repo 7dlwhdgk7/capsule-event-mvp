@@ -12,8 +12,8 @@ export type InUse =
   | { at: 'choosing' }
   /** 받은 번호가 떠 있고, 아직 접수하지 않았다 */
   | { at: 'number'; no: number }
-  /** 뽑은 캡슐이 나오거나 열리는 중 */
-  | { at: 'opening'; no: number }
+  /** 뽑은 캡슐이 나오거나 열리는 중. from 은 그 번호가 이번에 누르기 전까지 뽑은 수: 그 뒤의 것이 아직 열지 않은 캡슐이다 */
+  | { at: 'opening'; no: number; from: number }
 
 const text = (): string | null => {
   try {
