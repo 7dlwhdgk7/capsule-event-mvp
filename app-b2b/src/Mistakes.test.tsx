@@ -11,6 +11,7 @@ import { HOLD_MS } from './components/HoldButton'
 import { SETTLE_MS } from './components/useSettled'
 import { acceptEntry, addEntry, drawForEntry, judgeAndStart, judgeEntry, pauseEvent } from './domain/entry'
 import { givePrizes } from './domain/payout'
+import { cancelOpen, changeSetup } from './domain/event'
 import type { AppState } from './domain/types'
 import { stayInApp } from './stayInApp'
 import { STORAGE_KEY, saveState } from './storage/store'
@@ -84,8 +85,20 @@ describe('새로고침', () => {
 
     app()
     expect(title()).toBe('우리 팀 번호 1번')
-    expect(screen.getByRole('list', { name: '고른 미션' }).children[0]).toHaveTextContent('더블 스타트')
+    expect(screen.getByRole('region', { name: '달성 점수와 고른 미션' })).toHaveTextContent(/볼러 1더블 스타트/)
     expect(saved().entries).toHaveLength(1)
+  })
+
+  it('그사이 이벤트를 멈추고 규칙을 바꿨어도, 받은 번호에는 받을 때의 점수와 미션이 나온다', () => {
+    const before = show(OPEN, '/join')
+    getNumber('1명')
+    before.unmount()
+    const missions = SETUP.missions.filter((m) => m.id !== 'double')
+    expect(saveState(changeSetup(cancelOpen(saved())!, { ...SETUP, basePerPerson: 400, missions }))).toBe(true)
+
+    app()
+    expect(title()).toBe('내 번호 1번')
+    expect(screen.getByRole('region', { name: '달성 점수와 고른 미션' })).toHaveTextContent(/ 350점 이상고른 미션더블 스타트$/)
   })
 
   it("'처음으로'를 누르면 앞 팀의 번호는 다시 나오지 않는다", () => {

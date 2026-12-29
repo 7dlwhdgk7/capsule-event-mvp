@@ -2,20 +2,17 @@ import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { Mission, PlayerKind } from '../domain/types'
 import { KIND_NAME } from './kinds'
 import { meaningOf } from './missionText'
-import { isFirstPress } from './press'
 
-/** 볼러마다 고른 구분과 미션 (미션 고르기의 확인·번호 화면, 직원의 접수 화면). onFix 가 있으면 '고치기'를 둔다 */
+/** 볼러마다 고른 구분과 미션을 뜻까지 (직원의 접수 화면). 볼러 화면은 이름만 적는다 (PickedNames) */
 export function PickedCards({
   picks,
   kinds,
   side,
-  onFix,
 }: {
   picks: readonly (readonly string[])[]
   /** 볼러마다 고른 남자·여자·프로. 묻지 않은 팀은 undefined */
   kinds: readonly (PlayerKind | undefined)[]
   side: readonly Mission[]
-  onFix?: (player: number) => void
 }) {
   return (
     <ul className="picked-list" aria-label="고른 미션">
@@ -31,16 +28,6 @@ export function PickedCards({
                 {name}
                 {kind && <span className="picked-kind"> {KIND_NAME[kind]}</span>}
               </h2>
-              {onFix && (
-                <button
-                  type="button"
-                  className="button button--line"
-                  aria-label={picks.length === 1 ? '고른 미션 고치기' : `${name} 미션 고치기`}
-                  onClick={(e) => isFirstPress(e) && onFix(i)}
-                >
-                  미션 고치기
-                </button>
-              )}
             </div>
             {chosen.length === 0 ? (
               <p className="picked-none">고른 미션 없음</p>

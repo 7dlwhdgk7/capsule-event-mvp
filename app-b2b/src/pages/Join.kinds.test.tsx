@@ -205,7 +205,6 @@ describe('번호를 받기 전에 고치기', () => {
     expect(title()).toBe('이대로 번호를 받을까요?')
     expect(cards()).toEqual(['볼러 1 남자', '볼러 2 여자'])
     await press('번호 받기')
-    expect(cards()).toEqual(['볼러 1 남자', '볼러 2 여자'])
     expect(saved().entries[0].players.map((p) => p.kind)).toEqual(['man', 'woman'])
   })
 
@@ -229,6 +228,8 @@ describe('번호를 받기 전에 고치기', () => {
 })
 
 describe('팀의 달성 점수', () => {
+  const scoreOnNumber = () => screen.getByRole('region', { name: /^달성 점수/ }).querySelector('dd')!.textContent
+
   it('확인 화면과 번호 화면에 같은 점수가 나오고, 구분이 번호와 함께 저장된다', async () => {
     const view = await show(2)
     await choose(1, '남자')
@@ -239,7 +240,7 @@ describe('팀의 달성 점수', () => {
     expect(screen.getByRole('region', { name: '우리 팀 규칙' })).toHaveTextContent('달성 점수 이상이면 4장')
     await press('번호 받기')
     expect(title()).toBe('우리 팀 번호 1번')
-    expect(screen.getByRole('region', { name: '우리 팀 달성 점수' })).toHaveTextContent('2게임 합계 670점 이상')
+    expect(scoreOnNumber()).toBe('2게임 합계 670점 이상')
     expect(saved().entries[0].players.map((p) => p.kind)).toEqual(['man', 'woman'])
     // 이름과 연락처는 저장하지 않는다
     expect(Object.keys(saved().entries[0].players[0]).sort()).toEqual(['kind', 'picks', 'succeeded'])
@@ -253,7 +254,7 @@ describe('팀의 달성 점수', () => {
     await press('다음')
     await skipMissions(2)
     await press('번호 받기')
-    expect(screen.getByRole('region', { name: '우리 팀 달성 점수' })).toHaveTextContent('2게임 합계 810점 이상')
+    expect(scoreOnNumber()).toBe('2게임 합계 810점 이상')
     expect(saved().entries[0].players.map((p) => p.kind)).toEqual(['pro-man', 'pro-woman'])
   })
 
@@ -278,9 +279,8 @@ describe('팀의 달성 점수', () => {
     await press('다음')
     await skipMissions(1)
     await press('번호 받기')
-    expect(screen.getByRole('region', { name: '우리 팀 달성 점수' })).toHaveTextContent(
-      '2게임 합계 355점 이상남자 점수예요.번호를 받을 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.',
-    )
+    // 셈과 점수가 굳는 때는 적지 않는다. 굳는 때는 도전 전 규칙에 있다 [확정 2026-12-29]
+    expect(scoreOnNumber()).toBe('2게임 합계 355점 이상')
     expect(saved().entries.map((e) => e.raised)).toEqual([undefined, 5])
     act(() => undefined)
   })

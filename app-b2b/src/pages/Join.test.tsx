@@ -52,9 +52,15 @@ const status = () => screen.getByRole('status').textContent
 const settled = () => waitFor(() => expect(button('처음으로')).not.toHaveAttribute('aria-disabled'), { timeout: SETTLE_MS + 1000 })
 /** 미션 고르기에 한 줄로 접혀 있는 히든 미션 */
 const hiddenFold = () => button(/^고르지 않아도 되는 히든 미션 \d+개$/)
-/** 볼러마다 고른 미션 카드의 글자 */
+/** 확인 화면에서 볼러마다 한 줄의 글자 */
 const cards = () =>
   [...screen.getByRole('list', { name: '고른 미션' }).children].map((li) => li.textContent?.replace('미션 고치기', ''))
+
+/** 번호 화면의 점수와 볼러마다 고른 미션. 이름과 값 한 쌍이 한 줄 */
+const onNumber = () =>
+  [...screen.getByRole('region', { name: /^달성 점수/ }).querySelectorAll('dt')].map(
+    (dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`,
+  )
 
 describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확인)', () => {
   it('첫 화면에서 도전하기를 누르고, 2명이 1개씩 고르면 번호와 고른 미션 2개가 보인다', async () => {
@@ -82,15 +88,14 @@ describe('인원 → 볼러별 미션 → 확인 → 번호 (Task 9-1 완료 확
     expect(title()).toBe('이대로 번호를 받을까요?')
     // 번호를 받으면 바꿀 수 없으므로(낙장불입) 받기 전에 알린다 [확정 2026-12-21]
     expect(screen.getByText(/번호를 받으면 바꿀 수 없어요/)).toBeInTheDocument()
-    expect(cards()).toEqual(['볼러 1더블 스타트 뽑기권 1장', '볼러 2터키 뽑기권 1장'])
+    expect(cards()).toEqual(['볼러 1더블 스타트', '볼러 2터키'])
     expect(saved().entries).toEqual([])
     await press('번호 받기')
 
     expect(title()).toBe('우리 팀 번호 1번')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     expect(screen.getByText('직원에게 이 번호를 보여 주세요.')).toBeInTheDocument()
-    expect(screen.getByText('뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요.')).toBeInTheDocument()
-    expect(cards()).toEqual(['볼러 1더블 스타트 뽑기권 1장', '볼러 2터키 뽑기권 1장'])
+    expect(onNumber()).toEqual(['달성 점수: 2게임 합계 700점 이상', '볼러 1: 더블 스타트', '볼러 2: 터키'])
     expect(saved().entries).toMatchObject([
       { no: 1, status: 'waiting', players: [{ picks: ['double'], succeeded: [] }, { picks: ['turkey'], succeeded: [] }] },
     ])
@@ -282,12 +287,16 @@ describe('미션 고르기', () => {
     expect(screen.getByRole('dialog', { name: '칠 텐' })).toHaveTextContent(`${HARD}어려움 뽑기권 1장`)
     await press('닫기')
 
-    // 확인 화면에는 고른 미션의 뜻을 그대로 적는다
+    // 확인 화면과 번호 화면에는 고른 미션의 이름만 적는다 [확정 2026-12-29]
     await pick('터키')
     await pick('더블 스타트')
     await press('볼러 2 고르기')
     await press('고르지 않고 넘어가기')
-    expect(within(screen.getByRole('list', { name: '고른 미션' })).getByText(WHAT)).toBeInTheDocument()
+    expect(cards()[0]).toBe('볼러 1더블 스타트')
+    expect(screen.queryByText(WHAT)).not.toBeInTheDocument()
+    await press('번호 받기')
+    expect(onNumber()[1]).toBe('볼러 1: 더블 스타트')
+    expect(screen.queryByText(WHAT)).not.toBeInTheDocument()
   })
 
   it('히든 미션은 주는 규칙과 난이도를 함께 안내하고, 이름을 비운 미션은 뺀다', async () => {
@@ -326,7 +335,9 @@ describe('미션 고르기', () => {
     await pick('1 1')
     await press('고른 내용 확인')
     // 고른 순서가 아니라 화면에 보이던 순서
-    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장끝자리 0 뽑기권 1장1 1 뽑기권 1장'])
+    expect(cards()).toEqual(['고른 미션더블 스타트 · 끝자리 0 · 1 1'])
+    await press('번호 받기')
+    expect(onNumber().at(-1)).toBe('고른 미션: 더블 스타트 · 끝자리 0 · 1 1')
   })
 
   it('앞사람에게 보인 안내는 다음 볼러 화면에 남지 않는다', async () => {
@@ -361,7 +372,9 @@ describe('미션 고르기', () => {
     await press('고르지 않고 넘어가기')
     await pick('1 1')
     await press('고른 내용 확인')
-    expect(cards()).toEqual(['볼러 1고른 미션 없음', '볼러 21 1 뽑기권 1장'])
+    expect(cards()).toEqual(['볼러 1고른 미션 없음', '볼러 21 1'])
+    await press('번호 받기')
+    expect(onNumber().slice(1)).toEqual(['볼러 1: 고른 미션 없음', '볼러 2: 1 1'])
   })
 
   it('혼자면 볼러 번호 대신 미션 고르기라고 보이고, 팀 미션 안내는 없다', async () => {
@@ -393,7 +406,26 @@ describe('미션 고르기', () => {
     await press('3명')
     await press('번호 받기')
     expect(title()).toBe('우리 팀 번호 1번')
+    expect(onNumber()).toEqual(['달성 점수: 2게임 합계 1,050점 이상'])
     expect(saved().entries[0].players).toHaveLength(3)
+  })
+})
+
+describe('번호 화면', () => {
+  it('번호 아래에는 직원에게 보여 달라는 말만 있다. 뺀 안내는 도전 전 규칙에 있다 [확정 2026-12-29]', async () => {
+    expect(saveState(OPEN)).toBe(true)
+    render(
+      <MemoryRouter initialEntries={['/join']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요')).toBeInTheDocument()
+    await press('확인했어요')
+    await press('1명')
+    await press('고르지 않고 넘어가기')
+    await press('번호 받기')
+    const card = screen.getByRole('heading', { level: 1 }).parentElement!
+    expect([...card.children].map((el) => el.textContent)).toEqual(['내 번호 1번', '직원에게 이 번호를 보여 주세요.'])
   })
 })
 
@@ -469,9 +501,9 @@ describe('확인 화면', () => {
     await pick('1 1')
     await press('고른 내용 확인')
     expect(cards()).toEqual([
-      '볼러 1더블 스타트 뽑기권 1장',
-      '볼러 2터키 뽑기권 1장1 1 뽑기권 1장',
-      '볼러 3끝자리 0 뽑기권 1장',
+      '볼러 1더블 스타트',
+      '볼러 2터키 · 1 1',
+      '볼러 3끝자리 0',
     ])
   })
 
@@ -511,7 +543,7 @@ describe('이전과 그만두기', () => {
     await press('1명')
     expect(isOn('더블 스타트')).toBe(true)
     await press('고른 내용 확인')
-    expect(cards()).toEqual(['고른 미션더블 스타트 뽑기권 1장'])
+    expect(cards()).toEqual(['고른 미션더블 스타트'])
     await press('이전')
     expect(title()).toBe('미션 고르기')
     await press('이전')

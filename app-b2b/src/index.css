@@ -2246,7 +2246,66 @@ a.button {
   }
 }
 
-/* 확인과 번호 화면: 볼러마다 카드 하나 */
+/* 확인 화면: 볼러마다 한 줄. 왼쪽에 이름과 고른 미션, 오른쪽에 고치기 */
+.picked-lines {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 32px;
+  padding-block: 4px;
+  list-style: none;
+}
+
+.picked-lines li {
+  display: grid;
+  /* 나란한 두 볼러의 미션 줄 수가 달라도 이름 줄과 버튼 높이가 맞게 한다 */
+  grid-template: 'who fix' auto 'names fix' 1fr / minmax(0, 1fr) auto;
+  gap: 0 var(--gap);
+  padding: 10px 0;
+}
+
+.picked-lines li:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+.picked-lines h2 {
+  grid-area: who;
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+
+.picked-lines p {
+  grid-area: names;
+}
+
+.picked-lines .button {
+  grid-area: fix;
+  align-self: center;
+}
+
+/* 미션 이름은 가운데서 끊지 않고 통째로 다음 줄로 넘긴다 */
+.picked-name {
+  display: inline-block;
+  max-width: 100%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 글꼴이 한글 바로 뒤의 가운뎃점만 두 배로 넓게 그린다. 따로 떼어 어디서나 같은 폭으로 */
+.picked-dot {
+  display: inline-block;
+}
+
+@media (min-width: 768px) {
+  .picked-lines:has(> li + li) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .picked-lines li:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+/* 직원의 접수 화면: 볼러마다 카드 하나 */
 .picked-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2325,6 +2384,15 @@ a.button {
     flex-wrap: wrap;
   }
 
+  .picked-lines li {
+    grid-template: 'who' 'names' 'fix' / minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .picked-lines .button {
+    justify-self: start;
+  }
+
   .picked-missions li {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2368,6 +2436,24 @@ a.button {
 .join-show {
   font-size: var(--fs-title);
   font-weight: 900;
+}
+
+/* 번호 아래: 점수와 볼러마다 고른 미션. 두 목록의 이름 칸 폭을 같게 두고 가는 선으로 나눈다.
+   6명이 3개씩 골라도 휴대폰 한 화면에 들어오게 줄 사이를 좁힌다 */
+.join-summary {
+  gap: 10px;
+}
+
+.join-summary .rule-list + .rule-list {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 320px) {
+  .join-summary .rule-list {
+    grid-template-columns: 4.5em minmax(0, 1fr);
+    row-gap: 8px;
+  }
 }
 
 .join-keep {

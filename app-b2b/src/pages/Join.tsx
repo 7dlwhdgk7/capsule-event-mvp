@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { EventRules } from '../components/EventRules'
@@ -6,16 +6,16 @@ import { Fold } from '../components/Fold'
 import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
-import { PickedCards } from '../components/PickedCards'
+import { PickedNames } from '../components/PickedNames'
 import { Sheet } from '../components/Sheet'
 import { TeamScore, TeamSum, TeamTarget } from '../components/TeamTarget'
-import { NO_INFO, kindId, kindOf } from '../components/kinds'
+import { KIND_NAME, NO_INFO, kindId, kindOf } from '../components/kinds'
 import type { BowlerInfo } from '../components/kinds'
 import { isFirstPress } from '../components/press'
 import { useIdle } from '../components/useIdle'
 import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
-import { MAX_PLAYERS, addEntry } from '../domain/entry'
+import { MAX_PLAYERS, addEntry, setupOf } from '../domain/entry'
 import { kindsToAsk, raisedScore, teamTarget } from '../domain/score'
 import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, EventSetup, Mission, PlayerKind } from '../domain/types'
@@ -79,12 +79,14 @@ export default function Join() {
   useIdle(asking ? null : ASK_MS, () => (losing ? setAsking(true) : goHome()))
   useIdle(asking ? LEAVE_MS : null, goHome)
 
-  const { setup, status } = state
+  const { status } = state
+  const numbered = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
+  /** 번호를 받은 뒤에는 받을 때의 내용. 그사이 사장님이 바꿨어도 받은 점수와 미션은 그대로다 [확정 2026-12-22] */
+  const setup = numbered ? setupOf(state, numbered) : state.setup
   const people = picks.length
   const asked = kindsToAsk(setup.scoreRules)
   const raised = raisedScore(state, useNow())
   const kinds = bowlers.map((info) => kindOf(info, asked))
-  const numbered = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
   /** 점수를 계산할 때 쓰는 구분. 번호를 받은 뒤에는 번호에 저장된 것을 쓴다. 묻지 않은 팀은 undefined 가 인원만큼 */
   const known = numbered
     ? numbered.players.map((p) => p.kind)
@@ -240,7 +242,7 @@ export default function Join() {
               번호를 받으면 바꿀 수 없어요.
             </Head>
             {side.length > 0 && (
-              <PickedCards
+              <PickedLines
                 picks={picks}
                 kinds={known}
                 side={side}
@@ -287,11 +289,8 @@ export default function Join() {
           titleRef={titleRef}
           no={step.no}
           picks={picks}
-          kinds={known}
           side={side}
-          target={
-            <TeamTarget setup={setup} kinds={known} raised={numbered?.raised ?? 0} fixed />
-          }
+          target={<TeamScore setup={setup} kinds={known} raised={numbered?.raised ?? 0} />}
           onLeave={goHome}
         />
       )}
@@ -332,12 +331,56 @@ function numberGiven(state: AppState, moved: unknown) {
   return state.entries.find((e) => e.no === no && e.status === 'waiting')
 }
 
-/** 받은 번호. 계속 누르던 손이 번호를 보기 전에 닫지 않게, 손을 멈춘 뒤부터 '처음으로'가 눌린다 */
+/** 확인 화면의 고른 미션: 볼러마다 한 줄에 구분과 미션 이름, 오른쪽에 '미션 고치기' [확정 2026-12-29] */
+function PickedLines({
+  picks,
+  kinds,
+  side,
+  onFix,
+}: {
+  picks: readonly (readonly string[])[]
+  /** 볼러마다 고른 남자·여자·프로. 묻지 않은 팀은 undefined */
+  kinds: readonly (PlayerKind | undefined)[]
+  side: readonly Mission[]
+  onFix: (player: number) => void
+}) {
+  return (
+    <ul className="card picked-lines" aria-label="고른 미션">
+      {picks.map((ids, i) => {
+        const name = picks.length === 1 ? '고른 미션' : `볼러 ${i + 1}`
+        // 혼자면 달성 점수 칸에 적혀 있다
+        const kind = picks.length > 1 ? kinds[i] : undefined
+        return (
+          <li key={i}>
+            <h2>
+              {name}
+              {kind && <span className="picked-kind"> {KIND_NAME[kind]}</span>}
+            </h2>
+            <p>
+              <PickedNames ids={ids} side={side} />
+            </p>
+            <button
+              type="button"
+              className="button button--line"
+              aria-label={picks.length === 1 ? '고른 미션 고치기' : `${name} 미션 고치기`}
+              onClick={(e) => isFirstPress(e) && onFix(i)}
+            >
+              미션 고치기
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/**
+ * 받은 번호. 번호, 달성 점수, 볼러마다 미션 이름만 한 화면에 담는다 [확정 2026-12-29].
+ * 점수가 굳는 때와 뽑기권 사용 기한은 도전 전 규칙에서 알린다 (EventRules). 계속 누르던 손이 번호를 보기 전에 닫지 않게, 손을 멈춘 뒤부터 '처음으로'가 눌린다 */
 function NumberStep({
   titleRef,
   no,
   picks,
-  kinds,
   side,
   target,
   onLeave,
@@ -345,7 +388,6 @@ function NumberStep({
   titleRef: Ref<HTMLHeadingElement>
   no: number
   picks: string[][]
-  kinds: readonly (PlayerKind | undefined)[]
   side: readonly Mission[]
   /** 이 번호로 넘어야 하는 점수 */
   target: ReactNode
@@ -360,16 +402,25 @@ function NumberStep({
             {picks.length === 1 ? '내 번호' : '우리 팀 번호'} <strong><span className="join-no">{no}</span>번</strong>
           </h1>
           <p className="join-show">직원에게 이 번호를 보여 주세요.</p>
-          <p className="join-keep">볼링을 친 뒤 이 번호로 결과를 확인해요. 꼭 기억해 주세요.</p>
-          <p className="join-keep">뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요.</p>
         </div>
-        <section className="card" aria-label="우리 팀 달성 점수">
+        <section className="card join-summary" aria-label={side.length > 0 ? '달성 점수와 고른 미션' : '달성 점수'}>
           <dl className="rule-list">
             <dt>달성 점수</dt>
             <dd>{target}</dd>
           </dl>
+          {side.length > 0 && (
+            <dl className="rule-list">
+              {picks.map((ids, i) => (
+                <Fragment key={i}>
+                  <dt>{picks.length === 1 ? '고른 미션' : `볼러 ${i + 1}`}</dt>
+                  <dd>
+                    <PickedNames ids={ids} side={side} />
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
         </section>
-        {side.length > 0 && <PickedCards picks={picks} kinds={kinds} side={side} />}
       </div>
       <div className="action-bar join-bar join-bar--one">
         <button

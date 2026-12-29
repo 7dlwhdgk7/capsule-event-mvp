@@ -52,7 +52,7 @@ export function TeamSum({ setup, kinds, raised }: Team) {
   )
 }
 
-/** 점수와 셈을 함께 (미션 고르기의 확인·번호 화면, 직원의 접수·성공 확인) */
+/** 점수와 셈을 함께 (미션 고르기의 확인 화면, 직원의 접수·성공 확인). 번호 화면은 점수만 적는다 */
 export function TeamTarget({
   fixed = false,
   ...team
