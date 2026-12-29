@@ -8,13 +8,13 @@ import { Sheet } from '../components/Sheet'
 import { isFirstPress } from '../components/press'
 import { useNow } from '../components/useNow'
 import { boxProblemText, setupProblemText } from '../components/problemText'
-import { countAll, findBoxProblems, fullRemaining } from '../domain/capsule'
+import { GRADES, countAll, countByGrade, findBoxProblems, fullRemaining } from '../domain/capsule'
 import { ticketsLeft } from '../domain/entry'
 import { canCancelOpen, cancelOpen, clearRecords, hasRecords, openEvent, restoreRecords } from '../domain/event'
 import { raisedScore } from '../domain/score'
 import { findSetupProblems, isValidScore } from '../domain/setup'
 import type { AppState, EventStatus, Mission } from '../domain/types'
-import { ownerTitle } from '../ownerWork'
+import { FROM_CHECK, ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useOpening } from '../storage/inUse'
@@ -61,6 +61,7 @@ export default function OwnerOpen() {
   // 열기 전에는 상품 입력에 적은 구성, 연 뒤에는 이번 회차에 넣은 구성
   const prizes = box ? box.prizes : state.prizes
   const firstTotal = countAll(prizes, fullRemaining(prizes))
+  const firstCounts = countByGrade(prizes, fullRemaining(prizes))
   const leftTotal = box ? countAll(box.prizes, box.remaining) : firstTotal
 
   const setupProblems = findSetupProblems(setup)
@@ -391,10 +392,26 @@ export default function OwnerOpen() {
 
       {confirm === 'open' && (
         <Sheet title="준비한 상품 수량이 맞나요?" still onClose={closeSheet}>
+          {/* 준비한 상품을 옆에 두고 바로 맞춰 볼 수 있게 등급마다 크게 [확정 2026-12-29] */}
+          <ul className="open-counts">
+            {GRADES.filter((grade) => firstCounts[grade] > 0).map((grade) => (
+              <li key={grade}>
+                <span className={`grade-badge grade-badge--${grade}`}>{grade}등</span> <strong>{count(firstCounts[grade])}개</strong>
+              </li>
+            ))}
+            <li>
+              모두 <strong>{count(firstTotal)}개</strong>
+            </li>
+          </ul>
           <p className="sheet-text">
-            상품 {count(prizes.length)}종, 캡슐 {count(firstTotal)}개로 제1회차를 열어요. 아무도 뽑지 않았으면 열기를
-            취소하고 고칠 수 있어요. 한 명이라도 뽑으면 이번 회차의 상품과 수량은 바꿀 수 없어요.
-            {cleared && ' 앞에서 지운 기록은 더 이상 되돌릴 수 없어요.'}
+            한 명이라도 뽑으면 수량을 바꿀 수 없어요.
+            {cleared && ' 이벤트를 열면 앞에서 지운 기록은 되돌릴 수 없어요.'}
+            {/* 지운 기록이나 받은 번호가 있으면 이미 연습해 본 것이라 적지 않는다 [제안] */}
+            {!cleared && state.entries.length === 0 && (
+              <span className="open-practice">
+                <span>연습으로 열어 봐도 돼요.</span> <span>연습 기록은 지우고 다시 열 수 있어요.</span>
+              </span>
+            )}
           </p>
           <div className="sheet-actions">
             <button type="button" className="button button--accent" onClick={doOpen}>
@@ -472,7 +489,7 @@ function clearText(state: AppState, notGiven: number, tickets: number): string {
 /** 묶음의 '고치기'. 고칠 점이 있으면 그 이유를 함께 읽어 준다 */
 function EditLink({ id, to, label, errorId }: { id: string; to: string; label: string; errorId: string | null }) {
   return (
-    <Link id={id} to={to} replace className="button button--line open-edit" aria-label={label} aria-describedby={errorId ?? undefined}>
+    <Link id={id} to={to} replace state={FROM_CHECK} className="button button--line open-edit" aria-label={label} aria-describedby={errorId ?? undefined}>
       고치기
     </Link>
   )

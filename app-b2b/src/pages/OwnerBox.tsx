@@ -1,9 +1,9 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { BoxSummary } from '../components/BoxSummary'
 import { PrizeEditor } from '../components/PrizeEditor'
 import { canCancelOpen, isPrizeListLocked } from '../domain/event'
 import { isSetupDone } from '../domain/setup'
-import { ownerTitle, toStaffLabel } from '../ownerWork'
+import { isFromCheck, ownerTitle, toStaffLabel } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownBox, useShownStatus } from '../storage/useShownStatus'
@@ -15,6 +15,7 @@ export default function OwnerBox() {
   const { state } = useAppState()
   const status = useShownStatus()
   const box = useShownBox()
+  const fromCheck = isFromCheck(useLocation().state)
 
   if (isPrizeListLocked(state) && box) {
     const ended = status === 'awaiting-round'
@@ -51,10 +52,13 @@ export default function OwnerBox() {
     )
   }
 
-  // 미션까지 정한 뒤에 상품만 고치러 왔으면, 준비를 어디까지 했는지 보이는 곳으로 돌아간다 [확정 2026-12-29]
-  const next = isSetupDone(state.setup)
-    ? { label: toStaffLabel(state), to: ROUTES.staff.path }
-    : { label: '미션 정하기', to: ROUTES.missions.path }
+  // 최종 확인에서 고치러 왔으면 그 자리로 바로 돌아간다. 이벤트 준비에서 상품만 고치러 왔으면,
+  // 미션까지 정한 뒤에는 준비를 어디까지 했는지 보이는 곳으로 돌아간다 [확정 2026-12-29]
+  const next = fromCheck
+    ? { label: '최종 확인하기', to: ROUTES.open.path }
+    : isSetupDone(state.setup)
+      ? { label: toStaffLabel(state), to: ROUTES.staff.path }
+      : { label: '미션 정하기', to: ROUTES.missions.path }
   return (
     <section className="page-with-bar">
       <h1 className="page-title">{ROUTES.box.title}</h1>

@@ -53,7 +53,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   press('최종 확인하기')
   expect(title()).toBe('최종 확인과 이벤트 열기')
   press('이벤트 열기')
-  expect(screenText()).toContain('상품 18종, 캡슐 500개로 제1회차를 열어요')
+  expect(screenText()).toContain('준비한 상품 수량이 맞나요?1등 11개2등 18개3등 154개4등 317개모두 500개')
   press('이벤트 열기')
   goBowler()
 

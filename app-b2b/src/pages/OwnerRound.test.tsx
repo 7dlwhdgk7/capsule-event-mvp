@@ -252,6 +252,11 @@ describe('미션과 달성 점수 바꾸기 [확정 2026-12-22]', () => {
     return closeResult(next)
   })()
 
+  it('이용 안내를 적었으면 줄 수와 첫 줄을 보여 준다', () => {
+    show({ ...OVER, setup: { ...OVER.setup, notice: '참가비는 직원에게 내요.\n둘째 줄' } })
+    expect(card('미션과 달성 점수')).toHaveTextContent('이용 안내2줄참가비는 직원에게 내요.')
+  })
+
   it('지금 내용을 보여 주고, 고치고 나면 새 회차 열기로 돌아온다. 먼저 받은 번호에는 받을 때의 내용이 남는다', async () => {
     show(WITH_TEAMS)
     const setup = card('미션과 달성 점수')

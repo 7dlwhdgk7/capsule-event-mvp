@@ -1213,6 +1213,44 @@ a.button {
   gap: var(--gap);
 }
 
+/* 열기 전 확인 창: 준비한 상품과 맞춰 보는 등급별 수량 */
+.open-counts {
+  margin: 8px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.open-counts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.open-counts li:last-child {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.open-counts strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-practice {
+  display: block;
+  margin-top: 8px;
+}
+
+/* 좁으면 문장 사이에서 줄을 바꾼다 */
+.open-practice > span {
+  display: inline-block;
+}
+
 .open-feedback {
   margin: 0 0 var(--gap);
   padding: 12px 16px;

@@ -1,8 +1,8 @@
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { SetupEditor } from '../components/SetupEditor'
 import { findBoxProblems } from '../domain/capsule'
 import { isSetupLocked } from '../domain/event'
-import { ownerTitle, toStaffLabel } from '../ownerWork'
+import { isFromCheck, ownerTitle, toStaffLabel } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownStatus } from '../storage/useShownStatus'
@@ -13,13 +13,14 @@ export default function OwnerMissions() {
   const { state } = useAppState()
   const status = useShownStatus()
   const locked = isSetupLocked({ status })
+  const fromCheck = isFromCheck(useLocation().state)
   // 열려 있는 동안은 적는 대로 볼러에게 보여 더 확인할 것이 없고, 1등이 모두 나온 뒤에는 다음 회차의 미션을 정하는 것이다.
-  // 상품이 아직이면 최종 확인에서 막히므로, 무엇이 남았는지 보이는 곳으로 돌아간다 [제안 2026-12-29]
+  // 상품이 아직이면 최종 확인에서 막히므로, 무엇이 남았는지 보이는 곳으로 돌아간다. 최종 확인에서 고치러 왔으면 그 자리로 돌아간다 [제안 2026-12-29]
   const next = locked
     ? { label: toStaffLabel(state), to: ROUTES.staff.path }
     : status === 'awaiting-round'
       ? { label: '새 회차 확인하기', to: ROUTES.round.path }
-      : findBoxProblems(state.prizes).length > 0
+      : findBoxProblems(state.prizes).length > 0 && !fromCheck
         ? { label: toStaffLabel(state), to: ROUTES.staff.path }
         : { label: '최종 확인하기', to: ROUTES.open.path }
   return (

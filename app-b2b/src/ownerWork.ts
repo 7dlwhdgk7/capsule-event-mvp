@@ -37,6 +37,10 @@ export function ownerLinks(state: AppState, status: EventStatus): (Pick<RouteInf
   return works.map((work) => ({ path: ROUTES[work].path, title: ownerTitle(work, state, status) }))
 }
 
+/** 최종 확인의 '고치기'로 들어왔다는 표시. 고친 뒤 최종 확인으로 바로 돌아간다 [확정 2026-12-29] */
+export const FROM_CHECK = { from: 'check' }
+export const isFromCheck = (moved: unknown) => (moved as { from?: unknown } | null)?.from === FROM_CHECK.from
+
 /** 준비 중이고 받은 번호가 없다(열기를 취소했거나 연습 기록을 지운 뒤도 같다): 직원이 할 일이 없어 '이벤트 준비'만 보여 준다 */
 export const isOnlyPreparing = ({ status, entries }: AppState) => status === 'preparing' && entries.length === 0
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { acceptEntry, addEntry, drawForEntry, judgeEntry, startDrawing } from '../domain/entry'
-import { openNextRound } from '../domain/event'
+import { cancelOpen, clearRecords, openNextRound } from '../domain/event'
 import type { AppState, Mission } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
@@ -61,7 +61,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
 
     expect(card('미션')).toHaveTextContent('0개 · 사이드 0 · 히든 0')
     expect(card('미션')).toHaveTextContent('켠 미션이 없어요. 미션 없이도 열 수 있어요.')
-    expect(screen.getByText(/^열면 이번 회차의 상품과 수량을 바꿀 수 없어요/)).toBeInTheDocument()
+    expect(screen.getByText('열면 이번 회차의 상품과 수량을 바꿀 수 없어요. 아무도 뽑기 전에는 열기를 취소할 수 있어요.')).toBeInTheDocument()
     // 지울 기록이 없으면 기록 지우기도 없다
     expect(screen.queryByRole('button', { name: '연습 기록 지우기' })).not.toBeInTheDocument()
     expect(button(OPEN)).not.toHaveAccessibleDescription()
@@ -95,6 +95,36 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
     await userEvent.click(link('미션 고치기'))
     expect(title()).toBe('미션·달성 점수')
   })
+
+  it('최종 확인에서 상품을 고치러 갔으면 바로 돌아와 고친 수량을 보여 준다 [확정 2026-12-29]', async () => {
+    // 켠 미션이 없어도, 받은 번호가 남아 있어도 온 자리로 돌아간다
+    for (const state of [READY, cancelOpen(withTeam(openEvent()))!]) {
+      const view = startWith(state)
+      await userEvent.click(link('상품 고치기'))
+      const quantity = screen.getAllByRole('textbox', { name: /수량/ })[0]
+      await userEvent.clear(quantity)
+      await userEvent.type(quantity, '3')
+      await press('최종 확인하기')
+      expect(title()).toBe('최종 확인과 이벤트 열기')
+      expect(card('상품')).toHaveTextContent('18종 · 캡슐 501개')
+      view.unmount()
+    }
+  })
+
+  it('최종 확인에서 미션을 고치러 갔으면 상품이 아직이어도 온 자리로 돌아간다', async () => {
+    startWith({ ...cancelOpen(withTeam(openEvent()))!, prizes: [] })
+    await userEvent.click(link('미션 고치기'))
+    await press('최종 확인하기')
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('이용 안내는 줄 수와 참가비가 적힌 첫 줄을 보여 주고, 비웠으면 없다고 한다', () => {
+    const view = startWith(READY)
+    expect(card('이벤트 내용')).toHaveTextContent('이용 안내7줄참가비는 1조(2게임)당 6,000원이에요. 게임비는 따로 내요.')
+    view.unmount()
+    startWith({ ...READY, setup: { ...READY.setup, notice: ' \n ' } })
+    expect(card('이벤트 내용')).toHaveTextContent(/이용 안내없어요$/)
+  })
 })
 
 describe('이벤트 열기', () => {
@@ -102,8 +132,14 @@ describe('이벤트 열기', () => {
     const view = startWith(READY)
     await press(OPEN)
     const check = dialog(CHECK)
-    expect(check).toHaveTextContent('상품 18종, 캡슐 500개로 제1회차를 열어요.')
-    expect(check).toHaveTextContent('한 명이라도 뽑으면 이번 회차의 상품과 수량은 바꿀 수 없어요.')
+    expect(within(check).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '1등 11개',
+      '2등 18개',
+      '3등 154개',
+      '4등 317개',
+      '모두 500개',
+    ])
+    expect(check).toHaveTextContent('한 명이라도 뽑으면 수량을 바꿀 수 없어요.')
     // 하는 일이 위, 닫기가 맨 아래
     expect(within(check).getAllByRole('button').map((b) => b.textContent)).toEqual([OPEN, '닫기'])
     expect(saved().status).toBe('preparing')
@@ -121,6 +157,33 @@ describe('이벤트 열기', () => {
     openAt('/owner/box')
     expect(screen.queryAllByRole('textbox')).toEqual([])
     expect(screen.getByText('제1회차가 열려 있어 상품과 수량은 볼 수만 있어요.')).toBeInTheDocument()
+  })
+
+  it('확인 창은 넣지 않은 등급을 빼고, 천 단위로 끊어 적는다', async () => {
+    startWith({
+      ...READY,
+      prizes: [
+        { id: 'a', name: '최신형볼', grade: 1, quantity: 1 },
+        { id: 'b', name: '스낵 이용권', grade: 4, quantity: 999 },
+      ],
+    })
+    await press(OPEN)
+    expect(within(dialog(CHECK)).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1등 1개', '4등 999개', '모두 1,000개'])
+  })
+
+  it('지운 기록도 받은 번호도 없으면 연습으로 열어 봐도 된다고 알린다. 하나라도 있으면 말하지 않는다', async () => {
+    const PRACTICE = '연습으로 열어 봐도 돼요. 연습 기록은 지우고 다시 열 수 있어요.'
+    let view = startWith(READY)
+    await press(OPEN)
+    expect(dialog(CHECK)).toHaveTextContent(PRACTICE)
+    view.unmount()
+    view = startWith(clearRecords(withTeam(openEvent(), 1)))
+    await press(OPEN)
+    expect(dialog(CHECK)).not.toHaveTextContent('연습으로')
+    view.unmount()
+    startWith(cancelOpen(withTeam(openEvent()))!)
+    await press(OPEN)
+    expect(dialog(CHECK)).not.toHaveTextContent('연습으로')
   })
 
   it('닫기를 누르면 열지 않는다', async () => {
@@ -301,7 +364,7 @@ describe('지운 기록 되돌리기 [확정 2026-12-22]', () => {
     startWith(withTeam(openEvent(), 1))
     await clear()
     await press(OPEN)
-    expect(dialog(CHECK)).toHaveTextContent('앞에서 지운 기록은 더 이상 되돌릴 수 없어요.')
+    expect(dialog(CHECK)).toHaveTextContent('이벤트를 열면 앞에서 지운 기록은 되돌릴 수 없어요.')
     await userEvent.click(within(dialog(CHECK)).getByRole('button', { name: OPEN }))
     expect(saved().status).toBe('open')
     expect(saved()).not.toHaveProperty('cleared')

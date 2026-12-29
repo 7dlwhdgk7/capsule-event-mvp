@@ -128,13 +128,16 @@ export function ScoreRulesFields({
   )
 }
 
-/** 이용 안내가 몇 줄인지. summary-list 안에 둔다 (최종 확인, 새 회차 열기) */
+/** 이용 안내가 몇 줄인지와 첫 줄. 볼링장마다 다른 참가비를 열기 전에 볼 수 있게 한다 [제안]. summary-list 안에 둔다 (최종 확인, 새 회차 열기) */
 export function NoticeSummary({ notice }: { notice: string }) {
-  const lines = noticeLines(notice).length
+  const lines = noticeLines(notice)
   return (
     <div>
       <dt>이용 안내</dt>
-      <dd>{lines > 0 ? `${count(lines)}줄` : '없어요'}</dd>
+      <dd>
+        {lines.length > 0 ? `${count(lines.length)}줄` : '없어요'}
+        {lines.length > 0 && <span className="summary-sub">{lines[0]}</span>}
+      </dd>
     </div>
   )
 }
