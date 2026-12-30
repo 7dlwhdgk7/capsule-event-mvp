@@ -9,7 +9,9 @@ import { lookAt, openWindow } from '../../tests/windows'
 import { countAll } from '../domain/capsule'
 import { acceptEntry, addEntry, closeResult, drawForEntry, judgeAndStart, pauseEvent, startDrawing } from '../domain/entry'
 import { openNextRound } from '../domain/event'
+import { raisedScore } from '../domain/score'
 import type { AppState, Prize } from '../domain/types'
+import indexCss from '../index.css?raw'
 import { createInitialState, loadState, saveState } from '../storage/store'
 
 beforeEach(() => localStorage.clear())
@@ -112,6 +114,19 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     expect(screen.getByText(/^제2회차 남은 캡슐/)).toHaveTextContent('10/10개')
   })
 
+  it('점수가 오르는 이벤트면 시작 점수로 돌아갔다고 알리고, 볼러용 화면에도 시작 점수가 보인다 [확정 2026-12-30]', async () => {
+    // 오른 점수는 이번 주에 나온 1등만 센다. 뽑은 날로 맞춰야 정말 올라 있던 점수에서 돌아간다
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) })
+    const setup = { ...SETUP, basePerPerson: 350, scoreRules: { ...SETUP.scoreRules, rise: 5 } }
+    const over = { ...OVER_ALL_DRAWN, setup }
+    expect(raisedScore(over, Date.now())).toBe(15)
+    show(over)
+    await press(OPEN)
+    expect(await screen.findByText('제2회차를 열었어요. 달성 점수는 1인당 350점부터 다시 시작해요.')).toHaveAttribute('role', 'status')
+    lookAt('bowler')
+    expect(document.querySelector('main')).toHaveTextContent('350점')
+  })
+
   it('저장하지 못하면 열지 않고 까닭을 알린다. 다시 저장하면 열 수 있다', async () => {
     show(OVER_ALL_DRAWN)
     const broken = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -133,6 +148,51 @@ describe('지난 구성 그대로 열기 [확정 2026-12-22]', () => {
     expect(screen.queryByText(reason)).not.toBeInTheDocument()
     await press(OPEN)
     expect(saved()).toMatchObject({ status: 'open', box: { round: 2 } })
+  })
+})
+
+describe('지난 회차에 나간 개수 [확정 2026-12-30]', () => {
+  const rows = () => within(card('제2회차 상품')).getAllByRole('listitem').map((li) => li.textContent)
+
+  it('상품마다 나간 개수를 넣을 개수 앞에 적고, 하나도 나가지 않은 상품도 0개라고 적는다', () => {
+    show(OVER_ALL_DRAWN)
+    expect(card('제2회차 상품')).toHaveTextContent('지난 회차에 나간 만큼 다시 준비해 주세요.')
+    expect(rows()).toEqual([
+      '볼지난 회차에 1개 나감새로 넣을 개수 1개',
+      '가방지난 회차에 2개 나감새로 넣을 개수 2개',
+      '스낵지난 회차에 0개 나감새로 넣을 개수 7개',
+    ])
+    // 글자를 크게 키우면 이름이 눌리지 않게 개수가 아랫줄로 내려간다. 실제 모양은 브라우저에서 확인한다
+    expect(document.querySelectorAll('.box-summary-list--gone')).toHaveLength(2)
+    expect(indexCss).toMatch(/\.box-summary-list--gone li \{\s*flex-wrap: wrap;/)
+    expect(indexCss).toMatch(/@media \(max-width: 319px\) \{\s*\.box-summary-list--gone li \{[^}]*\}\s*\.box-summary-list--gone \.box-summary-name \{\s*flex-basis: 100%;/)
+  })
+
+  it('수량을 고쳐도 나간 개수는 그대로이고, 지난 회차에 없던 상품은 새 상품이라고 적는다', () => {
+    const [ball, bag] = PRIZES_10
+    show({ ...OVER_ALL_DRAWN, prizes: [{ ...ball, quantity: 4 }, bag, { id: 'glove', name: '장갑', grade: 4, quantity: 6 }] })
+    expect(rows()).toEqual([
+      '볼지난 회차에 1개 나감새로 넣을 개수 4개',
+      '가방지난 회차에 2개 나감새로 넣을 개수 2개',
+      '장갑새 상품새로 넣을 개수 6개',
+    ])
+    // 나간 만큼만 준비하면 모자란다
+    expect(card('제2회차 상품')).toHaveTextContent('‘나감’은 지난 회차에 나간 개수예요. 새로 넣을 개수만큼 준비됐는지 확인해 주세요.')
+    expect(card('제2회차 상품')).not.toHaveTextContent('나간 만큼')
+  })
+
+  it("상품을 모두 새것으로 바꾸면 목록에 없는 '나감'을 설명하지 않는다", () => {
+    show({ ...OVER_ALL_DRAWN, prizes: [{ id: 'glove', name: '장갑', grade: 1, quantity: 6 }] })
+    expect(rows()).toEqual(['장갑새 상품새로 넣을 개수 6개'])
+    expect(card('제2회차 상품')).toHaveTextContent('새로 넣을 개수만큼 준비됐는지 확인해 주세요.')
+    expect(card('제2회차 상품')).not.toHaveTextContent('나감')
+  })
+
+  it('처음 여는 회차의 최종 확인에는 나간 개수가 없다', () => {
+    show({ ...createInitialState(), setup: SETUP, prizes: [...PRIZES_10] }, '/owner/open')
+    expect(document.body).not.toHaveTextContent('나감')
+    expect(document.body).not.toHaveTextContent('지난 회차')
+    expect(document.body).toHaveTextContent('스낵7개')
   })
 })
 
@@ -239,6 +299,7 @@ describe('상품·수량을 고쳐 열기', () => {
   it('상품이 하나도 없어도 화면이 열리고 고치러 갈 수 있다', () => {
     show({ ...OVER_ALL_DRAWN, prizes: [] })
     expect(card('제2회차 상품')).toHaveTextContent('아직 상품이 없어요.')
+    expect(card('제2회차 상품')).not.toHaveTextContent('나감')
     expect(link('상품·수량 고치기')).toBeInTheDocument()
   })
 })
@@ -321,6 +382,10 @@ describe('첫 뽑기 전까지 열기 취소 [확정 2026-12-22]', () => {
 
     expect(saved()).toEqual({ ...OVER, resultNo: null })
     expect(screen.getByText('열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.')).toHaveFocus()
+    // 취소하고 돌아와도 지난 회차에 나간 개수가 그대로 보인다. 끝난 회차의 1등은 모두 나갔다
+    for (const row of within(within(card('제2회차 상품')).getByRole('group', { name: '1등' })).getAllByRole('listitem')) {
+      expect(row.textContent).toMatch(/지난 회차에 (\d+)개 나감새로 넣을 개수 \1개$/)
+    }
     await press(OPEN)
     expect(saved().box?.round).toBe(2)
   })

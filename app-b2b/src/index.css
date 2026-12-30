@@ -222,6 +222,11 @@ nav a {
   .work-count--claim ~ .work-count--teams {
     display: none;
   }
+
+  /* 새 회차 대기는 접수 대기에 자리를 내준다. 접수를 기다리는 팀 수는 늘 보여야 한다 [확정 2026-12-29] */
+  .work-count--round:has(~ .work-count--teams) {
+    display: none;
+  }
 }
 
 /* ── 화면 목록 ────────────────────────────────────── */
@@ -1425,6 +1430,40 @@ a.button {
   flex: none;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+/* 새 회차 열기: 지난 회차에 나간 개수를 넣을 개수 앞에. 줄마다 같은 자리에 서게 넣을 개수의 폭을 맞춘다 */
+.box-summary-list--gone li {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.box-summary-list--gone .box-summary-name {
+  flex: 1 1 5.5em;
+}
+
+.box-summary-gone {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.box-summary-gone + .box-summary-count {
+  min-width: 3em;
+  text-align: right;
+}
+
+/* 확대: 줄마다 같은 모양으로, 이름 아래 오른쪽에 두 개수를 둔다 */
+@media (max-width: 319px) {
+  .box-summary-list--gone li {
+    justify-content: flex-end;
+  }
+
+  .box-summary-list--gone .box-summary-name {
+    flex-basis: 100%;
+  }
 }
 
 .summary-list {
@@ -2876,9 +2915,25 @@ a.button {
   min-width: 0;
 }
 
-/* '이벤트 진행 중'은 짧아서 휴대폰에서도 버튼과 한 줄에 선다 */
-.staff-state > strong:first-child {
+/* '이벤트 진행 중'과 남은 1등 수는 짧아서 휴대폰에서도 버튼과 한 줄에 선다. 0으로 두면 확대했을 때 버튼이 내려가지 않아 글자가 눌린다 */
+.staff-state:not(.staff-notice) > .staff-state-now {
   flex-basis: auto;
+}
+
+.staff-state-left {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-state-left strong {
+  color: var(--text);
+}
+
+.staff-notice .staff-state-left,
+.staff-notice .staff-state-left strong {
+  color: inherit;
 }
 
 .staff-state .section-title {

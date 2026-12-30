@@ -31,6 +31,15 @@ export function countByGrade(prizes: readonly Prize[], remaining: Remaining): Re
   return counts
 }
 
+/**
+ * 그 회차에서 뽑혀 나간 개수. 새 회차를 열기 전에 무엇을 다시 준비할지 본다 [확정 2026-12-30].
+ * 이름으로 찾는다: 지웠다가 똑같이 다시 적은 상품은 같은 상품이고, 칸에 다른 이름을 덮어 적으면 다른 상품이다. 그 회차에 없던 상품이면 null
+ */
+export function goneCount({ prizes, remaining }: Pick<CapsuleBox, 'prizes' | 'remaining'>, name: string): number | null {
+  const same = prizes.find((p) => nameKey(p.name) === nameKey(name))
+  return same ? same.quantity - remaining[same.id] : null
+}
+
 /** 현재 확률 = 남은 수량 ÷ 남은 캡슐 합계. 소수 첫째 자리까지 (예: "2.2%") */
 export function chanceText(count: number, total: number): string {
   if (total === 0) return '0.0%'

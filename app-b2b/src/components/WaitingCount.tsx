@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { checkPath } from '../routes'
+import { ROUTES, checkPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownStatus } from '../storage/useShownStatus'
 import { isNewNumber } from './newNumber'
@@ -9,10 +9,10 @@ import { useNow } from './useNow'
 
 // 카운터에서 바로 알아야 할 일 (B-06). 운영자용 화면이 어디에 있든 화면 위 '직원 화면' 버튼에 붙여 알린다.
 
-/** 멈춤 [확정 2026-12-29], 볼러용 화면에서 인증을 기다리는 번호 [제안], 접수 대기 팀 수 [확정 2026-12-29]. 방금 받은 번호가 있으면 팀 수를 더 밝게 [제안] */
+/** 멈춤 [확정 2026-12-29], 1등이 모두 나와 새 회차를 기다리는 것 [제안], 볼러용 화면에서 인증을 기다리는 번호 [제안], 접수 대기 팀 수 [확정 2026-12-29]. 방금 받은 번호가 있으면 팀 수를 더 밝게 [제안] */
 export function WaitingCount() {
   const { entries } = useAppState().state
-  const paused = useShownStatus() === 'paused'
+  const status = useShownStatus()
   const claim = useClaim()
   const { pathname, search } = useLocation()
   const now = useNow()
@@ -22,10 +22,17 @@ export function WaitingCount() {
   const claimed = claim && pathname + search !== checkPath(claim.no) ? claim.no : null
   return (
     <>
-      {paused && (
+      {status === 'paused' && (
         <>
           {' '}
           <span className="work-count work-count--new">멈춤</span>
+        </>
+      )}
+      {/* 새 회차를 여는 화면에서는 이미 알고 있다 */}
+      {status === 'awaiting-round' && pathname !== ROUTES.round.path && (
+        <>
+          {' '}
+          <span className="work-count work-count--new work-count--round">새 회차 대기</span>
         </>
       )}
       {claimed !== null && (
@@ -50,6 +57,16 @@ export function ClaimAlert() {
   return (
     <p className="sr-only" aria-live="polite" data-alert="claim">
       {claim && `${claim.no}번이 볼러용 화면에서 인증을 기다려요.`}
+    </p>
+  )
+}
+
+/** 마지막 1등은 볼러용 화면에서 나온다. 표시를 볼 수 없는 화면 읽기 프로그램에는 운영자용 화면이 어디에 있든 글로 알린다 */
+export function RoundAlert() {
+  const status = useShownStatus()
+  return (
+    <p className="sr-only" aria-live="polite" data-alert="round">
+      {status === 'awaiting-round' && '1등이 모두 나왔어요. 새 회차를 기다려요.'}
     </p>
   )
 }

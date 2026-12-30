@@ -775,6 +775,9 @@ describe('뽑는 화면이 열려 있을 때 운영자가 하는 일', () => {
 })
 
 describe('창을 읽는 사이에 볼러가 뽑았을 때', () => {
+  /** 이 말은 화면을 떠날 때까지 남는다. 그사이 회차가 끝나도 틀린 말이 되지 않게 지금 상태는 말하지 않는다 */
+  const TOO_LATE = '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요.'
+
   /** 볼러용 창에서 한 장을 뽑는다. 운영자용 화면의 창은 그대로 떠 있다 */
   const drawMeanwhile = () => {
     lookAt('bowler')
@@ -792,9 +795,7 @@ describe('창을 읽는 사이에 볼러가 뽑았을 때', () => {
     drawMeanwhile()
     confirm('열기 취소')
     expect(saved().status).toBe('open')
-    expect(screen.getByRole('status')).toHaveTextContent(
-      '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요. 이벤트는 그대로 열려 있어요.',
-    )
+    expect(screen.getByRole('status').textContent).toBe(TOO_LATE)
   })
 
   it('새 회차 열기: 창이 말없이 사라지지 않고, 취소하지 못했다고 알린다', () => {
@@ -805,7 +806,7 @@ describe('창을 읽는 사이에 볼러가 뽑았을 때', () => {
     drawMeanwhile()
     confirm('열기 취소')
     expect(saved().status).toBe('open')
-    expect(screen.getByRole('status')).toHaveTextContent('그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요.')
+    expect(screen.getByRole('status').textContent).toBe(TOO_LATE)
     expect(screen.queryByRole('button', { name: '열기 취소' })).not.toBeInTheDocument()
   })
 
@@ -818,6 +819,47 @@ describe('창을 읽는 사이에 볼러가 뽑았을 때', () => {
     expect(entry(1)).toMatchObject({ drawn: 2, voided: 0 })
     expect(screen.getByRole('status')).toHaveTextContent('그사이 1번이 모두 뽑아 취소할 뽑기권이 없어요.')
     expect(region('1번 뽑는 중')).toHaveTextContent('볼러용 화면에서 캡슐을 열고 있어요.')
+  })
+
+  /** 1등이 1개 남은 때 직원이 멈추기 창을 읽는 사이, 볼러가 그 1등을 뽑는다 */
+  const lastFirstWhilePausing = () => {
+    vi.mocked(Math.random).mockImplementation(pickFirst)
+    start(ONE_LEFT)
+    lookAt('operator')
+    press('잠시 멈추기')
+    drawMeanwhile()
+    expect(saved().status).toBe('awaiting-round')
+  }
+  /** 볼러가 닫힌 캡슐을 연다 */
+  const openLast = () => {
+    lookAt('bowler')
+    wait(CAPSULE_STOP_MS)
+    press('캡슐 열기')
+    wait(CAPSULE_OPEN_MS + 6000)
+    lookAt('operator')
+  }
+
+  it('잠시 멈추기: 마지막 1등이 나와도 창과 버튼이 그대로 있고, 무엇이 나왔는지 말하지 않은 채 멈추지 못했다고 알린다', () => {
+    lastFirstWhilePausing()
+    expect(screen.getByRole('dialog').textContent).toBe(
+      '이벤트를 잠시 멈출까요?멈춘 동안에는 도전과 뽑기를 할 수 없어요. 접수, 성공 확인, 상품 지급은 할 수 있어요.잠시 멈추기닫기',
+    )
+    confirm('잠시 멈추기')
+    expect(saved().status).toBe('awaiting-round')
+    expect(screen.getByRole('status').textContent).toBe('볼러가 캡슐을 여는 중이라 지금은 멈추지 못했어요. 다 연 뒤에 다시 확인해 주세요.')
+    expect(region('이벤트 상태').textContent).toBe('이벤트 진행 중남은 1등 1 / 3개잠시 멈추기')
+    // 다 열면 지난 말은 거두고 까닭이 나온다
+    openLast()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(region('이벤트 상태')).toHaveTextContent('1등이 모두 나왔어요.')
+    expect(within(region('이벤트 상태')).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('잠시 멈추기: 창을 닫지 않은 채 볼러가 다 열면 창을 거두고 까닭을 보여 준다', () => {
+    lastFirstWhilePausing()
+    openLast()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(region('이벤트 상태')).toHaveTextContent('1등이 모두 나왔어요.')
   })
 
   it('영업을 끝낼 때: 다른 팀이 캡슐을 여는 중이어도 뽑기 대기의 뽑기권은 취소할 수 있다', () => {
@@ -897,6 +939,76 @@ describe('고르는 중에 이벤트가 닫혔을 때', () => {
 })
 
 describe('마지막 1등', () => {
+  /**
+   * 1등이 하나 남았고, 1번이 두 장을 남기고 뽑는 중. 2번은 접수 대기, 3번은 뽑기 대기, 4번은 볼링 중,
+   * 5번은 다 뽑고 상품을 기다리고, 6번은 상품까지 받았다. 1등이 나올 때마다 점수가 5점 오른다
+   */
+  const BUSY = (() => {
+    const now = NOW.toString()
+    let state: AppState = openEvent(PRIZES_10, { ...SETUP, scoreRules: { ...SETUP.scoreRules, rise: 5 } })
+    for (let no = 1; no <= 6; no++) state = addEntry(state, no === 1 ? [[], []] : [['double']], now)!
+    for (const no of [5, 6]) state = drawRest(judgeAndStart(acceptEntry(state, no)!, no, PASS)!, now, pickLast)!
+    state = givePrizes(state, 6, now)!
+    state = judgeEntry(acceptEntry(state, 3)!, 3, PASS)!
+    state = acceptEntry(state, 4)!
+    state = judgeAndStart(acceptEntry(state, 1)!, 1, { ...PASS, succeeded: [[], []] })!
+    for (let i = 0; i < 2; i++) state = drawForEntry(state, now, pickFirst)!
+    return state
+  })()
+
+  const PAGES = [
+    '/staff',
+    '/staff/check?no=1',
+    '/staff/check?no=1&add=1',
+    '/staff/check?no=2',
+    '/staff/check?no=3',
+    '/staff/check?no=4',
+    '/staff/prizes?no=1',
+    '/staff/prizes?no=5',
+    '/owner/box',
+    '/owner/missions',
+    '/owner/open',
+    '/owner/round',
+    '/owner/round?edit',
+  ]
+
+  /** 1번이 뽑고 아직 열지 않았을 때, 켜 두었던 운영자 화면과 새로 들어간 화면 */
+  const seenBeforeOpening = (path: string, state: AppState, name: string, pick: () => number) => {
+    cleanup()
+    localStorage.clear()
+    vi.mocked(Math.random).mockImplementation(pick)
+    start(state)
+    openWindow(path)
+    lookAt('bowler')
+    wait(SETTLE_MS)
+    press(name)
+    wait(CAPSULE_STOP_MS)
+    lookAt('operator')
+    const look = () => document.body.innerHTML.replace(/_r_\w+_/g, '')
+    const kept = look()
+    openWindow(path)
+    lookAt('operator')
+    return [saved().status, kept, look()]
+  }
+  const expectSame = (path: string, state: AppState, name: string) => {
+    const [lastFirst, ...first] = seenBeforeOpening(path, state, name, pickFirst)
+    const [other, ...snack] = seenBeforeOpening(path, state, name, pickLast)
+    expect([lastFirst, other]).toEqual(['awaiting-round', 'open'])
+    expect(first).toEqual(snack)
+  }
+
+  // 하나라도 다르면 볼러가 열기 전에 1등이 나온 것을 운영자가 먼저 안다. 말하지 않아도 버튼 하나만 사라지면 드러난다 [제안]
+  // 아무것도 누르지 않은 화면끼리 견준다. '빠진 성공 더하기'에서 성공을 눌러 둔 때는 안내가 다르다(위의 '뽑는 화면이 열려 있을 때 운영자가 하는 일')
+  it.each(PAGES)('볼러가 열기 전에는 운영자 화면 %s가 다른 상품이 나왔을 때와 똑같다', (path) => {
+    expectSame(path, drawForEntry(BUSY, NOW.toString(), pickLast)!, '한 장 뽑기')
+  })
+
+  // 1등이 나오면 남은 장수는 보관된다. 그 번호의 성공 확인에는 장수가 적히지만, 여는 동안에는 들어가는 길이 없다
+  it.each(PAGES.filter((path) => path !== '/staff/check?no=1'))(
+    '볼러가 열기 전에는 장수가 남았어도 운영자 화면 %s가 모두 뽑았을 때와 똑같다',
+    (path) => expectSame(path, BUSY, '남은 2장 한꺼번에 뽑기'),
+  )
+
   it('볼러가 열어 볼 때까지 운영자 화면은 진행 중이고, 새 회차도 열 수 없다', () => {
     vi.mocked(Math.random).mockImplementation(pickFirst)
     start(ONE_LEFT)
@@ -908,11 +1020,14 @@ describe('마지막 1등', () => {
     expect(saved().status).toBe('awaiting-round')
 
     lookAt('operator')
-    expect(document.body).toHaveTextContent('볼러용 화면에서 1번이 캡슐을 열고 있어요. 다 열면 이어서 보여 드려요.')
+    expect(region('제1회차가 열려 있어요')).toHaveTextContent('남은 1등 1 / 3개')
     expect(screen.queryByRole('button', { name: /이대로 열기/ })).not.toBeInTheDocument()
     follow('직원 화면')
-    expect(region('이벤트 상태')).toHaveTextContent('이벤트 진행 중')
-    expect(within(region('이벤트 상태')).queryByRole('button')).not.toBeInTheDocument()
+    expect(region('이벤트 상태')).toHaveTextContent('이벤트 진행 중남은 1등 1 / 3개')
+    const alert = document.querySelector('[data-alert="round"]')
+    expect(alert).toHaveAttribute('aria-live', 'polite')
+    expect(alert).toHaveClass('sr-only')
+    expect(alert).toBeEmptyDOMElement()
     // '사장님 일'의 칸 이름으로도 드러나지 않는다
     const works = () => within(screen.getByRole('navigation', { name: '사장님 일' })).getAllByRole('link').map((a) => a.textContent)
     expect(works()).toEqual(['남은 상품 보기', '이벤트·미션 글자 고치기', '연 내용 보기·연습 기록 지우기'])
@@ -921,10 +1036,20 @@ describe('마지막 1등', () => {
 
     lookAt('bowler')
     press('캡슐 열기')
-    wait(CAPSULE_OPEN_MS + 6000)
+    // 캡슐이 열리는 동안에도, 1등을 축하하는 동안에도 아직 그대로다
+    for (const ms of [0, CAPSULE_OPEN_MS]) {
+      wait(ms)
+      lookAt('operator')
+      expect(region('이벤트 상태')).toHaveTextContent('이벤트 진행 중남은 1등 1 / 3개')
+      lookAt('bowler')
+    }
+    wait(6000)
     expect(title()).toBe('1등이 모두 나왔어요 1번')
     lookAt('operator')
     expect(region('이벤트 상태')).toHaveTextContent('1등이 모두 나왔어요.')
+    expect(region('이벤트 상태')).not.toHaveTextContent('남은 1등')
+    // 화면 읽기 프로그램에는 어느 화면에 있든 글로 알린다
+    expect(alert).toHaveTextContent('1등이 모두 나왔어요. 새 회차를 기다려요.')
     expect(works()).toEqual(['새 회차 열기', '남은 상품 보기', '미션·달성 점수', '연 내용 보기·연습 기록 지우기'])
     expect(within(group('뽑기 대기')).getByRole('link')).toHaveTextContent('1번 1장')
   })
@@ -1009,6 +1134,21 @@ describe('마지막 1등', () => {
     wait(2 * CAPSULE_OPEN_MS + 8000)
     lookAt('operator')
     expect(document.body).toHaveTextContent('남은 캡슐 498 / 500개')
+  })
+
+  it('새 회차 열기 화면에 적힌 남은 1등 수도 볼러가 연 뒤에 줄어든다', () => {
+    vi.mocked(Math.random).mockImplementation(pickFirst)
+    start(DRAWING)
+    openWindow('/owner/round')
+    lookAt('bowler')
+    drop()
+    lookAt('operator')
+    expect(document.body).toHaveTextContent('남은 1등 11 / 11개')
+    lookAt('bowler')
+    press('캡슐 열기')
+    wait(CAPSULE_OPEN_MS + 6000)
+    lookAt('operator')
+    expect(document.body).toHaveTextContent('남은 1등 10 / 11개')
   })
 
   it('최종 확인과 상품 입력의 남은 수량도 볼러가 연 뒤에 줄어든다', () => {

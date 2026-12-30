@@ -460,7 +460,7 @@ export default function OwnerOpen() {
   )
 }
 
-const TOO_LATE = '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요. 이벤트는 그대로 열려 있어요.'
+const TOO_LATE = '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요.'
 
 const NOTE: Record<EventStatus, string> = {
   preparing: '볼러에게 보여 줄 내용을 마지막으로 확인해요. 열면 볼러용 화면에서 번호를 받고 뽑을 수 있어요.',

@@ -10,6 +10,7 @@ import { SECOND_PRESS_MS, isFirstPress } from '../components/press'
 import { startedText } from '../components/startedText'
 import { useClaim } from '../components/useClaim'
 import { useNow } from '../components/useNow'
+import { countByGrade, fullRemaining } from '../domain/capsule'
 import {
   canAddMissed,
   drawingEntry,
@@ -30,9 +31,12 @@ import { isOnlyPreparing, ownerLinks, staffTitle } from '../ownerWork'
 import { ROUTES, checkPath, missedPath, prizesPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { readInUse, useInUse, useOpening } from '../storage/inUse'
-import { useShownStatus } from '../storage/useShownStatus'
+import { useShownBox, useShownStatus } from '../storage/useShownStatus'
 
 const SAVE_FAILED = '저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 누른 뒤 다시 해 주세요.'
+
+/** 멈추려는 사이에 볼러가 마지막 1등을 뽑았다. 무엇이 나왔는지는 볼러가 열 때까지 말하지 않는다 */
+const NOT_PAUSED = '볼러가 캡슐을 여는 중이라 지금은 멈추지 못했어요. 다 연 뒤에 다시 확인해 주세요.'
 
 /** 뽑기를 시작할 수 없는 때의 안내. 접수와 성공 확인은 그때도 할 수 있다 [제안] */
 const NOTICE: Record<Exclude<EventStatus, 'open'>, string> = {
@@ -82,7 +86,7 @@ export default function StaffHome() {
   const [seenNo, setSeenNo] = useState(drawingNo)
   if (seenNo !== drawingNo) {
     setSeenNo(drawingNo)
-    if (drawingNo === null && (message === done || message === startText)) setMessage('')
+    if (drawingNo === null && [done, startText, NOT_PAUSED].includes(message)) setMessage('')
   }
   // 방금 다 뽑은 팀. '뽑는 중'이 있던 자리에서 바로 상품을 줄 수 있게 한다 [확정 2026-12-29]
   const ended = openingNo === null ? justFinished(state) : undefined
@@ -270,8 +274,9 @@ function EventState({
 }) {
   const { state, update, saveFailed } = useAppState()
   const status = useShownStatus()
-  // 마지막 1등이 나왔어도 볼러가 열어 볼 때까지는 진행 중으로 보인다. 다만 멈출 것은 없다
-  const held = status !== state.status
+  const isRoundOpen = status === 'open' || status === 'paused'
+  /** 볼러가 여는 중인 캡슐은 아직 남은 것으로 센다 */
+  const box = useShownBox()
   const [failed, setFailed] = useState(false)
   // 그 뒤에 저장이 됐으면 못 했다는 알림을 거둔다
   if (failed && !saveFailed) setFailed(false)
@@ -282,8 +287,18 @@ function EventState({
 
   return (
     <section className={status === 'open' ? 'card staff-state' : 'card staff-state staff-notice'} aria-label="이벤트 상태">
-      {status === 'open' ? <strong>이벤트 진행 중</strong> : <p>{NOTICE[status]}</p>}
-      {status === 'open' && !held && (
+      <div className="staff-state-now">
+        {status === 'open' ? <strong>이벤트 진행 중</strong> : <p>{NOTICE[status]}</p>}
+        {/* 다 나오기 전에 새 회차의 상품을 미리 준비할 수 있게 늘 보인다 [확정 2026-12-30] */}
+        {box && isRoundOpen && (
+          <p className="staff-state-left">
+            남은 1등 <strong>{countByGrade(box.prizes, box.remaining)[1].toLocaleString('ko-KR')}</strong> /{' '}
+            {countByGrade(box.prizes, fullRemaining(box.prizes))[1].toLocaleString('ko-KR')}개
+          </p>
+        )}
+      </div>
+      {/* 마지막 1등이 나왔어도 볼러가 열어 볼 때까지는 그대로 둔다. 버튼이나 창만 사라지면 그것으로 먼저 드러난다 */}
+      {status === 'open' && (
         <ConfirmButton
           label="잠시 멈추기"
           title="이벤트를 잠시 멈출까요?"
@@ -293,17 +308,19 @@ function EventState({
           }
           action="잠시 멈추기"
           onConfirm={() => {
-            // 창을 읽는 사이에 볼러가 더 뽑았을 수 있어, 멈춘 순간의 장수를 알린다. 마지막 1등이 나왔으면 멈출 것이 없다
-            let paused = false
-            let keptNow: string | undefined
+            // 창을 읽는 사이에 볼러가 더 뽑았을 수 있어, 멈춘 순간의 장수를 알린다. 마지막 1등이 나왔으면 멈추지 않는다
+            let result = ''
             const saved = update((s) => {
               const next = pauseEvent(s)
-              if (!next) return s
-              paused = true
-              keptNow = keptText(drawingEntry(s), '옮겼어요')
+              if (!next) {
+                if (s.status === 'awaiting-round') result = NOT_PAUSED
+                return s
+              }
+              const keptNow = keptText(drawingEntry(s), '옮겼어요')
+              result = keptNow ? `이벤트를 멈췄어요. ${keptNow} 볼러에게 번호와 장수를 알려 주세요.` : '이벤트를 멈췄어요.'
               return next
             })
-            if (saved && paused) onDone(keptNow ? `이벤트를 멈췄어요. ${keptNow} 볼러에게 번호와 장수를 알려 주세요.` : '이벤트를 멈췄어요.')
+            if (saved && result) onDone(result)
             return saved
           }}
         />

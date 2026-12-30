@@ -364,6 +364,27 @@ describe("화면 위 '직원 화면' 버튼에 붙는 표시", () => {
     expect(badge()).toHaveAccessibleName('직원 화면 멈춤')
   })
 
+  it('1등이 모두 나오면 어느 운영자 화면에서도 새 회차 대기가 보이고, 새 회차 열기 화면에서는 뺀다', () => {
+    const box = BOWLING.box!
+    const gone = Object.fromEntries(box.prizes.filter((p) => p.grade === 1).map((p) => [p.id, 0]))
+    start({ ...BOWLING, status: 'awaiting-round', box: { ...box, remaining: { ...box.remaining, ...gone } } })
+    openWindow('/owner/box')
+    lookAt('operator')
+    expect(badge()).toHaveAccessibleName('직원 화면 새 회차 대기 접수 대기 1팀')
+    // 휴대폰에서는 접수 대기만 남긴다. 접수를 기다리는 팀 수는 늘 보여야 한다. 실제 모양은 브라우저에서 확인한다
+    expect(indexCss).toMatch(/@media \(max-width: 479px\) \{[^}]*\}[^}]*\.work-count--round:has\(~ \.work-count--teams\) \{\s*display: none;/)
+    expect([...badge().querySelectorAll('.work-count--round ~ .work-count--teams')].map((el) => el.textContent)).toEqual(['접수 대기 1팀'])
+    // 휴대폰에서 표시를 뺀 때에도, 화면 읽기 프로그램은 어느 화면에서나 글로 읽는다
+    const read = () => document.querySelector('[data-alert="round"]')?.textContent
+    expect(read()).toBe('1등이 모두 나왔어요. 새 회차를 기다려요.')
+    openWindow('/staff/check?no=1')
+    expect(badge()).toHaveAccessibleName('직원 화면 새 회차 대기 접수 대기 1팀')
+    expect(read()).toBe('1등이 모두 나왔어요. 새 회차를 기다려요.')
+    openWindow('/owner/round')
+    expect(badge()).toHaveAccessibleName('직원 화면 접수 대기 1팀')
+    expect(read()).toBe('1등이 모두 나왔어요. 새 회차를 기다려요.')
+  })
+
   it('뽑는 중에 멈추면 어느 운영자 화면에서도 멈춤이 보이고, 다시 시작하면 사라진다', () => {
     start(pauseEvent(judgeAndStart(BOWLING, 1, PASS)!)!)
     openWindow('/staff/prizes?no=1')

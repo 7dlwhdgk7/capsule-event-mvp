@@ -10,6 +10,7 @@ import type { GiveRow } from '../domain/payout'
 import type { Entry, EntryStatus } from '../domain/types'
 import { ROUTES, missedPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
+import { useOpening } from '../storage/inUse'
 
 /**
  * 같은 버튼을 이 시간(밀리초) 안에 다시 누른 것은 세지 않는다. '1개만 지급'을 빠르게 두 번 눌러도 1개만 준다.
@@ -40,8 +41,10 @@ export default function StaffPrizes() {
   const [params] = useSearchParams()
   const entry = state.entries.find((e) => String(e.no) === params.get('no'))
   const total = entry ? drawsOf(state, entry.no).length : 0
+  // 볼러가 캡슐을 다 열 때까지는 무엇이 나왔는지 먼저 보여 주지 않는다. 직원 화면에도 그때까지 이 번호의 '상품 지급'이 없다
+  const opening = useOpening()
   // 번호를 바꾸거나 상품이 늘면 줄 순서를 새로 정한다
-  return entry && total > 0 ? <Prizes key={`${entry.no}-${total}`} entry={entry} total={total} /> : <NoEntry title={ROUTES.prizes.title} />
+  return entry && total > 0 && opening !== entry.no ? <Prizes key={`${entry.no}-${total}`} entry={entry} total={total} /> : <NoEntry title={ROUTES.prizes.title} />
 }
 
 function Prizes({ entry, total }: { entry: Entry; total: number }) {

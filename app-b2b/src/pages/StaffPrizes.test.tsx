@@ -408,7 +408,7 @@ describe('뽑기와 이어질 때', () => {
     await link('1번 3개 남음')
     expect(names()).toEqual(['1등 볼 1개', '1등 가방 2개'])
     await press('남은 3개 모두 지급')
-    await link('직원 화면')
+    await link('직원 화면 새 회차 대기')
     // 뽑기 대기의 번호에서도 준 상품을 다시 볼 수 있다
     await link('1번 2장')
     await link('뽑은 상품 보기')

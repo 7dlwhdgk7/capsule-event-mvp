@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PRIZES_10, PRIZES_500, pickFirst } from '../../tests/fixtures/capsule'
+import { PRIZES_10, PRIZES_500, pickFirst, pickLast } from '../../tests/fixtures/capsule'
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
 import { lookAt, openWindow } from '../../tests/windows'
 import indexCss from '../index.css?raw'
@@ -274,6 +274,23 @@ describe('멈추기와 이어 하기 (Task 12)', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
     expect(group('뽑기 대기 1팀')).toEqual(['2번 4장'])
     expect(saved()).toEqual(paused)
+  })
+
+  it('맨 위에 남은 1등 수를 늘 적는다. 1등이 나오면 줄고, 멈춘 동안에도 보인다 [확정 2026-12-30]', () => {
+    show(TWO_DRAWING)
+    expect(eventState()).toHaveTextContent('이벤트 진행 중남은 1등 11 / 11개')
+    // 글자를 크게 키우면 글이 눌리지 않게 버튼이 아랫줄로 내려간다. 실제 모양은 브라우저에서 확인한다
+    expect(document.querySelector('.staff-state:not(.staff-notice) > .staff-state-now')).toHaveTextContent('이벤트 진행 중')
+    expect(indexCss).toMatch(/\.staff-state:not\(\.staff-notice\) > \.staff-state-now \{\s*flex-basis: auto;/)
+    show(drawForEntry(TWO_DRAWING, NOW, pickLast)!)
+    expect(eventState()).toHaveTextContent('남은 1등 11 / 11개')
+    show(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)
+    expect(eventState()).toHaveTextContent('남은 1등 10 / 11개')
+    show(pauseEvent(drawForEntry(TWO_DRAWING, NOW, pickFirst)!)!)
+    expect(eventState()).toHaveTextContent('이벤트가 멈춰 있어요.')
+    expect(eventState()).toHaveTextContent('남은 1등 10 / 11개')
+    // 멈춘 것을 1등이 모두 나온 것으로 읽어 주지 않는다
+    expect(document.querySelector('[data-alert="round"]')).toBeEmptyDOMElement()
   })
 
   it('다시 시작을 못 했다는 알림은 그 뒤에 저장이 되면 사라진다', async () => {

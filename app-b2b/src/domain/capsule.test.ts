@@ -9,6 +9,7 @@ import {
   drawCapsule,
   findBoxProblems,
   fullRemaining,
+  goneCount,
   isRoundOver,
   openRound,
   type DrawResult,
@@ -64,6 +65,20 @@ describe('남은 수량과 확률', () => {
       expect(chanceText(1, total)).not.toBe('0.0%')
       expect(chanceText(total - 1, total)).not.toBe('100.0%')
     }
+  })
+})
+
+describe('지난 회차에 나간 개수 [확정 2026-12-30]', () => {
+  const last = { prizes: [...PRIZES_10], remaining: { ...fullRemaining(PRIZES_10), ball: 0, snack: 5 } }
+
+  it('처음 수량에서 남은 수량을 뺀다. 하나도 나가지 않았으면 0', () => {
+    expect(PRIZES_10.map((p) => goneCount(last, p.name))).toEqual([1, 0, 2])
+  })
+
+  it('이름으로 찾는다: 띄어쓰기만 다르면 같은 상품이고, 그 회차에 없던 이름이면 null', () => {
+    expect(goneCount(last, ' 스 낵 ')).toBe(2)
+    expect(goneCount(last, '장갑')).toBeNull()
+    expect(goneCount(last, '')).toBeNull()
   })
 })
 

@@ -6,7 +6,7 @@ import { PrizeEditor } from '../components/PrizeEditor'
 import { NoticeSummary, ScoreRulesSummary } from '../components/ScoreRulesFields'
 import { isFirstPress } from '../components/press'
 import { boxProblemText, setupProblemText } from '../components/problemText'
-import { countAll, countByGrade, findBoxProblems, fullRemaining } from '../domain/capsule'
+import { countAll, countByGrade, findBoxProblems, fullRemaining, goneCount } from '../domain/capsule'
 import { isBeforeFirstDraw } from '../domain/entry'
 import { canCancelOpen, cancelOpen, isSameAsLastRound, openNextRound } from '../domain/event'
 import { findSetupProblems, isValidScore } from '../domain/setup'
@@ -14,7 +14,7 @@ import type { CapsuleBox } from '../domain/types'
 import { ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
-import { readInUse, useOpening } from '../storage/inUse'
+import { readInUse } from '../storage/inUse'
 import { useShownBox, useShownStatus } from '../storage/useShownStatus'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -25,7 +25,8 @@ const SAVE_FIRST = '저장하지 못해 새 회차를 열 수 없어요. 화면 
 // 사용자가 정한 것 [확정 2026-12-22]: 지난 회차와 같은 구성을 먼저 보여 주고 '이대로 열기' 한 번으로 열기 /
 // 미션과 달성 점수도 바꿀 수 있음(먼저 받은 번호는 받을 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
 export default function OwnerRound() {
-  const { status, box } = useAppState().state
+  const { box } = useAppState().state
+  const status = useShownStatus()
   const [params] = useSearchParams()
   // 고치러 가면 앞서 한 일의 알림은 사라져야 한다. 그래서 알림은 RoundPage 가 따로 가진다
   return status === 'awaiting-round' && box && params.has('edit') ? <EditPrizes round={box.round + 1} /> : <RoundPage />
@@ -33,11 +34,10 @@ export default function OwnerRound() {
 
 function RoundPage() {
   const { state } = useAppState()
-  const { status } = state
-  const shown = useShownStatus()
+  // 마지막 1등은 누른 순간 정해진다. 볼러가 열어 보기 전에 드러내거나 회차를 바꾸지 않게, 그때까지 열려 있는 모습 그대로 둔다 [제안]
+  const status = useShownStatus()
   const box = useShownBox()
-  const opening = useOpening()
-  const ready = status === 'awaiting-round' && opening === null
+  const ready = status === 'awaiting-round'
   /** 열기 취소, 구성 되돌리기의 결과 한 줄 */
   const [message, setMessage] = useState('')
   const messageRef = useRef<HTMLParagraphElement>(null)
@@ -49,7 +49,7 @@ function RoundPage() {
 
   return (
     <section className={ready ? 'page-with-bar open-page' : 'open-page'}>
-      <h1 className="page-title">{ownerTitle('round', state, shown)}</h1>
+      <h1 className="page-title">{ownerTitle('round', state, status)}</h1>
       {/* 비어 있어도 화면에 두어야 글이 생길 때 화면 읽기 프로그램이 읽어 준다 */}
       <p ref={messageRef} className="open-feedback" role="status" tabIndex={-1}>
         {message}
@@ -58,9 +58,6 @@ function RoundPage() {
         <NotOpened />
       ) : ready ? (
         <Prepare last={box} onDone={report} />
-      ) : status === 'awaiting-round' ? (
-        // 마지막 1등은 누른 순간 정해진다. 볼러가 열어 보기 전에 드러내거나 회차를 바꾸지 않는다 [제안]
-        <p className="card staff-notice">볼러용 화면에서 {opening}번이 캡슐을 열고 있어요. 다 열면 이어서 보여 드려요.</p>
       ) : (
         <Running box={box} onDone={report} />
       )}
@@ -120,7 +117,7 @@ function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => v
                     onDone(
                       cancelled
                         ? '열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.'
-                        : '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요. 회차는 그대로 열려 있어요.',
+                        : '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요.',
                     )
                   }
                   return saved
@@ -164,7 +161,9 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
     if (!update((s) => openNextRound(s) ?? s)) return
     // 볼러용 화면은 저절로 새 회차로 바뀐다. 남은 장수를 보관한 번호가 있으면 직원 화면에서 바로 이어서 뽑는다 [제안]
     const waiting = state.entries.some((e) => e.status === 'ready')
-    const done = `제${round}회차를 열었어요.${waiting ? ' 뽑기 대기 번호부터 이어서 뽑아 주세요.' : ''}`
+    // 1등이 나올 때마다 오르던 점수는 새 회차에 시작 점수로 돌아간다 [확정 2026-12-30]
+    const score = setup.scoreRules.rise > 0 ? ` 달성 점수는 1인당 ${count(setup.basePerPerson)}점부터 다시 시작해요.` : ''
+    const done = `제${round}회차를 열었어요.${score}${waiting ? ' 뽑기 대기 번호부터 이어서 뽑아 주세요.' : ''}`
     void navigate(ROUTES.staff.path, { replace: true, state: { done } })
   }
 
@@ -216,7 +215,19 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
               />
             </div>
           )}
-          {prizes.length === 0 ? <p className="open-empty">아직 상품이 없어요.</p> : <BoxSummary prizes={prizes} />}
+          {prizes.length === 0 ? (
+            <p className="open-empty">아직 상품이 없어요.</p>
+          ) : (
+            <>
+              {/* 수량을 늘렸거나 새 상품을 넣었으면 나간 만큼으로는 모자란다. 모두 새 상품이면 '나감'이 없다 [제안] */}
+              <p className="box-summary-hint">
+                {same
+                  ? '지난 회차에 나간 만큼 다시 준비해 주세요.'
+                  : `${prizes.some((p) => goneCount(last, p.name) !== null) ? '‘나감’은 지난 회차에 나간 개수예요. ' : ''}새로 넣을 개수만큼 준비됐는지 확인해 주세요.`}
+              </p>
+              <BoxSummary prizes={prizes} last={last} />
+            </>
+          )}
         </section>
 
         <div className="open-side">

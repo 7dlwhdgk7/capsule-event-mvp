@@ -46,7 +46,7 @@ export function weekStart(now: number): number {
 /**
  * 지금까지 오른 1인당 점수 = 이번 회차에서 이번 주에 나온 1등 수 × 한 번에 오르는 점수. 월요일이 되면 0부터 다시 센다.
  * 뽑기 기록에서 세므로 따로 저장하지 않고, 뽑는 즉시 바뀐다.
- * 새 회차는 1등을 새로 채워 시작 점수부터 다시 오른다 [제안]
+ * 새 회차는 1등을 새로 채워 시작 점수부터 다시 오른다 [확정 2026-12-30]
  */
 export function raisedScore({ setup, box, draws }: Pick<AppState, 'setup' | 'box' | 'draws'>, now: number): number {
   if (box === null) return 0

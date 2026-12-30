@@ -67,7 +67,7 @@ describe('1등이 나올 때마다 오른다', () => {
     expect(raisedWith(draws, at(24), withRules({ rise: 10 }))).toBe(20)
   })
 
-  it('새 회차는 시작 점수부터. 지난 회차에 나온 1등은 세지 않는다 [제안]', () => {
+  it('새 회차는 시작 점수부터. 지난 회차에 나온 1등은 세지 않는다 [확정 2026-12-30]', () => {
     expect(raisedWith([won(1, at(22)), won(1, at(23), 2)], at(24), SHEET, 2)).toBe(5)
   })
 
