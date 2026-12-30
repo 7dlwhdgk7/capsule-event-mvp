@@ -8,10 +8,11 @@ import { staffTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { SaveAlert } from './SaveAlert'
-import { ClaimAlert, NewNumberAlert, RoundAlert, WaitingCount } from './WaitingCount'
+import { ClaimAlert, NewTeamAlert, RoundAlert, WaitingCount } from './WaitingCount'
 import { mayFocus } from './mayFocus'
 import { isStrayPress, pressOf } from './press'
 import type { Press } from './press'
+import { useDaySweep } from './useDaySweep'
 
 // 모든 화면의 공통 틀.
 // 앱 안의 이동은 모두 replace: 앞 볼러가 고르던 화면이나 끝낸 일로 뒤로 가기를 눌러 돌아가지 않게 한다.
@@ -19,6 +20,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
   const { key, pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const stage = pathname === ROUTES.draw.path
+  useDaySweep()
 
   // 뽑는 팀이 있으면 볼러용 창은 어디에 있든 뽑기 화면으로 간다. 운영자용 창에서 '뽑기 시작'을 누르면 저절로 바뀐다 [확정 2026-12-29].
   // 다 뽑은 뒤의 결과도 닫을 때까지 그렇게 한다: 누군가 '처음으로'를 누르거나 [확정 2026-12-21] 상품을 모두 줄 때 닫힌다 [확정 2026-12-29].
@@ -38,7 +40,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
   }, [here])
 
   // 두 번 빨리 누른 것의 두 번째가 새 화면의 버튼에 닿으면 버린다.
-  // 막지 않으면 번호가 나오자마자 '처음으로'가 눌려 번호를 못 보거나, 다음 볼러의 차례가 넘어간다.
+  // 막지 않으면 신청하자마자 '처음으로'가 눌려 안내를 못 보거나, 다음 볼러의 차례가 넘어간다.
   // 버릴 때마다 시간을 다시 재서, 세 번 네 번 이어서 누르는 것도 손을 멈출 때까지 버린다
   const lastPress = useRef<Press | null>(null)
   const dropStrayPress = (e: MouseEvent) => {
@@ -72,7 +74,7 @@ export function Layout({ role, children }: { role: Role; children: ReactNode }) 
               </Link>
             </nav>
           )}
-          <NewNumberAlert />
+          <NewTeamAlert />
           <ClaimAlert />
           <RoundAlert />
         </header>

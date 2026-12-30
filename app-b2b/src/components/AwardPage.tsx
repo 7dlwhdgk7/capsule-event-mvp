@@ -2,10 +2,12 @@ import { useEffect, useRef } from 'react'
 import { countAward, setupOf, timesOf } from '../domain/entry'
 import type { Entry } from '../domain/types'
 import { useAppState } from '../storage/appStateContext'
+import { WhichTeam } from './BigName'
 import { NameLine } from './PickedNames'
 import { mayFocus } from './mayFocus'
 import { nameOf } from './missionText'
 import { isFirstPress } from './press'
+import { laneName } from './teamName'
 import { SETTLE_MS, useSettled } from './useSettled'
 
 /**
@@ -58,7 +60,8 @@ export function AwardPage({
     <div className="page-with-bar draw-page award-page">
       <section className="card award-card">
         <h1 ref={titleRef} tabIndex={-1} className="join-title">
-          {entry.no}번 성공 확인 <strong>뽑기권 {entry.awarded}장</strong>
+          {laneName(entry)} 성공 확인
+          <WhichTeam entry={entry} /> <strong>뽑기권 {entry.awarded}장</strong>
         </h1>
         {shares.length === 1 ? (
           <p className="award-why">

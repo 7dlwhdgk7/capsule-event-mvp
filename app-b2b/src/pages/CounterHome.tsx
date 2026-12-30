@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { PrizeTable } from '../components/PrizeTable'
+import { joinClosedText } from '../components/joinClosed'
 import { useIdle } from '../components/useIdle'
+import { useNow } from '../components/useNow'
 import { countAll, fullRemaining } from '../domain/capsule'
 import type { EventStatus, Grade } from '../domain/types'
 import { ROUTES } from '../routes'
@@ -23,11 +25,11 @@ const TABLES: readonly (readonly Grade[])[] = [
 const NOTICE: Record<Exclude<EventStatus, 'open' | 'preparing'>, { title: string; text: string }> = {
   paused: {
     title: '잠시 멈췄어요',
-    text: '볼링을 마쳤거나 받을 상품이 있으면 직원에게 번호를 말해 주세요. 남은 뽑기권은 다시 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.',
+    text: '볼링을 마쳤거나 받을 상품이 있으면 직원에게 레인 번호를 말해 주세요. 남은 뽑기권은 다시 열리면 이어서 뽑고, 신청한 날 영업이 끝날 때까지만 쓸 수 있어요.',
   },
   'awaiting-round': {
     title: '1등이 모두 나왔어요',
-    text: '캡슐통을 새로 채워 다음 회차를 준비하고 있어요. 볼링을 마쳤거나 받을 상품이 있으면 직원에게 번호를 말해 주세요. 남은 뽑기권은 새 회차가 열리면 이어서 뽑고, 받은 날 영업이 끝날 때까지만 쓸 수 있어요.',
+    text: '캡슐통을 새로 채워 다음 회차를 준비하고 있어요. 볼링을 마쳤거나 받을 상품이 있으면 직원에게 레인 번호를 말해 주세요. 남은 뽑기권은 새 회차가 열리면 이어서 뽑고, 신청한 날 영업이 끝날 때까지만 쓸 수 있어요.',
   },
 }
 
@@ -38,6 +40,7 @@ export default function CounterHome() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { box, status } = state
+  const closed = joinClosedText(state, useNow())
   // 읽기만 하는 화면이라 앞 팀의 뽑기를 시작해도 잃는 것이 없다
   useTellInUse(null)
 
@@ -77,7 +80,11 @@ export default function CounterHome() {
         {notice && (
           <section className="card counter-notice" aria-labelledby="counter-notice-title">
             <h2 id="counter-notice-title">{notice.title}</h2>
-            <p>{notice.text}</p>
+            {/* 새 도전까지 마감했으면 다시 열려도 도전할 수 없다. 기다리지 않게 먼저 알린다 */}
+            <p>
+              {closed && `${closed}. `}
+              {notice.text}
+            </p>
           </section>
         )}
         <div>
@@ -102,13 +109,26 @@ export default function CounterHome() {
       </div>
 
       {/* 진행 중일 때만 도전할 수 있다. 볼링을 마친 팀이 여기로 왔으면 첫 화면의 '성공 인증하기'로 돌아갈 수 있어야 한다 [제안 2026-12-30] */}
-      {open && (
+      {open && closed === null && (
         <div className="action-bar join-bar">
           <Link to={ROUTES.home.path} replace className="button button--line">
             처음으로
           </Link>
           <Link to={ROUTES.join.path} replace className="button button--accent action-next">
             도전하기
+          </Link>
+        </div>
+      )}
+      {/* 새 도전을 마감했으면 보기만 하고 돌아간다 [확정 2026-12-30] */}
+      {open && closed !== null && (
+        <div className="action-bar join-bar">
+          <div className="join-status">
+            <p className="action-total">
+              <strong>{closed}</strong>
+            </p>
+          </div>
+          <Link to={ROUTES.home.path} replace className="button button--accent action-next">
+            처음으로
           </Link>
         </div>
       )}

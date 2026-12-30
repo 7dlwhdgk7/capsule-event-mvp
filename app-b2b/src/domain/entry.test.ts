@@ -4,13 +4,16 @@ import { PRIZES_10, PRIZES_500, pickFirst, pickLast, seededRandom } from '../../
 import { NOW, SETUP, openEvent } from '../../tests/fixtures/entry'
 import { isAppState } from '../storage/validate'
 import { countAll } from './capsule'
+import { closeDay, closeJoin, reopenJoin, undoClosing } from './closing'
 import { cancelOpen, changeSetup, openNextRound } from './event'
 import {
   acceptEntry,
   addEntry,
   addMissed,
   addMissedAndStart,
+  bowlingOn,
   canAddMissed,
+  canJoin,
   cancelEntry,
   clearJudgement,
   closeResult,
@@ -22,9 +25,11 @@ import {
   earlyTimes,
   judgeAndStart,
   judgeEntry,
-  leftoverTickets,
+  moveLane,
   pauseEvent,
+  isReplaced,
   recordHidden,
+  replacedTeam,
   resultEntry,
   resumeEvent,
   setupOf,
@@ -33,7 +38,7 @@ import {
   stopDrawing,
   ticketsLeft,
   timesAllowed,
-  voidLeftovers,
+  undoAccept,
   voidTickets,
   type Judgement,
 } from './entry'
@@ -48,11 +53,12 @@ function must(state: AppState | null): AppState {
 const entryOf = (state: AppState, no: number): Entry => state.entries.find((e) => e.no === no)!
 const capsulesLeft = (state: AppState) => countAll(state.box!.prizes, state.box!.remaining)
 const FAILED: Judgement = { passed: false, succeeded: [[], []], teamSucceeded: [] }
+const TODAY = Date.parse(NOW)
 
-/** 번호를 받고 접수까지 마친 팀을 더한다 */
+/** 신청하고 접수까지 마친 팀을 더한다. 레인은 신청 번호에 10을 더한 것이라, 두 번호를 바꿔 쓰면 어긋난다 */
 function join(state: AppState, picks: string[][]): AppState {
   const added = must(addEntry(state, picks, NOW))
-  return must(acceptEntry(added, added.entries.at(-1)!.no))
+  return must(acceptEntry(added, added.entries.at(-1)!.no, added.entries.at(-1)!.no + 10))
 }
 /** 혼자 온 볼러가 tickets 장을 받은 상태 (기본 뽑기권 수를 맞춰서 만든다) */
 function ready(tickets: number, prizes = PRIZES_500): AppState {
@@ -117,8 +123,8 @@ describe('뽑기권 계산', () => {
   })
 })
 
-describe('미션 고르고 번호 받기', () => {
-  it('팀마다 1번부터 차례로 번호를 받고, 사람마다 고른 미션이 남는다', () => {
+describe('미션 고르고 신청하기', () => {
+  it('신청할 때마다 안에서만 쓰는 신청 번호가 1부터 차례로 붙고, 사람마다 고른 미션이 남는다. 레인은 접수할 때 정한다', () => {
     const state = must(addEntry(must(addEntry(openEvent(), [['double'], []], NOW)), [['zero']], NOW))
     expect(state.entries.map((e) => e.no)).toEqual([1, 2])
     expect(entryOf(state, 1)).toEqual({
@@ -137,7 +143,7 @@ describe('미션 고르고 번호 받기', () => {
     })
   })
 
-  it('취소한 번호는 다시 쓰지 않는다', () => {
+  it('취소한 팀의 신청 번호는 다시 쓰지 않는다', () => {
     const cancelled = must(cancelEntry(must(addEntry(openEvent(), [[]], NOW)), 1))
     expect(entryOf(cancelled, 1).status).toBe('cancelled')
     expect(must(addEntry(cancelled, [[]], NOW)).entries.map((e) => e.no)).toEqual([1, 2])
@@ -172,13 +178,23 @@ describe('미션 고르고 번호 받기', () => {
     expect(addEntry(openEvent(), team(7), NOW)).toBeNull()
   })
 
-  it.each(['preparing', 'paused', 'awaiting-round'] as const)('진행 중이 아니면(%s) 번호를 받을 수 없다', (status) => {
+  it.each(['preparing', 'paused', 'awaiting-round'] as const)('진행 중이 아니면(%s) 신청할 수 없다', (status) => {
+    expect(canJoin({ ...openEvent(), status })).toBe(false)
     expect(addEntry({ ...openEvent(), status }, [[]], NOW)).toBeNull()
   })
 
-  it('② 접수 전과 볼링 중에는 번호를 취소할 수 있고, 성공 확인을 한 뒤에는 취소할 수 없다', () => {
+  it('새 도전을 마감하면 신청할 수 없고, 이미 신청한 팀은 끝까지 접수하고 확인하고 뽑는다 [확정 2026-12-30]', () => {
+    const closed = must(closeJoin(must(addEntry(openEvent(), [[]], NOW)), NOW))
+    expect(canJoin(closed)).toBe(false)
+    expect(addEntry(closed, [[]], NOW)).toBeNull()
+    const judged = must(judgeAndStart(must(acceptEntry(closed, 1, 7)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    expect(entryOf(must(drawRest(judged, NOW, pickLast)), 1)).toMatchObject({ status: 'done', drawn: 2 })
+    expect(addEntry(must(reopenJoin(closed)), [[]], NOW)).not.toBeNull()
+  })
+
+  it('② 접수 전과 볼링 중에는 신청을 취소할 수 있고, 성공 확인을 한 뒤에는 취소할 수 없다', () => {
     const added = must(addEntry(openEvent(), [['double'], []], NOW))
-    const accepted = must(acceptEntry(added, 1))
+    const accepted = must(acceptEntry(added, 1, 11))
     expect(entryOf(accepted, 1).status).toBe('bowling')
     expect(voidTickets(accepted, 1)).toBeNull()
     for (const state of [added, accepted]) {
@@ -191,24 +207,168 @@ describe('미션 고르고 번호 받기', () => {
     const done = must(judgeEntry(accepted, 1, FAILED))
     for (const state of [judged, must(startDrawing(judged, 1)), done, must(cancelEntry(added, 1)), must(cancelEntry(accepted, 1))]) {
       expect(cancelEntry(state, 1)).toBeNull()
-      expect(acceptEntry(state, 1)).toBeNull()
+      expect(acceptEntry(state, 1, 11)).toBeNull()
     }
   })
 
-  it('접수하고 성공 확인을 해도 번호를 받을 때 고른 미션은 그대로다 (낙장불입)', () => {
+  it('접수하고 성공 확인을 해도 신청할 때 고른 미션은 그대로다 (낙장불입)', () => {
     const picks = [['double', 'zero'], []]
     const added = must(addEntry(openEvent(), picks, NOW))
-    const accepted = must(acceptEntry(added, 1))
+    const accepted = must(acceptEntry(added, 1, 11))
     const judged = must(judgeAndStart(accepted, 1, { passed: true, succeeded: [['zero'], ['seven-ten']], teamSucceeded: [] }))
     for (const state of [added, accepted, judged]) expect(entryOf(state, 1).players.map((p) => p.picks)).toEqual(picks)
   })
 
-  it('없는 번호에는 아무 일도 할 수 없다', () => {
+  it('없는 팀에는 아무 일도 할 수 없다', () => {
     const state = ready(1)
-    expect(acceptEntry(state, 9)).toBeNull()
+    expect(acceptEntry(state, 9, 19)).toBeNull()
     expect(judgeEntry(state, 9, FAILED)).toBeNull()
     expect(startDrawing(state, 9)).toBeNull()
     expect(voidTickets(state, 9)).toBeNull()
+  })
+})
+
+describe('레인 [확정 2026-12-30]', () => {
+  const waiting = (teams: number) => {
+    let state = openEvent()
+    for (let i = 0; i < teams; i++) state = must(addEntry(state, [['double']], NOW))
+    return state
+  }
+
+  it('접수할 때 누른 레인이 그 팀의 번호가 되고, 볼링을 마친 뒤에도 남는다', () => {
+    const accepted = must(acceptEntry(waiting(1), 1, 7))
+    expect(entryOf(accepted, 1)).toMatchObject({ status: 'bowling', lane: 7 })
+    expect(bowlingOn(accepted, 7)?.no).toBe(1)
+    expect(bowlingOn(accepted, 7, 1)).toBeUndefined()
+    const judged = must(judgeEntry(accepted, 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    expect(entryOf(judged, 1).lane).toBe(7)
+    expect(bowlingOn(judged, 7)).toBeUndefined()
+    expect(isAppState(JSON.parse(JSON.stringify(judged)))).toBe(true)
+  })
+
+  it.each([0, -1, 61, 1.5, Number.NaN])('볼링장에 없는 레인(%s)에는 접수하거나 옮길 수 없다', (lane) => {
+    expect(acceptEntry(waiting(1), 1, lane)).toBeNull()
+    expect(moveLane(must(acceptEntry(waiting(1), 1, 7)), 1, lane)).toBeNull()
+  })
+
+  it('레인 수를 적지 않았으면 접수할 수 없다', () => {
+    const state = waiting(1)
+    expect(acceptEntry({ ...state, setup: { ...state.setup, lanes: 0 } }, 1, 1)).toBeNull()
+  })
+
+  // 테이블 하나에 레인이 2개다. 7번과 8번이 한 테이블
+  it.each<[string, number, number]>([
+    ['7번을 쓰는 팀과 8번을 쓰는 팀', 7, 8],
+    ['5·6·7번을 쓰는 팀과 8번을 쓰는 팀', 5, 8],
+    ['7번을 쓰는 팀과 8·9·10번을 쓰는 팀', 7, 8],
+  ])('다른 두 팀이 한 테이블을 나눠 써도 가장 낮은 레인으로 부르므로 번호가 겹치지 않는다: %s [확정 2026-12-30]', (_, a, b) => {
+    const two = must(acceptEntry(must(acceptEntry(waiting(2), 1, a)), 2, b))
+    expect(two.entries.map((e) => [e.status, e.lane])).toEqual([['bowling', a], ['bowling', b]])
+    expect(two.entries.some(isReplaced)).toBe(false)
+  })
+
+  it('그 레인에 볼링 중으로 남은 앞 팀은 접수하면서 취소하고, 다른 레인의 팀은 그대로 둔다', () => {
+    let state = must(acceptEntry(must(acceptEntry(waiting(3), 1, 7)), 2, 8))
+    state = must(acceptEntry(state, 3, 7))
+    expect(state.entries.map((e) => [e.no, e.status, e.lane])).toEqual([
+      [1, 'cancelled', 7],
+      [2, 'bowling', 8],
+      [3, 'bowling', 7],
+    ])
+    expect(replacedTeam(state, 3)?.no).toBe(1)
+    expect(state.entries.map(isReplaced)).toEqual([true, false, false])
+    expect(isAppState(JSON.parse(JSON.stringify(state)))).toBe(true)
+  })
+
+  it('잘못 누른 접수를 되돌리면 접수하기 전과 똑같아진다. 취소한 앞 팀도 볼링 중으로 돌아온다', () => {
+    const before = must(recordHidden(must(acceptEntry(waiting(2), 1, 7)), 1, { solo: [['perfect']], team: [] }))
+    expect(undoAccept(must(acceptEntry(before, 2, 7)), 2)).toEqual(before)
+    expect(undoAccept(must(acceptEntry(before, 2, 8)), 2)).toEqual(before)
+    // 접수하지 않았거나, 볼링 중에 히든 미션까지 확인해 준 팀은 되돌리지 않는다
+    expect(undoAccept(before, 2)).toBeNull()
+    expect(undoAccept(before, 1)).toBeNull()
+  })
+
+  it('다음 팀을 접수하며 취소한 팀이 늦게 오면 성공을 확인하고 뽑을 수 있다. 그 레인의 새 팀은 그대로 친다', () => {
+    const state = must(acceptEntry(must(acceptEntry(waiting(2), 1, 7)), 2, 7))
+    const judged = must(judgeAndStart(state, 1, { passed: true, succeeded: [['double']], teamSucceeded: [] }))
+    expect(entryOf(judged, 1)).toMatchObject({ status: 'drawing', awarded: 3, lane: 7 })
+    expect(entryOf(judged, 2)).toEqual(entryOf(state, 2))
+    expect(judged.entries.map(isReplaced)).toEqual([false, false])
+    // 새 팀이 인증을 기다릴 때 앞 팀의 화면에 기다린다고 나오지 않게, 어느 팀에게 레인을 넘겼는지도 지운다
+    expect(entryOf(judged, 1).replacedBy).toBeUndefined()
+    // 새 팀의 접수를 되돌려도, 확인을 마친 앞 팀은 볼링 중으로 돌아가지 않는다
+    expect(entryOf(must(undoAccept(judged, 2)), 1).status).toBe('drawing')
+    // 직원이나 볼러가 취소한 신청은 확인할 수 없다
+    const cancelled = must(cancelEntry(must(acceptEntry(waiting(1), 1, 7)), 1))
+    expect(judgeEntry(cancelled, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })).toBeNull()
+  })
+
+  it('볼링을 마치고 뽑기나 상품을 기다리는 앞 팀은 같은 레인에 새 팀을 접수해도 그대로다', () => {
+    const judged = must(judgeEntry(must(acceptEntry(waiting(2), 1, 7)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    const next = must(acceptEntry(judged, 2, 7))
+    expect(entryOf(next, 1)).toEqual(entryOf(judged, 1))
+    expect(bowlingOn(next, 7)?.no).toBe(2)
+  })
+
+  it('레인을 옮겨도 고른 미션, 달성 점수, 볼링 중에 확인한 히든 미션은 그대로다', () => {
+    const early = must(recordHidden(must(acceptEntry(waiting(1), 1, 7)), 1, { solo: [['perfect']], team: [] }))
+    expect(entryOf(must(moveLane(early, 1, 9)), 1)).toEqual({ ...entryOf(early, 1), lane: 9 })
+  })
+
+  it('옮길 레인에서 다른 팀이 치고 있으면 두 팀의 레인을 서로 바꾼다. 아무 팀도 취소하지 않는다', () => {
+    const two = must(acceptEntry(must(acceptEntry(waiting(2), 1, 7)), 2, 8))
+    expect(must(moveLane(two, 1, 8)).entries.map((e) => [e.status, e.lane])).toEqual([['bowling', 8], ['bowling', 7]])
+    // 2026-12-30 전에 접수해 레인이 없는 팀은 빈 레인으로만 옮긴다
+    const { lane: _, ...old } = entryOf(two, 1)
+    const mixed = { ...two, entries: [old, two.entries[1]] }
+    expect(moveLane(mixed, 1, 8)).toBeNull()
+    expect(entryOf(must(moveLane(mixed, 1, 9)), 1).lane).toBe(9)
+  })
+
+  it('레인을 옮겨도 접수하며 취소한 앞 팀이 저절로 되살아나지 않는다. 늦게 오면 확인할 수는 있다', () => {
+    const two = must(acceptEntry(must(acceptEntry(waiting(3), 1, 7)), 2, 7))
+    const moved = must(moveLane(two, 2, 17))
+    expect(moved.entries.map((e) => [e.status, e.lane])).toEqual([['cancelled', 7], ['bowling', 17], ['waiting', undefined]])
+    expect(entryOf(must(judgeEntry(moved, 1, { passed: true, succeeded: [['double']], teamSucceeded: [] })), 1).status).toBe('ready')
+    // 그 뒤에 앞 팀의 레인에 다른 팀을 접수했으면, 접수를 되돌려도 앞 팀은 취소한 채로 둔다
+    const taken = must(acceptEntry(moved, 3, 7))
+    expect(must(undoAccept(taken, 2)).entries.map((e) => e.status)).toEqual(['cancelled', 'waiting', 'bowling'])
+  })
+
+  it('되돌린 팀을 다른 레인에 다시 접수하며 앞 팀을 취소했으면, 다시 되돌릴 때 그 앞 팀이 돌아온다', () => {
+    // 2번이 1번의 레인에 접수했다가 옮겨 갔고, 그 레인에 4번이 왔다. 그 뒤에 2번의 접수를 되돌렸다
+    const moved = must(moveLane(must(acceptEntry(must(acceptEntry(waiting(4), 1, 7)), 2, 7)), 2, 17))
+    const undone = must(undoAccept(must(acceptEntry(moved, 4, 7)), 2))
+    expect(undone.entries.map((e) => e.status)).toEqual(['cancelled', 'waiting', 'waiting', 'bowling'])
+    // 1번이 늦게 와서 레인 번호를 부르면 직원은 이제 4번을 연다. 앞 팀으로 가는 길도 거기에 있어야 한다
+    expect([replacedTeam(undone, 2), replacedTeam(undone, 4)?.no]).toEqual([undefined, 1])
+    const again = must(acceptEntry(must(acceptEntry(undone, 3, 9)), 2, 9))
+    expect(again.entries.map((e) => e.status)).toEqual(['cancelled', 'bowling', 'cancelled', 'bowling'])
+    expect(must(undoAccept(again, 2)).entries.map((e) => e.status)).toEqual(['cancelled', 'waiting', 'bowling', 'bowling'])
+  })
+
+  it('되돌릴 때 그 레인에 온 팀에게 이미 앞 팀이 있으면, 그 앞 팀은 바뀌지 않는다', () => {
+    // 2번이 1번의 레인에 접수했다가 옮겨 갔고, 그 레인에 3번이, 이어서 4번이 왔다. 그 뒤에 2번의 접수를 되돌렸다
+    const moved = must(moveLane(must(acceptEntry(must(acceptEntry(waiting(4), 1, 7)), 2, 7)), 2, 17))
+    const undone = must(undoAccept(must(acceptEntry(must(acceptEntry(moved, 3, 7)), 4, 7)), 2))
+    expect(undone.entries.map((e) => e.status)).toEqual(['cancelled', 'waiting', 'cancelled', 'bowling'])
+    // 7번 레인을 쓴 순서대로 1번, 3번, 4번으로 이어진다
+    expect([replacedTeam(undone, 4)?.no, replacedTeam(undone, 3)?.no]).toEqual([3, 1])
+    expect(must(undoAccept(undone, 4)).entries.map((e) => e.status)).toEqual(['cancelled', 'waiting', 'bowling', 'waiting'])
+  })
+
+  it('이미 있는 레인으로는 옮길 것이 없고, 볼링 중이 아니면 옮길 수 없다', () => {
+    const accepted = must(acceptEntry(waiting(1), 1, 7))
+    expect(moveLane(accepted, 1, 7)).toBeNull()
+    expect(moveLane(waiting(1), 1, 8)).toBeNull()
+    expect(moveLane(must(judgeEntry(accepted, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })), 1, 8)).toBeNull()
+  })
+
+  it('성공 확인을 지우고 볼링 중으로 되돌릴 때, 그 레인에서 다른 팀이 치고 있으면 되돌릴 수 없다', () => {
+    const judged = must(judgeEntry(must(acceptEntry(waiting(2), 1, 7)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    expect(clearJudgement(must(acceptEntry(judged, 2, 7)), 1)).toBeNull()
+    expect(entryOf(must(clearJudgement(must(acceptEntry(judged, 2, 8)), 1)), 1)).toMatchObject({ status: 'bowling', lane: 7 })
   })
 })
 
@@ -265,7 +425,7 @@ describe('성공 확인', () => {
   it.each(['paused', 'awaiting-round'] as const)('뽑기가 멈춘 동안(%s)에도 접수, 성공 확인, 취소는 할 수 있다', (status) => {
     const waiting: AppState = { ...must(addEntry(openEvent(), [[]], NOW)), status }
     expect(cancelEntry(waiting, 1)).not.toBeNull()
-    const judged = must(judgeEntry(must(acceptEntry(waiting, 1)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    const judged = must(judgeEntry(must(acceptEntry(waiting, 1, 11)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
     expect(entryOf(judged, 1)).toMatchObject({ status: 'ready', awarded: 2 })
     expect(voidTickets(judged, 1)).not.toBeNull()
   })
@@ -339,7 +499,7 @@ describe('성공 확인', () => {
     expect(isAppState(twice)).toBe(false)
   })
 
-  it('접수하기 전이나 취소한 번호는 성공 여부를 누를 수 없다', () => {
+  it('접수하기 전이나 취소한 팀은 성공 여부를 누를 수 없다', () => {
     const waiting = must(addEntry(openEvent(), [[], []], NOW))
     expect(judgeEntry(waiting, 1, FAILED)).toBeNull()
     expect(judgeEntry(must(cancelEntry(waiting, 1)), 1, FAILED)).toBeNull()
@@ -381,7 +541,7 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
     expect(judgeAndStart(must(drawForEntry(state, NOW, pickFirst)), 1, PASSED)).toBeNull()
   })
 
-  it('번호를 잘못 불렀으면 장수를 그대로 두고 물러서 다른 번호를 부를 수 있다. 한 장이라도 뽑으면 못 물린다', () => {
+  it('팀을 잘못 불렀으면 장수를 그대로 두고 물러서 다른 팀을 부를 수 있다. 한 장이라도 뽑으면 못 물린다', () => {
     const two = must(judgeAndStart(join(bowling(), [[]]), 1, PASSED))
     const back = must(stopDrawing(two, 1))
     expect(entryOf(back, 1)).toEqual({ ...entryOf(two, 1), status: 'ready' })
@@ -398,12 +558,12 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
     expect(entryOf(later, 1)).toEqual({ ...entryOf(drawing, 1), status: 'ready' })
     expect(later).toMatchObject({ status: 'open', draws: drawing.draws, box: drawing.box, resultNo: null })
     expect(entryOf(must(startDrawing(later, 1)), 1)).toEqual(entryOf(drawing, 1))
-    // 뽑는 중인 번호만 옮긴다
+    // 뽑는 중인 팀만 옮긴다
     expect(postponeDrawing(later, 1)).toBeNull()
     expect(postponeDrawing(drawing, 2)).toBeNull()
   })
 
-  it('다른 팀 번호에 잘못 눌렀으면 성공 확인을 지우고 볼링 중으로 되돌린다', () => {
+  it('다른 팀에 잘못 눌렀으면 성공 확인을 지우고 볼링 중으로 되돌린다', () => {
     const before = bowling()
     const both: Judgement = { ...PASSED, teamSucceeded: ['two-480'] }
     const drawing = must(judgeAndStart(before, 1, both))
@@ -415,7 +575,7 @@ describe('성공 확인 뒤 바로 뽑기 시작 (Task 9-2)', () => {
     expect(clearJudgement(must(drawForEntry(drawing, NOW, pickFirst)), 1)).toBeNull()
   })
 
-  it('규칙에 맞지 않는 성공이나 접수하지 않은 번호는 저장하지 않는다', () => {
+  it('규칙에 맞지 않는 성공이나 접수하지 않은 팀은 저장하지 않는다', () => {
     expect(judgeAndStart(bowling(), 1, { ...PASSED, succeeded: [['zero'], []] })).toBeNull()
     expect(judgeAndStart(must(addEntry(openEvent(), [['double'], []], NOW)), 1, PASSED)).toBeNull()
   })
@@ -439,7 +599,7 @@ describe('볼링 중에 확인받은 히든 미션 [확정 2026-12-29]', () => {
   const pair = join(openEvent(), [['double'], []])
   const seen = { solo: [['perfect', 'seven-ten', 'seven-ten'], []], team: ['two-480'] }
 
-  it('번호에 적어 두기만 하고 뽑기권은 주지 않는다. 다시 적으면 바뀌고, 하나도 없으면 지운다', () => {
+  it('팀에 적어 두기만 하고 뽑기권은 주지 않는다. 다시 적으면 바뀌고, 하나도 없으면 지운다', () => {
     const kept = must(recordHidden(pair, 1, seen))
     expect(entryOf(kept, 1)).toEqual({ ...entryOf(pair, 1), early: seen })
     expect(earlyTimes(entryOf(kept, 1))).toBe(4)
@@ -498,7 +658,7 @@ describe('빠진 성공 더하기 [확정 2026-12-29]', () => {
     expect(entryOf(must(drawRest(added, NOW, pickLast)), 1)).toMatchObject({ status: 'done', drawn: 6 })
   })
 
-  it('다 뽑은 번호는 뽑기 대기로 돌아가고 떠 있던 결과는 닫힌다. 바로 시작할 수 있으면 이어서 뽑는다', () => {
+  it('다 뽑은 팀은 뽑기 대기로 돌아가고 떠 있던 결과는 닫힌다. 바로 시작할 수 있으면 이어서 뽑는다', () => {
     expect(finished.resultNo).toBe(1)
     const added = must(addMissed(finished, 1, more))
     expect(entryOf(added, 1)).toMatchObject({ status: 'ready', awarded: 6, drawn: 5 })
@@ -537,32 +697,44 @@ describe('빠진 성공 더하기 [확정 2026-12-29]', () => {
     expect(addMissed(alone, 1, { succeeded: [[]], teamSucceeded: ['two-480'] })).toBeNull()
   })
 
-  it('첫 뽑기 전에는 성공 확인을 고치면 되고, 달성 점수를 못 넘긴 번호에는 더할 것이 없다', () => {
+  it('첫 뽑기 전에는 성공 확인을 고치면 되고, 달성 점수를 못 넘긴 팀에는 더할 것이 없다', () => {
     expect(addMissed(started, 1, more)).toBeNull()
-    expect(canAddMissed(started, entryOf(started, 1))).toBe(false)
+    expect(canAddMissed(started, entryOf(started, 1), TODAY)).toBe(false)
     const failed = must(judgeEntry(join(openEvent(), [['double', 'turkey'], ['zero']]), 1, FAILED))
     expect(addMissed(failed, 1, more)).toBeNull()
-    expect(canAddMissed(failed, entryOf(failed, 1))).toBe(false)
+    expect(canAddMissed(failed, entryOf(failed, 1), TODAY)).toBe(false)
   })
 
-  it('더할 수 있는 성공이 남은 번호에만 더하기가 나온다', () => {
+  it('더할 수 있는 성공이 남은 팀에만 더하기가 나온다', () => {
     const only = (kind: 'personal' | 'team', picks: string[][]) => {
       const state = join(openEvent(PRIZES_500, { ...SETUP, missions: SETUP.missions.filter((m) => m.kind === kind) }), picks)
       const all = { passed: true, succeeded: picks.map((ids) => [...ids]), teamSucceeded: [] }
       const drawn = drawTimes(must(judgeAndStart(state, 1, all)), 1, pickLast)
-      return canAddMissed(drawn, entryOf(drawn, 1))
+      return canAddMissed(drawn, entryOf(drawn, 1), TODAY)
     }
-    expect(canAddMissed(midway, entryOf(midway, 1))).toBe(true)
-    expect(canAddMissed(finished, entryOf(finished, 1))).toBe(true)
+    expect(canAddMissed(midway, entryOf(midway, 1), TODAY)).toBe(true)
+    expect(canAddMissed(finished, entryOf(finished, 1), TODAY)).toBe(true)
     // 고른 사이드 미션을 모두 성공했다
     expect(only('personal', [['double'], []])).toBe(false)
     expect(only('team', [[], []])).toBe(true)
     // 혼자 온 볼러에게는 팀 히든 미션이 없다
     expect(only('team', [[]])).toBe(false)
   })
+
+  it('어제 다 뽑고 끝난 팀에는 더할 수 없다. 뽑기권은 그날까지만 쓸 수 있어, 더하면 오늘 쓸 뽑기권이 새로 생긴다', () => {
+    const nextDay = (time: string) => new Date(`2026-12-17T${time}:00+09:00`).getTime()
+    const can = (state: AppState, now: number) => canAddMissed(state, entryOf(state, 1), now)
+    expect(can(finished, nextDay('05:59'))).toBe(true)
+    expect(can(finished, nextDay('06:00'))).toBe(false)
+    // 저절로 정리한 것을 되돌려 뽑을 장수가 남은 팀에는 아직 더할 수 있다
+    expect(can(must(pauseEvent(midway)), nextDay('10:00'))).toBe(true)
+    // 밤새 영업해 어제 신청한 팀이 6시가 지나 마지막 장을 뽑았으면 아직 그날의 팀이다
+    const draws = finished.draws.map((d, i, { length }) => (i < length - 1 ? d : { ...d, drawnAt: new Date(nextDay('06:20')).toISOString() }))
+    expect(can({ ...finished, draws }, nextDay('07:00'))).toBe(true)
+  })
 })
 
-describe('번호로 뽑기', () => {
+describe('팀을 불러 뽑기', () => {
   it('③ 4장을 모두 뽑으면 0장이 되고, 남은 캡슐은 496개다', () => {
     const done = drawTimes(must(startDrawing(ready(4), 1)), 4, seededRandom(1))
     expect(ticketsLeft(entryOf(done, 1))).toBe(0)
@@ -572,7 +744,7 @@ describe('번호로 뽑기', () => {
     expect(drawForEntry(done, NOW, pickFirst)).toBeNull()
   })
 
-  it('뽑은 상품의 이름, 등급, 회차, 시각이 번호와 함께 남는다', () => {
+  it('뽑은 상품의 이름, 등급, 회차, 시각이 팀과 함께 남는다', () => {
     const state = drawTimes(must(startDrawing(ready(2), 1)), 1, pickFirst)
     expect(state.draws).toEqual([
       {
@@ -597,7 +769,7 @@ describe('번호로 뽑기', () => {
     expect(voidTickets(state, 1)).toBeNull()
   })
 
-  it('⑤ 2장을 남기고 1등이 모두 나오면 번호에 2장을 보관하고, 새 회차에서 이어 뽑는다', () => {
+  it('⑤ 2장을 남기고 1등이 모두 나오면 팀에 2장을 보관하고, 새 회차에서 이어 뽑는다', () => {
     // PRIZES_10 은 1등이 3개. 5장 중 3장으로 1등이 모두 나온다
     const over = drawTimes(must(startDrawing(ready(5, PRIZES_10), 1)), 3, pickFirst)
     expect(over.status).toBe('awaiting-round')
@@ -615,13 +787,13 @@ describe('번호로 뽑기', () => {
     expect(capsulesLeft(done)).toBe(8)
   })
 
-  it('마지막 장으로 마지막 1등이 나오면 그 번호는 완료된다', () => {
+  it('마지막 장으로 마지막 1등이 나오면 그 팀은 완료된다', () => {
     const over = drawTimes(must(startDrawing(ready(3, PRIZES_10), 1)), 3, pickFirst)
     expect(over.status).toBe('awaiting-round')
     expect(entryOf(over, 1).status).toBe('done')
   })
 
-  it('이벤트를 멈추면 뽑던 장수를 번호에 보관하고, 다시 시작하면 이어 뽑는다', () => {
+  it('이벤트를 멈추면 뽑던 장수를 팀에 보관하고, 다시 시작하면 이어 뽑는다', () => {
     const paused = must(pauseEvent(drawTimes(must(startDrawing(ready(3), 1)), 1, pickLast)))
     expect(entryOf(paused, 1).status).toBe('ready')
     expect(ticketsLeft(entryOf(paused, 1))).toBe(2)
@@ -635,52 +807,6 @@ describe('번호로 뽑기', () => {
 
   it('뽑기를 시작하지 않으면 뽑을 수 없다', () => {
     expect(drawForEntry(ready(2), NOW, pickFirst)).toBeNull()
-  })
-})
-
-describe('영업을 끝낼 때 남은 뽑기권 취소 (Task 12)', () => {
-  const pass = { passed: true, succeeded: [[]], teamSucceeded: [] }
-  /** 1번 3장 중 1장 뽑고 보관, 2번 3장 그대로, 3번 볼링 중, 4번 접수 대기 */
-  const evening = () => {
-    const paused = must(pauseEvent(drawTimes(must(startDrawing(ready(3), 1)), 1, pickLast)))
-    const two = must(judgeEntry(join({ ...paused, status: 'open' }, [[]]), 2, pass))
-    return must(addEntry(join(two, [[]]), [[]], NOW))
-  }
-
-  it('뽑기 대기 번호에 남은 장수만 모두 취소하고, 뽑은 상품과 아직 치는 팀은 그대로 둔다', () => {
-    const state = evening()
-    expect(leftoverTickets(state)).toBe(5)
-    const closed = must(voidLeftovers(state))
-    expect(leftoverTickets(closed)).toBe(0)
-    expect(entryOf(closed, 1)).toMatchObject({ status: 'done', awarded: 3, drawn: 1, voided: 2 })
-    expect(entryOf(closed, 2)).toMatchObject({ status: 'done', awarded: 3, drawn: 0, voided: 3 })
-    expect(closed.entries.slice(2)).toEqual(state.entries.slice(2))
-    expect({ ...closed, entries: [] }).toEqual({ ...state, entries: [] })
-    expect(isAppState(JSON.parse(JSON.stringify(closed)))).toBe(true)
-    expect(voidLeftovers(closed)).toBeNull()
-    // 볼러가 아직 캡슐을 여는 번호는 세지도 취소하지도 않는다
-    const [first] = state.entries.filter((e) => e.status === 'ready')
-    expect(leftoverTickets(state, first.no)).toBe(5 - ticketsLeft(first))
-    expect(voidLeftovers(state, first.no)?.entries.find((e) => e.no === first.no)).toEqual(first)
-  })
-
-  it('지금 뽑는 팀의 장수는 세지도 취소하지도 않는다', () => {
-    const state = must(startDrawing(evening(), 1))
-    expect(leftoverTickets(state)).toBe(3)
-    const closed = must(voidLeftovers(state))
-    expect(entryOf(closed, 1)).toEqual(entryOf(state, 1))
-    expect(entryOf(closed, 2).status).toBe('done')
-    expect(voidLeftovers(must(startDrawing(ready(3), 1)))).toBeNull()
-  })
-
-  it('멈춘 동안과 새 회차를 기다리는 동안에도 할 수 있다', () => {
-    expect(leftoverTickets(must(voidLeftovers(must(pauseEvent(evening())))))).toBe(0)
-    const over = drawTimes(must(startDrawing(ready(5, PRIZES_10), 1)), 3, pickFirst)
-    expect(over.status).toBe('awaiting-round')
-    const closed = must(voidLeftovers(over))
-    expect(entryOf(closed, 1)).toMatchObject({ status: 'done', drawn: 3, voided: 2 })
-    // 뽑은 상품은 결과 화면에 그대로 보인다
-    expect(resultEntry(closed)?.no).toBe(1)
   })
 })
 
@@ -708,7 +834,7 @@ describe('한꺼번에 뽑기와 결과 보여 주기 (Task 10)', () => {
     expect(drawRest({ ...drawing(2), status: 'paused' }, NOW, pickFirst)).toBeNull()
   })
 
-  it('차례가 끝나야 결과를 보여 줄 번호가 생기고, 닫으면 사라진다. 뽑은 기록은 남는다', () => {
+  it('차례가 끝나야 결과를 보여 줄 팀이 생기고, 닫으면 사라진다. 뽑은 기록은 남는다', () => {
     const one = drawTimes(drawing(2), 1, pickLast)
     expect(resultEntry(one)).toBeUndefined()
     const done = drawTimes(one, 1, pickLast)
@@ -716,7 +842,7 @@ describe('한꺼번에 뽑기와 결과 보여 주기 (Task 10)', () => {
     const closed = closeResult(done)
     expect(resultEntry(closed)).toBeUndefined()
     expect(closed).toEqual({ ...done, resultNo: null })
-    // 마지막 1등이 나와 멈춘 번호도 결과를 보여 준다
+    // 마지막 1등이 나와 멈춘 팀도 결과를 보여 준다
     expect(resultEntry(must(drawRest(drawing(5, PRIZES_10), NOW, pickFirst)))?.no).toBe(1)
   })
 
@@ -730,7 +856,7 @@ describe('한꺼번에 뽑기와 결과 보여 주기 (Task 10)', () => {
   it('뽑던 팀의 남은 장수를 취소하면 이미 뽑은 상품을 결과로 보여 준다. 한 장도 안 뽑았으면 보여 줄 것이 없다', () => {
     expect(resultEntry(must(voidTickets(drawTimes(drawing(3), 1, pickLast), 1)))?.no).toBe(1)
     expect(resultEntry(must(voidTickets(drawing(3), 1)))).toBeUndefined()
-    // 보관해 둔 번호를 취소할 때는 지금 떠 있는 다른 팀의 결과를 바꾸지 않는다
+    // 보관해 둔 팀을 취소할 때는 지금 떠 있는 다른 팀의 결과를 바꾸지 않는다
     const kept = closeResult(must(drawRest(drawing(5, PRIZES_10), NOW, pickFirst)))
     expect(resultEntry(must(voidTickets(kept, 1)))).toBeUndefined()
   })
@@ -767,18 +893,20 @@ describe('여러 팀', () => {
     const waiting = frozen(must(addEntry(openEvent(), [['double'], []], NOW)))
     cancelEntry(waiting.state, 1)
     addEntry(waiting.state, [[]], NOW)
-    const bowling = frozen(must(acceptEntry(waiting.state, 1)))
+    const bowling = frozen(must(acceptEntry(waiting.state, 1, 11)))
     waiting.unchanged()
     const judged = frozen(must(judgeEntry(bowling.state, 1, judgement)))
     bowling.unchanged()
     judgeAndStart(bowling.state, 1, judgement)
+    moveLane(bowling.state, 1, 12)
+    undoAccept(bowling.state, 1)
     cancelEntry(bowling.state, 1)
     changeSetup(bowling.state, { ...SETUP, name: '연말' })
     const cancelled = must(cancelOpen(bowling.state))
     changeSetup(cancelled, { ...SETUP, baseDraws: 5 })
     bowling.unchanged()
     voidTickets(judged.state, 1)
-    voidLeftovers(judged.state)
+    closeDay(judged.state, NOW)
     const drawing = frozen(must(startDrawing(judged.state, 1)))
     judged.unchanged()
     drawForEntry(drawing.state, NOW, pickFirst)
@@ -797,7 +925,7 @@ describe('여러 팀', () => {
     drawn.unchanged()
   })
 
-  it('아무 순서로 4,000번 눌러도 장수, 캡슐, 기록이 서로 맞고 저장할 수 있다. 새 회차 열기와 취소, 미션 바꾸기도 섞는다', () => {
+  it('아무 순서로 4,000번 눌러도 장수, 캡슐, 기록이 서로 맞고 저장할 수 있다. 새 회차, 미션 바꾸기, 레인, 영업 끝내기도 섞는다', () => {
     const random = seededRandom(20261216)
     const int = (n: number) => Math.floor(random() * n)
     const some = (ids: readonly string[]) => ids.filter(() => random() < 0.5)
@@ -807,21 +935,25 @@ describe('여러 팀', () => {
     let left = 0
     let cancelledRounds = 0
     let addedTimes = 0
-    /** 번호를 받을 때의 이벤트 내용. 그 뒤에 무엇을 바꿔도 이 내용으로 확인해야 한다 */
+    let restored = 0
+    /** 신청할 때의 이벤트 내용. 그 뒤에 무엇을 바꿔도 이 내용으로 확인해야 한다 */
     const given = new Map<number, AppState['setup']>()
 
     for (let i = 0; i < 4000; i++) {
-      // 없는 번호와 끝난 번호도 고르되, 번호가 쌓여도 뽑기가 이어지게 넷 중 셋은 끝나지 않은 앞 번호 셋에서 고른다
+      // 없는 팀과 끝난 팀도 고르되, 팀이 쌓여도 뽑기가 이어지게 넷 중 셋은 끝나지 않은 앞 팀 셋에서 고른다
       const active = state.entries.filter((e) => e.status !== 'done' && e.status !== 'cancelled').slice(0, 3)
       const no = int(4) === 0 || active.length === 0 ? 1 + int(state.entries.length + 1) : active[int(active.length)].no
       const entry = state.entries.find((e) => e.no === no)
       const players = entry?.players ?? []
-      // 직원 화면에는 그 번호가 받을 때 있던 팀 미션만 보인다
+      // 직원 화면에는 그 팀이 신청할 때 있던 팀 미션만 보인다
       const team = entry ? setupOf(state, entry).missions.filter((m) => m.kind === 'team').map((m) => m.id) : []
       const actions: (() => AppState | null)[] = [
         () => addEntry(state, Array.from({ length: 1 + int(6) }, () => some(personal).slice(0, 3)), NOW),
         () => (int(5) === 0 ? cancelEntry(state, no) : null),
-        () => acceptEntry(state, no),
+        // 레인이 여섯뿐이라 같은 레인에 자주 겹친다
+        () => acceptEntry(state, no, 1 + int(6)),
+        () => (int(3) === 0 ? moveLane(state, no, 1 + int(6)) : null),
+        () => (int(3) === 0 ? undoAccept(state, no) : null),
         () =>
           judgeEntry(state, no, {
             passed: random() < 0.8,
@@ -847,7 +979,13 @@ describe('여러 팀', () => {
         () => drawForEntry(state, NOW, random),
         () => (int(3) === 0 ? drawRest(state, NOW, random) : drawForEntry(state, NOW, random)),
         () => closeResult(state),
-        () => (int(10) === 0 ? voidTickets(state, no) : int(10) === 0 ? voidLeftovers(state) : null),
+        () => (int(10) === 0 ? voidTickets(state, no) : null),
+        () => (int(8) === 0 ? closeDay(state, NOW) : int(20) === 0 ? closeJoin(state, NOW) : null),
+        () => {
+          const back = undoClosing(state)
+          if (back) restored += 1
+          return back ?? reopenJoin(state)
+        },
         () => (int(10) === 0 ? pauseEvent(state) : null),
         () => resumeEvent(state),
         () => {
@@ -871,12 +1009,12 @@ describe('여러 팀', () => {
       ]
       state = actions[int(actions.length)]() ?? state
       for (const e of state.entries) {
-        // 같은 객체면 넘어간다 (번호마다 글자로 바꿔 비교하면 느리다). 되돌려서 같은 내용이 된 것은 다른 객체여도 된다
+        // 같은 객체면 넘어간다 (팀마다 글자로 바꿔 비교하면 느리다). 되돌려서 같은 내용이 된 것은 다른 객체여도 된다
         const setup = setupOf(state, e)
-        if (!isSameRules(given.get(e.no) ?? setup, setup)) throw new Error(`${e.no}번의 이벤트 내용이 받을 때와 달라졌습니다`)
+        if (!isSameRules(given.get(e.no) ?? setup, setup)) throw new Error(`${e.no}번의 이벤트 내용이 신청할 때와 달라졌습니다`)
         given.set(e.no, setup)
       }
-      // 받은 장수는 그 뒤에 미션이나 뽑기권 수가 바뀌었어도 받을 때의 내용으로 센 것이다
+      // 받은 장수는 그 뒤에 미션이나 뽑기권 수가 바뀌었어도 신청할 때의 내용으로 센 것이다
       const acted = state.entries.find((e) => e.no === no)
       if (acted && acted.passed !== null) {
         const { passed, teamSucceeded } = acted
@@ -885,7 +1023,10 @@ describe('여러 팀', () => {
 
       expect(isAppState(JSON.parse(JSON.stringify(state)))).toBe(true)
       expect(state.entries.filter((e) => e.status === 'drawing').length).toBeLessThanOrEqual(1)
-      // 남은 장수는 0보다 작지 않고, 남은 장수가 있는 번호는 뽑기 대기나 뽑는 중에만 있다. 번호마다 expect 를 부르면 느려서 어긋난 번호만 모은다
+      // 한 레인에 볼링 중인 팀은 하나뿐이다
+      const lanes = state.entries.filter((e) => e.status === 'bowling').map((e) => e.lane)
+      expect(new Set(lanes).size).toBe(lanes.length)
+      // 남은 장수는 0보다 작지 않고, 남은 장수가 있는 팀은 뽑기 대기나 뽑는 중에만 있다. 팀마다 expect 를 부르면 느려서 어긋난 팀만 모은다
       const wrong = state.entries.filter(
         (e) => ticketsLeft(e) < 0 || ticketsLeft(e) > 0 !== (e.status === 'ready' || e.status === 'drawing'),
       )
@@ -897,6 +1038,7 @@ describe('여러 팀', () => {
     expect(state.box!.round).toBeGreaterThan(5)
     expect(cancelledRounds).toBeGreaterThan(0)
     expect(addedTimes).toBeGreaterThan(10)
+    expect(restored).toBeGreaterThan(5)
     expect(state.pastSetups!.length).toBeGreaterThan(3)
     expect(state.draws.length).toBeGreaterThan(50)
     // 혼자 돌리면 3초쯤 걸린다. 여러 묶음을 함께 돌려 컴퓨터가 바쁠 때도 끝까지 가게 넉넉히 둔다

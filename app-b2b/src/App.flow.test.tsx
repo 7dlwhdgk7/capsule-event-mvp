@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { lookAt } from '../tests/windows'
 import {
+  accept,
   askClaim,
   atWelcome,
   barText,
@@ -10,7 +11,6 @@ import {
   drawAll,
   drawOne,
   enterGuide,
-  getNumber,
   goBowler,
   goStaff,
   group,
@@ -20,6 +20,7 @@ import {
   pressIn,
   prizeTable,
   screenText,
+  signUp,
   textOf,
   title,
   typeIn,
@@ -53,6 +54,8 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   for (const p of PRIZES_500) typeIn(`${p.name} 수량`, String(p.quantity))
   expect(barText()).toContain('합계 500개')
   press('미션 정하기')
+  // 레인이 24개인 볼링장. 접수할 때 1번부터 24번까지 나온다
+  typeIn('레인 수', '24')
   for (const name of ['9/X', '더블 스타트', '5프레임 X', '끝자리 0', '칠 텐', '2인 480점 이상']) press(name)
   press('최종 확인하기')
   expect(title()).toBe('최종 확인과 이벤트 열기')
@@ -65,7 +68,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   /** 이번 회차에 나온 상품 이름들 */
   let out: string[] = []
   let firstGrade = 0
-  /** 번호마다 아직 주지 않은 상품 */
+  /** 팀마다 아직 주지 않은 상품 */
   const toGive = new Map<string, string[]>()
   const countOf = (names: readonly string[], name: string) => names.filter((n) => n === name).length
 
@@ -82,38 +85,41 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     )
     expect(prizeTable()).toEqual(new Map([...byGrade, ...rows.map((p) => [p.name, row(p.left, p.quantity)] as const)]))
   }
-  /** 결과 화면에 새로 나온 상품을 표에 적고, 남은 캡슐을 견준다. before 는 이 번호가 앞서 뽑은 상품 */
-  const writeDown = (no: string, before: readonly string[] = []) => {
+  /** 결과 화면에 새로 나온 상품을 표에 적고, 남은 캡슐을 견준다. before 는 이 팀이 앞서 뽑은 상품 */
+  const writeDown = (team: string, before: readonly string[] = []) => {
     const won = wonPrizes()
     const fresh = [...won]
     for (const name of before) fresh.splice(fresh.findIndex((p) => p.name === name), 1)
     out.push(...fresh.map((p) => p.name))
     firstGrade += fresh.filter((p) => p.grade === '1등').length
-    toGive.set(no, [...(toGive.get(no) ?? []), ...fresh.map((p) => p.name)])
+    toGive.set(team, [...(toGive.get(team) ?? []), ...fresh.map((p) => p.name)])
     expect(textOf('.draw-drawn h2')).toBe(`뽑은 상품 ${won.length}개`)
     expect(capsulesLeft()).toEqual([500 - out.length, 500])
     return fresh.length
   }
+  /** 지금까지 접수한 팀 수. 팀마다 다른 레인을 배정한다. 24팀이 지나면 앞 팀이 쓴 레인을 다시 쓴다 */
+  let teams = 0
+  const nextLane = () => ((teams++ * 7) % 24) + 1
   /** 직원이 접수하고, 볼링을 친 볼러가 인증을 요청하면, 직원이 '통과'까지 누른다 */
-  const passScore = (no: string) => {
-    goStaff()
-    pressIn('접수 대기', no)
-    press('접수하기')
+  const passScore = (signedUp: string): string => {
+    const lane = nextLane()
+    const team = accept(signedUp, lane)
     lookAt('bowler')
     wait(END_MS)
-    askClaim(no)
-    expect(title()).toBe(`${no} 직원이 확인하고 있어요`)
+    askClaim(team)
+    expect(title()).toBe(`${team} 직원이 확인하고 있어요`)
     goStaff()
-    expect(screenText()).toContain(`${no}이 인증을 기다려요`)
+    expect(screenText()).toContain(`${team}이 인증을 기다려요`)
     press('성공 확인')
     wait(500)
-    expect(title()).toContain(`${no} 성공 확인`)
+    expect(title()).toContain(`${team} 성공 확인`)
     press('통과')
+    return team
   }
-  /** 직원: 그 번호의 상품을 모두 준다. 화면의 상품과 개수가 손으로 센 값과 같아야 한다 */
-  const giveOut = (no: string) => {
-    const mine = toGive.get(no)!
-    pressIn('상품 지급', no)
+  /** 직원: 그 팀의 상품을 모두 준다. 화면의 상품과 개수가 손으로 센 값과 같아야 한다 */
+  const giveOut = (team: string) => {
+    const mine = toGive.get(team)!
+    pressIn('상품 지급', team)
     const rows = [...document.querySelectorAll('.give-row')].map((row) => [
       row.querySelector('.give-name span:nth-child(2)')!.textContent,
       row.querySelector('.give-name strong')!.textContent,
@@ -124,17 +130,16 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
     wait(1000)
     press('직원 화면으로')
     wait(500)
-    expect(group('상품 지급').has(no)).toBe(false)
-    toGive.delete(no)
+    expect(group('상품 지급').has(team)).toBe(false)
+    toGive.delete(team)
   }
 
   checkHome()
   expect(prizeTable().get('1등')).toEqual([11, 11, '2.2%'])
 
-  // ── 1번 팀: 2명이 1개씩 고르고 한 사람만 성공, 2 × 2 + 1 = 5장
-  const one = getNumber([['더블 스타트'], ['끝자리 0']], ['남자', '여자'])
-  expect(one).toBe('1번')
-  passScore(one)
+  // ── 첫 팀: 2명이 1개씩 고르고 한 사람만 성공, 2 × 2 + 1 = 5장
+  const one = passScore(signUp([['더블 스타트'], ['끝자리 0']], ['남자', '여자']))
+  expect(one).toBe('1번 레인')
   // 700점에서 여자 핸디 15점 × 2게임을 뺀다
   expect(textOf('#check-score-rule')).toContain('670점 이상 팀 2게임 합계')
   press('더블 스타트')
@@ -154,12 +159,9 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   giveOut(one)
   goBowler()
 
-  // ── 2번 팀: 달성 점수보다 낮아 0장. 캡슐은 줄지 않는다
-  const two = getNumber([['9/X'], []])
-  goStaff()
-  pressIn('접수 대기', two)
-  press('접수하기')
-  wait(500)
+  // ── 둘째 팀: 달성 점수보다 낮아 0장. 캡슐은 줄지 않는다
+  const two = accept(signUp([['9/X'], []]), nextLane())
+  expect(two).toBe('8번 레인')
   pressIn('볼링 중', two)
   press('못 채움')
   expect(barText()).toBe('0장')
@@ -170,12 +172,9 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   checkHome()
 
   // ── 그다음 팀들: 1등이 하나 남을 때까지 6명씩 와서 12장을 뽑는다
-  let teams = 2
   while (firstGrade < 10) {
-    const no = getNumber([[], [], [], [], [], []])
-    expect(no).toBe(`${++teams}번`)
-    passScore(no)
-    // 번호를 받을 때의 점수. 이 팀이 뽑는 동안에는 오르지 않는다
+    const team = passScore(signUp([[], [], [], [], [], []]))
+    // 신청할 때의 점수. 이 팀이 뽑는 동안에는 오르지 않는다
     expect(textOf('#check-score-rule strong')).toBe(`${(6 * (350 + 5 * firstGrade)).toLocaleString('ko-KR')}점 이상`)
     expect(barText()).toBe('기본 12 + 사이드 0 = 12장')
     press('인증 확인')
@@ -194,7 +193,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
       random = seeded
       wait(5000)
     }
-    expect(writeDown(no)).toBe(12)
+    expect(writeDown(team)).toBe(12)
     press('처음으로')
     wait(500)
     checkHome()
@@ -207,8 +206,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   }
 
   // ── 마지막 1등: 4장 중 2장째에 나와 2장이 남는다
-  const last = getNumber([[], []])
-  passScore(last)
+  const last = passScore(signUp([[], []]))
   press('인증 확인')
   goBowler()
   random = pickLast
@@ -217,7 +215,7 @@ it('상품 입력부터 1등이 모두 나온 뒤 새 회차에서 이어 뽑기
   drawOne()
   wait(5000)
   expect(title()).toBe(`1등이 모두 나왔어요 ${last}`)
-  expect(screenText()).toContain(`남은 뽑기 2장은 ${last}으로 보관했어요`)
+  expect(screenText()).toContain(`남은 뽑기 2장은 보관했어요. 새 회차가 열리면 직원에게 ‘${last}, 오전`)
   expect(writeDown(last)).toBe(2)
   const before = toGive.get(last)!
   expect(firstGrade).toBe(11)

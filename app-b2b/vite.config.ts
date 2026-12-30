@@ -32,6 +32,9 @@ function offline(): Plugin {
   }
 }
 
+// 테스트에 적은 시각은 모두 한국 시간이다. 다른 나라 시간으로 맞춘 컴퓨터에서 돌려도 결과가 같게 한다. 앱은 켠 기기의 시간을 쓴다
+process.env.TZ = 'Asia/Seoul'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), offline()],

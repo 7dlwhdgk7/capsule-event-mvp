@@ -15,6 +15,6 @@ export function targetNotes(setup: EventSetup, kinds: readonly (PlayerKind | und
     // 쿠폰이 없는 볼링장이면 이용 안내에서 그 줄을 지운다
     setup.notice.includes('쿠폰') ? '핸디 쿠폰을 쓴 팀은 쿠폰 점수를 더해 주세요.' : null,
     // 대기 화면의 지금 점수와 달라 보일 수 있다
-    setup.scoreRules.rise > 0 ? '번호를 받을 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.' : null,
+    setup.scoreRules.rise > 0 ? '신청할 때 정해진 점수예요. 그 뒤에 1등이 나와도 바뀌지 않아요.' : null,
   ].filter((note) => note !== null)
 }

@@ -3,6 +3,9 @@
 import { handicapOf } from './score'
 import type { EventSetup, Mission } from './types'
 
+/** 적을 수 있는 레인 수 [제안] */
+export const MAX_LANES = 99
+
 /** 1인당 시작 점수의 최댓값. 10게임 합계(300점 × 10)까지 [제안] */
 export const MAX_BASE_SCORE = 3000
 
@@ -20,6 +23,8 @@ export const MISSION_LEVELS = ['쉬움', '보통', '어려움'] as const satisfi
 export type SetupProblem =
   /** 이벤트 이름이 비었음 */
   | { kind: 'no-name' }
+  /** 레인 수가 1부터 MAX_LANES 까지의 정수가 아님 */
+  | { kind: 'bad-lanes' }
   /** 1인당 시작 점수가 1부터 MAX_BASE_SCORE 까지의 정수가 아님 */
   | { kind: 'bad-score' }
   /** 프로 점수를 쓰는데 1부터 MAX_BASE_SCORE 까지의 정수가 아님 */
@@ -32,6 +37,7 @@ export type SetupProblem =
   | { kind: 'mission-same-name'; missionId: string }
 
 export const isValidScore = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_BASE_SCORE
+export const isValidLanes = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_LANES
 
 /** 프로 점수 칸에 숫자가 아닌 글자를 적은 것. 0(쓰지 않음)으로 저장하면 모르는 사이에 프로 점수 없이 열린다 */
 export const BAD_PRO = -1
@@ -41,12 +47,13 @@ export const noticeLines = (notice: string): string[] => notice.split('\n').map(
 
 /**
  * 최종 확인으로 넘어갈 수 없는 이유. 비어 있으면 넘어갈 수 있다.
- * 꼭 있어야 하는 것은 이벤트 이름과 달성 점수뿐이고, 미션은 없어도 된다 [확정 2026-12-17].
+ * 꼭 있어야 하는 것은 이벤트 이름, 레인 수 [확정 2026-12-30], 달성 점수이고, 미션은 없어도 된다 [확정 2026-12-17].
  * 넣은 미션은 볼러에게 보이므로 이름이 비었거나 겹치면 고치게 한다 [제안].
  */
 export function findSetupProblems(setup: EventSetup): SetupProblem[] {
   const problems: SetupProblem[] = []
   if (setup.name.trim() === '') problems.push({ kind: 'no-name' })
+  if (!isValidLanes(setup.lanes)) problems.push({ kind: 'bad-lanes' })
   const { basePerPerson, scoreRules } = setup
   if (!isValidScore(basePerPerson)) problems.push({ kind: 'bad-score' })
   else if (handicapOf(scoreRules) >= basePerPerson) problems.push({ kind: 'big-handicap' })
@@ -79,18 +86,19 @@ export function orderMissions(missions: readonly Mission[], catalog: readonly Mi
 
 /**
  * 성공 확인에 쓰는 내용(달성 점수, 뽑기권 수, 미션과 그 글자)이 같은지 (Task 13).
- * 이벤트 이름, 고를 수 있는 미션 수, 이용 안내, 한 번에 오르는 점수는 번호를 받은 뒤에는 쓰지 않으므로 달라도 같다고 본다
+ * 이벤트 이름, 레인 수, 고를 수 있는 미션 수, 이용 안내, 한 번에 오르는 점수는 신청한 뒤에는 쓰지 않으므로 달라도 같다고 본다
  */
 export function isSameRules(a: EventSetup, b: EventSetup): boolean {
-  const rules = ({ scoreRules, ...setup }: EventSetup) =>
-    JSON.stringify([{ ...setup, name: '', maxPicks: 0, notice: '' }, { ...scoreRules, rise: 0 }])
+  const rules = ({ name: _n, lanes: _l, maxPicks: _p, notice: _t, scoreRules, ...setup }: EventSetup) =>
+    JSON.stringify([setup, { ...scoreRules, rise: 0 }])
   return a === b || rules(a) === rules(b)
 }
 
 /**
  * 글자만 고칠 수 있을 때(이벤트가 열린 동안, Task 7) 저장할 내용.
  * 이벤트 이름, 점수를 보는 방법, 이용 안내, 켠 미션의 이름과 뜻만 고친 내용에서 가져오고,
- * 달성 점수·뽑기권 수·고를 수 있는 수·미션 켜기와 끄기·칸·난이도는 지금 값을 지킨다 [확정 2026-12-17]
+ * 달성 점수·뽑기권 수·고를 수 있는 수·미션 켜기와 끄기·칸·난이도는 지금 값을 지킨다 [확정 2026-12-17].
+ * 레인 수는 규칙이 아니라 볼링장의 사실이라 열린 동안에도 고칠 수 있다 [제안]. 틀리게 적었으면 접수를 못 하는 레인이 생긴다
  */
 export function keepStructure(current: EventSetup, edited: EventSetup): EventSetup {
   const byId = new Map(edited.missions.map((m) => [m.id, m]))
@@ -108,6 +116,7 @@ export function keepStructure(current: EventSetup, edited: EventSetup): EventSet
   return {
     ...current,
     name: edited.name.trim() !== '' ? edited.name : current.name,
+    lanes: isValidLanes(edited.lanes) ? edited.lanes : current.lanes,
     scoreGuide: edited.scoreGuide,
     notice: edited.notice,
     missions: current.missions.map((m, i) => {

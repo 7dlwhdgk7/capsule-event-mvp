@@ -7,7 +7,7 @@ import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useShownStatus } from '../storage/useShownStatus'
 
-// 사장님이 이벤트 시트(이벤트 이름, 달성 점수, 미션)를 꾸미는 화면 (Task 6, B-04·B-05)
+// 사장님이 이벤트 시트(이벤트 이름, 레인 수, 달성 점수, 미션)를 꾸미는 화면 (Task 6, B-04·B-05)
 export default function OwnerMissions() {
   const navigate = useNavigate()
   const { state } = useAppState()
@@ -28,7 +28,7 @@ export default function OwnerMissions() {
       <h1 className="page-title">{ownerTitle('missions', state, status)}</h1>
       <p className="page-note">
         {locked
-          ? '볼러에게 보이는 이벤트 이름, 이용 안내, 미션의 글자를 고칠 수 있어요. 적는 대로 이 기기에 저장돼요.'
+          ? '이벤트 이름, 레인 수, 이용 안내, 미션의 글자를 고칠 수 있어요. 적는 대로 이 기기에 저장돼요.'
           : '볼러가 볼 이벤트 시트를 꾸며요. 적는 대로 이 기기에 저장돼요.'}
       </p>
       {/* 글자를 고치던 중에 1등이 모두 나와 회차가 끝나면, 저장된 내용에서 새로 시작한다 */}

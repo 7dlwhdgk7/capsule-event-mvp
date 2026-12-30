@@ -1,16 +1,17 @@
 // Task 18: 기획서(PRD_B2B) 9장 '검증용 예시 데이터' 표를 한 줄씩 실제 화면에서 확인한다.
-// 표의 순서와 이름을 그대로 따른다. 볼링장을 나누는 마지막 줄(B-01)은 이 시험판에 없어 21줄이다.
+// 표의 순서와 이름을 그대로 따른다. 볼링장을 나누는 마지막 줄(B-01)은 이 시험판에 없어 27줄이다.
 // 회원1은 볼러 1, 회원2는 볼러 2. 기본 뽑기권은 1인당 2장, 미션은 모두 1장이다.
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lookAt, openWindow } from '../tests/windows'
 import {
+  accept,
+  askClaim,
   barText,
   capsulesLeft,
   drawOne,
   enterGuide,
   find,
-  getNumber,
   goBowler,
   goStaff,
   group,
@@ -19,6 +20,8 @@ import {
   press,
   pressIn,
   prizeTable,
+  signUp,
+  sleepUntil,
   startJoin,
   screenText,
   title,
@@ -53,19 +56,14 @@ const start = (state: AppState = OPEN) => {
 /** 다음 캡슐로 나올 것. pickFirst 는 남은 1등, pickLast 는 4등 */
 const next = (pick: () => number) => vi.spyOn(Math, 'random').mockImplementation(pick)
 
-/** 볼러가 받은 번호를 직원이 접수해 볼링 중으로 */
-const accept = (no: string) => {
-  goStaff()
-  pressIn('접수 대기', no)
-  press('접수하기')
-  wait(500)
-}
-/** 회원1은 더블 스타트, 회원2는 끝자리 0을 고른 팀의 성공 확인 화면까지 */
+/** 직원 화면에서 할 일이 남은 팀의 묶음 */
+const GROUPS = ['접수 대기', '볼링 중', '뽑기 대기', '상품 지급']
+
+/** 회원1은 더블 스타트, 회원2는 끝자리 0을 고른 팀의 성공 확인 화면까지. 7번 레인에서 친다 */
 const pairAtCheck = () => {
-  const no = getNumber([['더블 스타트'], ['끝자리 0']])
-  accept(no)
-  pressIn('볼링 중', no)
-  return no
+  const team = accept(signUp([['더블 스타트'], ['끝자리 0']]), 7)
+  pressIn('볼링 중', team)
+  return team
 }
 /** 뽑기를 시작하면 볼러 화면에 그 장수가 그대로 나온다 (버튼에 적힌 수만 보지 않는다) */
 const startsWith = (tickets: number) => {
@@ -73,17 +71,16 @@ const startsWith = (tickets: number) => {
   goBowler()
   expect(screenText()).toContain(`남은 뽑기 ${tickets}장`)
 }
-/** 혼자 온 볼러가 tickets 장을 받아 뽑기 화면까지. 기본 2장에 성공한 미션마다 1장 */
+/** 혼자 온 볼러가 12번 레인에서 치고 tickets 장을 받아 뽑기 화면까지. 기본 2장에 성공한 미션마다 1장 */
 const soloDraws = (tickets: 2 | 3 | 4) => {
   const picks = ['더블 스타트', '끝자리 0'].slice(0, tickets - 2)
-  const no = getNumber([picks])
-  accept(no)
-  pressIn('볼링 중', no)
+  const team = accept(signUp([picks]), 12)
+  pressIn('볼링 중', team)
   press('통과')
   picks.forEach((name) => press(name))
   press('인증 확인')
   goBowler()
-  return no
+  return team
 }
 
 beforeEach(() => {
@@ -143,7 +140,7 @@ describe('확률과 뽑기권', () => {
 
   it('달성 점수를 못 넘겼고 회원1은 고른 미션을 해냄: 모든 미션 실패, 0장', () => {
     start()
-    const no = pairAtCheck()
+    const team = pairAtCheck()
     press('통과')
     press('더블 스타트')
     press('못 채움')
@@ -151,11 +148,11 @@ describe('확률과 뽑기권', () => {
     expect(screenText()).toContain('달성 점수보다 낮으면 모든 미션이 실패예요.')
     press('0장으로 끝내기')
     wait(500)
-    for (const name of ['접수 대기', '볼링 중', '뽑기 대기', '상품 지급']) expect(group(name).has(no)).toBe(false)
+    for (const name of GROUPS) expect(group(name).has(team)).toBe(false)
   })
 })
 
-describe('미션 고르기와 번호', () => {
+describe('신청과 레인 번호', () => {
   it('한 사람이 미션을 4개째 고르려 함: 더 고를 수 없음', () => {
     start()
     startJoin(1)
@@ -168,91 +165,130 @@ describe('미션 고르기와 번호', () => {
     expect(find('5프레임 X').getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('번호를 받은 뒤 미션을 바꾸려 함: 바꿀 수 없음', () => {
+  it('신청한 뒤 미션을 바꾸려 함: 바꿀 수 없음', () => {
     start()
     startJoin(1)
     press('더블 스타트')
     press('고른 내용 확인')
     wait(500)
-    // 받기 전에는 고칠 수 있고, 번호를 받은 화면부터는 고치거나 돌아가는 버튼이 없다
+    // 신청하기 전에는 고칠 수 있고, 신청한 화면부터는 고치거나 돌아가는 버튼이 없다
     expect(has(/고치기/)).toBe(true)
     expect(has('이전')).toBe(true)
-    press('번호 받기')
+    press('신청하기')
     expect(has(/고치기|바꾸기/)).toBe(false)
     expect(has('이전')).toBe(false)
-    const no = '1번'
-    expect(title()).toContain(no)
+    const waiting = '1명 · 오전 10:00'
+    expect(title()).toBe(`신청했어요 ${waiting}`)
     wait(1500)
     press('처음으로')
     wait(500)
-    // 볼러 첫 화면에는 받은 번호를 다시 여는 길이 없고, 직원의 접수와 성공 확인에도 고른 미션만 있다
-    expect(screenText()).not.toContain(no)
+    // 볼러 첫 화면에는 신청한 것을 다시 여는 길이 없고, 직원의 접수와 성공 확인에도 고른 미션만 있다
+    expect(screenText()).not.toContain('오전 10:00')
     enterGuide()
-    expect(screenText()).not.toContain(no)
+    expect(screenText()).not.toContain('오전 10:00')
     goStaff()
-    pressIn('접수 대기', no)
+    pressIn('접수 대기', waiting)
     expect(screenText()).toContain('더블 스타트')
     for (const other of ['터키', '5프레임 X']) expect(screenText()).not.toContain(other)
-    expect(has(/고치기|바꾸기/)).toBe(false)
+    expect(has(/미션 (고치기|바꾸기)/)).toBe(false)
+    press('3번 레인')
     press('접수하기')
     wait(500)
-    pressIn('볼링 중', no)
+    pressIn('볼링 중', '3번 레인')
     press('통과')
     for (const other of ['터키', '5프레임 X']) expect(has(other)).toBe(false)
   })
 
-  it('접수를 마치고 볼링을 치던 팀이 돌아가겠다고 함: 번호를 취소하고 다시 도전할 수 없음', () => {
+  it('접수를 마치고 볼링을 치던 팀이 돌아가겠다고 함: 신청을 취소하고, 다시 도전하려면 새로 신청함', () => {
     start()
-    const no = getNumber([['더블 스타트'], []])
-    accept(no)
-    pressIn('볼링 중', no)
-    press('번호 취소')
-    press('번호 취소하기')
+    const team = accept(signUp([['더블 스타트'], []]), 7)
+    pressIn('볼링 중', team)
+    press('신청 취소')
+    press('신청 취소하기')
     wait(500)
-    for (const name of ['접수 대기', '볼링 중', '뽑기 대기', '상품 지급']) expect(group(name).has(no)).toBe(false)
-    // 끝난 번호에 남지만 다시 여는 링크는 없다
-    press('끝난 번호 1개')
-    expect(screenText()).toContain(`${no} 취소한 번호`)
-    expect(has(new RegExp(`^${no}`))).toBe(false)
+    for (const name of GROUPS) expect(group(name).size).toBe(0)
+    // 끝난 팀에 남지만 다시 여는 링크는 없다
+    press('끝난 팀 1팀')
+    expect(screenText()).toContain(`${team} 취소 오전 10:00 신청`)
+    expect(has(new RegExp(`^${team}`))).toBe(false)
+    // 그 레인에 새로 온 팀이 신청하면 같은 레인으로 접수한다. 고른 미션은 새로 고른 것이다
     goBowler()
-    expect(getNumber([[]])).toBe('2번')
+    expect(accept(signUp([['터키']]), 7)).toBe(team)
+    pressIn('볼링 중', team)
+    expect(has('더블 스타트')).toBe(false)
+    expect(has('터키')).toBe(true)
   })
 
-  it('직원이 3번 대신 2번에 5장을 눌러 뽑기를 시작함: 취소하지 않고 2번을 되돌리고 3번으로 다시 시작함', () => {
+  it('7번 레인의 앞 팀이 볼링 중으로 남아 있는데 다음 팀을 7번 레인에 접수: 앞 팀은 취소하고 다음 팀이 7번 레인이 됨', () => {
     start()
-    for (const _ of [1, 2, 3]) getNumber([['더블 스타트'], []])
-    for (const no of ['1번', '2번', '3번']) {
-      accept(no)
-      if (no !== '3번') goBowler()
+    accept(signUp([['더블 스타트'], []]), 7)
+    sleepUntil('2026-12-22T10:40:00+09:00')
+    goBowler()
+    const next = signUp([[], [], []])
+    goStaff()
+    pressIn('접수 대기', next)
+    press('7번 레인 볼링 중')
+    press('접수하기')
+    expect(screenText()).toContain('7번 레인에 앞 팀이 남아 있어요오전 10:00에 신청한 2명이에요. 접수하면 앞 팀은 취소돼요.')
+    press('접수하기')
+    wait(500)
+    expect(screenText()).toContain('7번 레인에 접수하고, 오전 10:00에 신청한 2명은 취소했어요.')
+    expect(group('볼링 중')).toEqual(new Map([['7번 레인', '3명']]))
+    expect(group('접수 대기').size).toBe(0)
+  })
+
+  it('볼링 중에 7번 레인에서 9번 레인으로 옮김: 레인만 바뀌고 고른 미션과 달성 점수는 그대로', () => {
+    start()
+    const team = accept(signUp([['더블 스타트'], ['끝자리 0']]), 7)
+    pressIn('볼링 중', team)
+    press('레인 바꾸기')
+    press('9번 레인')
+    press('바꾸기')
+    wait(500)
+    expect(group('볼링 중')).toEqual(new Map([['9번 레인', '2명']]))
+    pressIn('볼링 중', '9번 레인')
+    expect(screenText()).toContain('700점 이상')
+    press('통과')
+    press('더블 스타트')
+    press('끝자리 0')
+    expect(barText()).toBe('기본 4 + 사이드 2 = 6장')
+  })
+
+  it('직원이 9번 레인 대신 8번 레인에 5장을 눌러 뽑기를 시작함: 취소하지 않고 8번 레인을 되돌리고 9번 레인으로 다시 시작함', () => {
+    start()
+    for (const lane of [7, 8, 9]) {
+      accept(signUp([['더블 스타트'], []]), lane)
+      goBowler()
     }
-    const startFive = (no: string) => {
-      pressIn('볼링 중', no)
+    goStaff()
+    const startFive = (team: string) => {
+      pressIn('볼링 중', team)
       press('통과')
       press('더블 스타트')
       press('인증 확인')
       goBowler()
-      expect(title()).toContain(no)
+      expect(title()).toContain(team)
     }
-    startFive('2번')
+    startFive('8번 레인')
     goStaff()
     press('뽑기 대기로 되돌리기')
     wait(500)
-    // 직원 화면에 그대로 있고, 장수는 취소되지 않고 2번에 남아 있다
+    // 직원 화면에 그대로 있고, 장수는 취소되지 않고 8번 레인에 남아 있다
     expect(title()).toBe('직원 화면')
-    expect(group('뽑기 대기')).toEqual(new Map([['2번', '5장']]))
-    pressIn('뽑기 대기', '2번')
+    expect(group('뽑기 대기')).toEqual(new Map([['8번 레인', '5장']]))
+    pressIn('뽑기 대기', '8번 레인')
     press('볼링 중으로 되돌리기')
     press('볼링 중으로 되돌리기')
     wait(500)
-    expect([...group('볼링 중').keys()]).toEqual(['1번', '2번', '3번'])
-    startFive('3번')
+    expect([...group('볼링 중').keys()]).toEqual(['7번 레인', '8번 레인', '9번 레인'])
+    startFive('9번 레인')
     expect(screenText()).toContain('남은 뽑기 5장')
     expect(capsulesLeft()).toEqual([500, 500])
-    // 2번은 처음처럼 볼링 중이고, 잘못 누른 성공 확인이 남아 있지 않다
+    // 8번 레인은 처음처럼 볼링 중이고, 잘못 누른 성공 확인이 남아 있지 않다
     goStaff()
-    expect([...group('볼링 중').keys()]).toEqual(['1번', '2번'])
+    expect([...group('볼링 중').keys()]).toEqual(['7번 레인', '8번 레인'])
     expect(group('뽑기 대기').size).toBe(0)
-    pressIn('볼링 중', '2번')
+    pressIn('볼링 중', '8번 레인')
     expect(barText()).toBe('달성 점수부터 눌러 주세요.')
   })
 })
@@ -261,30 +297,30 @@ describe('뽑기', () => {
   it('회원1이 4장을 받아 모두 뽑음: 남은 캡슐 496개, 남은 뽑기권 0장', () => {
     start()
     next(pickLast)
-    const no = soloDraws(4)
+    const team = soloDraws(4)
     for (let i = 0; i < 4; i++) drawOne()
     wait(2000)
-    expect(title()).toBe(`뽑기를 마쳤어요 ${no}`)
+    expect(title()).toBe(`뽑기를 마쳤어요 ${team}`)
     expect(wonPrizes()).toHaveLength(4)
     press('처음으로')
     wait(500)
     expect(capsulesLeft()).toEqual([496, 500])
     goStaff()
     expect(group('뽑기 대기').size).toBe(0)
-    expect(group('상품 지급').has(no)).toBe(true)
+    expect(group('상품 지급').has(team)).toBe(true)
   })
 
   it('회원2가 3장을 받아 1장을 뽑은 뒤 나머지를 취소: 뽑은 상품 1개는 유지, 남은 뽑기권 0장', () => {
     start()
     next(pickLast)
-    const no = soloDraws(3)
+    const team = soloDraws(3)
     drawOne()
     goStaff()
     press('남은 2장 취소')
     press('2장 취소하기')
     wait(500)
     expect(group('뽑기 대기').size).toBe(0)
-    pressIn('상품 지급', no)
+    pressIn('상품 지급', team)
     expect(barText()).toBe('남은 상품 1개')
     press('직원 화면')
     wait(500)
@@ -309,7 +345,7 @@ describe('뽑기', () => {
   it('뽑는 도중 기기를 껐다 켬: 이미 뽑은 결과와 남은 장수가 그대로 남음', () => {
     start()
     next(pickLast)
-    const no = soloDraws(4)
+    const team = soloDraws(4)
     drawOne()
     // 두 번째 캡슐이 떨어지는 중에 꺼진다. 누른 순간 저장했으므로 이 캡슐도 뽑은 것이다
     press('한 장 뽑기')
@@ -317,7 +353,7 @@ describe('뽑기', () => {
     cleanup()
     openApp()
     wait(500)
-    expect(title()).toContain(no)
+    expect(title()).toContain(team)
     expect(screenText()).toContain('남은 뽑기 2장')
     expect(capsulesLeft()).toEqual([498, 500])
     press('뽑은 상품 2개')
@@ -326,21 +362,21 @@ describe('뽑기', () => {
 })
 
 describe('회차가 끝날 때', () => {
-  /** 마지막 1등을 뽑고 2장을 남긴 번호 */
+  /** 마지막 1등을 뽑고 2장을 남긴 팀 */
   const lastFirstPrize = () => {
     start(nearEnd())
     next(pickLast)
-    const no = soloDraws(4)
+    const team = soloDraws(4)
     drawOne()
     next(pickFirst)
     drawOne()
     wait(5000)
-    return no
+    return team
   }
 
   it('1등 11개가 모두 나옴: 뽑기를 멈추고 사장님에게 새 회차 확인 요청', () => {
-    const no = lastFirstPrize()
-    expect(title()).toBe(`1등이 모두 나왔어요 ${no}`)
+    const team = lastFirstPrize()
+    expect(title()).toBe(`1등이 모두 나왔어요 ${team}`)
     expect(has(/뽑기$/)).toBe(false)
     press('처음으로')
     wait(500)
@@ -348,7 +384,7 @@ describe('회차가 끝날 때', () => {
     expect(prizeTable().get('1등')).toEqual([0, 11, '0.0%'])
     goStaff()
     expect(screenText()).toContain('사장님에게 새 회차 확인을 요청해 주세요.')
-    pressIn('뽑기 대기', no)
+    pressIn('뽑기 대기', team)
     expect(has(/이어서 뽑기/)).toBe(false)
   })
 
@@ -408,70 +444,169 @@ describe('회차가 끝날 때', () => {
     expect(screenText()).toContain('이벤트를 준비하고 있어요')
   })
 
-  it('그때 회원2에게 뽑기권 2장이 남아 있음: 번호로 보관하고 새 회차에서 이어서 뽑음', () => {
-    const no = lastFirstPrize()
-    expect(screenText()).toContain(`남은 뽑기 2장은 ${no}으로 보관했어요`)
+  it('그때 회원2에게 뽑기권 2장이 남아 있음: 그 팀에 보관하고 새 회차에서 이어서 뽑음', () => {
+    const team = lastFirstPrize()
+    expect(screenText()).toContain(`남은 뽑기 2장은 보관했어요. 새 회차가 열리면 직원에게 ‘${team}, 오전 10:00 신청’이라고 말하고 이어서 뽑으세요.`)
     press('처음으로')
     wait(500)
     goStaff()
-    expect(group('뽑기 대기')).toEqual(new Map([[no, '2장']]))
+    expect(group('뽑기 대기')).toEqual(new Map([[team, '2장']]))
     press('새 회차 열기', '.staff-state')
     press('제2회차 이대로 열기')
     wait(500)
     next(pickLast)
-    pressIn('뽑기 대기', no)
+    pressIn('뽑기 대기', team)
     press('2장 이어서 뽑기')
     goBowler()
     drawOne()
     drawOne()
-    expect(title()).toBe(`뽑기를 마쳤어요 ${no}`)
+    expect(title()).toBe(`뽑기를 마쳤어요 ${team}`)
     expect(capsulesLeft()).toEqual([498, 500])
   })
 })
 
-describe('멈추기와 영업 끝내기', () => {
+describe('멈추기와 영업 끝내기, 다음 날', () => {
+  /** 이벤트를 연 다음 날 문을 열 때 */
+  const NEXT_DAY = '2026-12-23T10:00:00+09:00'
+  const endDay = () => {
+    press('영업을 끝낼 때')
+    press('영업 끝내기')
+    press('영업 끝내기')
+    wait(500)
+  }
   /** 4장 중 2장을 뽑았을 때 직원이 멈춘다 */
   const pausedMidway = () => {
     start()
     next(pickLast)
-    const no = soloDraws(4)
+    const team = soloDraws(4)
     drawOne()
     drawOne()
     goStaff()
     press('잠시 멈추기')
     press('잠시 멈추기')
     wait(500)
-    return no
+    return team
   }
 
   it('회원2가 4장 중 2장을 뽑았을 때 직원이 이벤트를 멈춤: 뽑기 대기에 2장, 다시 시작하면 이어서 뽑음', () => {
-    const no = pausedMidway()
-    expect(group('뽑기 대기')).toEqual(new Map([[no, '2장']]))
+    const team = pausedMidway()
+    expect(group('뽑기 대기')).toEqual(new Map([[team, '2장']]))
     goBowler()
     expect(screenText()).toContain('잠시 멈췄어요')
     expect(has('도전하기')).toBe(false)
     goStaff()
     press('다시 시작')
     wait(500)
-    pressIn('뽑기 대기', no)
+    pressIn('뽑기 대기', team)
     press('2장 이어서 뽑기')
     goBowler()
     drawOne()
     drawOne()
-    expect(title()).toBe(`뽑기를 마쳤어요 ${no}`)
+    expect(title()).toBe(`뽑기를 마쳤어요 ${team}`)
     expect(wonPrizes()).toHaveLength(4)
     expect(capsulesLeft()).toEqual([496, 500])
   })
 
-  it('회원2의 2장이 남은 채 영업이 끝남: 남은 뽑기권을 모두 취소하고, 뽑은 상품 2개는 그대로 받음', () => {
-    const no = pausedMidway()
-    press('영업을 끝낼 때')
-    press('남은 뽑기권 2장 모두 취소')
-    press('2장 취소하기')
+  it('회원2가 4장 중 2장을 뽑고 자리를 비움: 뽑기 대기에 2장. 그동안 다른 팀이 뽑고, 돌아오면 이어서 뽑음', () => {
+    start()
+    next(pickLast)
+    const team = soloDraws(4)
+    drawOne()
+    drawOne()
+    goStaff()
+    press('나중에 이어 뽑기')
     wait(500)
+    expect(group('뽑기 대기')).toEqual(new Map([[team, '2장']]))
+
+    goBowler()
+    const other = accept(signUp([[]]), 9)
+    pressIn('볼링 중', other)
+    press('통과')
+    startsWith(2)
+    drawOne()
+    drawOne()
+    expect(title()).toBe(`뽑기를 마쳤어요 ${other}`)
+    expect(capsulesLeft()).toEqual([496, 500])
+
+    goStaff()
+    pressIn('뽑기 대기', team)
+    press('2장 이어서 뽑기')
+    goBowler()
+    drawOne()
+    drawOne()
+    expect(title()).toBe(`뽑기를 마쳤어요 ${team}`)
+    expect(wonPrizes()).toHaveLength(4)
+    expect(capsulesLeft()).toEqual([494, 500])
+  })
+
+  it('회원2의 2장이 남은 채 영업이 끝남: 남은 뽑기권을 모두 취소하고, 뽑은 상품 2개는 그대로 받음', () => {
+    const team = pausedMidway()
+    endDay()
+    expect(screenText()).toContain('영업을 끝냈어요.뽑기권 2장을 취소했어요. 줄 상품은 그대로 있어요.')
     expect(group('뽑기 대기').size).toBe(0)
-    pressIn('상품 지급', no)
+    pressIn('상품 지급', team)
     press('남은 2개 모두 지급')
     expect(barText()).toBe('모두 지급했어요')
+  })
+
+  it('영업 끝내기를 잘못 누름: 한 번에 되돌리면 남은 2장을 이어서 뽑음', () => {
+    const team = pausedMidway()
+    endDay()
+    press('되돌리기')
+    wait(500)
+    expect(screenText()).toContain('영업 끝내기를 되돌렸어요.')
+    press('다시 시작')
+    wait(500)
+    expect(group('뽑기 대기')).toEqual(new Map([[team, '2장']]))
+    pressIn('뽑기 대기', team)
+    press('2장 이어서 뽑기')
+    goBowler()
+    drawOne()
+    drawOne()
+    expect(capsulesLeft()).toEqual([496, 500])
+  })
+
+  it('새 도전을 마감함: 볼러는 새로 도전할 수 없고, 치던 팀은 끝까지 인증하고 뽑음. 다음 날 다시 받기를 누르면 열림', () => {
+    start()
+    const team = accept(signUp([['더블 스타트'], []]), 7)
+    press('영업을 끝낼 때')
+    press('새 도전 그만 받기')
+    press('그만 받기')
+    wait(500)
+    goBowler()
+    expect(screenText()).toContain('오늘 도전은 끝났어요')
+    expect(has('도전하기')).toBe(false)
+    askClaim(team)
+    goStaff()
+    press('성공 확인')
+    wait(500)
+    press('통과')
+    startsWith(4)
+    drawOne()
+    sleepUntil(NEXT_DAY)
+    goBowler()
+    expect(screenText()).toContain('지금은 도전을 받지 않아요')
+    expect(has('도전하기')).toBe(false)
+    goStaff()
+    press('다시 받기')
+    wait(500)
+    goBowler()
+    expect(has('도전하기')).toBe(true)
+  })
+
+  it('접수 대기, 볼링 중, 뽑기 대기인 팀을 남기고 문을 닫음: 다음 날 저절로 취소하고, 줄 상품은 그대로 둠', () => {
+    const team = pausedMidway()
+    press('다시 시작')
+    wait(500)
+    goBowler()
+    accept(signUp([[]]), 3)
+    goBowler()
+    signUp([[], [], []])
+    sleepUntil(NEXT_DAY)
+    goStaff()
+    expect(screenText()).toContain('어제 남은 2팀과 뽑기권 2장을 정리했어요.줄 상품은 그대로 있어요.')
+    for (const name of ['접수 대기', '볼링 중', '뽑기 대기']) expect(group(name).size).toBe(0)
+    expect([...group('상품 지급').values()]).toEqual(['2개 남음'])
+    expect([...group('상품 지급').keys()][0]).toContain(team)
   })
 })

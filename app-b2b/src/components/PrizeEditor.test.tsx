@@ -523,19 +523,22 @@ describe('다 넣은 뒤 가는 곳 [확정 2026-12-29]', () => {
     await userEvent.type(box('볼 수량'), '5')
     await press('이벤트 준비로')
     expect(title()).toBe('이벤트 준비')
-    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('1종 · 캡슐 5개')
+    const [prizes, missions] = screen.getAllByRole('listitem')
+    expect(prizes).toHaveTextContent('1종 · 캡슐 5개')
+    expect(missions).toHaveTextContent('레인 60개 · 1인당 350점 · 미션 9개')
   })
 
   it.each<[string, (s: AppState) => AppState]>([
     ['켠 미션이 없으면', (s) => ({ ...s, setup: { ...s.setup, missions: [] } })],
     ['이벤트 이름이 비었으면', (s) => ({ ...s, setup: { ...s.setup, name: '' } })],
+    ['레인 수를 적지 않았으면', (s) => ({ ...s, setup: { ...s.setup, lanes: 0 } })],
   ])('%s 미션으로 이어진다', async (_when, change) => {
     show(change(ready()))
     await press(NEXT)
     expect(title()).toBe('미션·달성 점수')
   })
 
-  it('받은 번호가 남아 있으면 첫 화면의 이름이 직원 화면이므로 버튼도 그렇게 적는다', async () => {
+  it('신청한 팀이 남아 있으면 첫 화면의 이름이 직원 화면이므로 버튼도 그렇게 적는다', async () => {
     show(cancelOpen(addEntry(openEvent([BALL, SNACK]), [[]], NOW)!)!)
     await press('직원 화면으로')
     expect(title()).toBe('직원 화면')
@@ -726,24 +729,20 @@ describe('저장하지 못했을 때', () => {
   })
 })
 
-it('열기를 취소한 뒤 상품을 고쳐도 번호를 받은 팀과 이벤트 설정은 그대로다', async () => {
+it('열기를 취소한 뒤 상품을 고쳐도 신청한 팀과 이벤트 설정은 그대로다', async () => {
   const opened = openEvent([BALL, SNACK])
-  const joined = acceptEntry(addEntry(opened, [[]], NOW)!, 1)!
+  const joined = acceptEntry(addEntry(opened, [[]], NOW)!, 1, 11)!
   const state = cancelOpen(startDrawing(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, 1)!)!
   saveState(state)
   open()
   await userEvent.type(box('볼 수량'), '5')
-  const result = loadState()
-  expect(result).toMatchObject({
-    kind: 'ok',
-    state: { prizes: [{ ...BALL, quantity: 5 }, SNACK], setup: state.setup, entries: state.entries, draws: [] },
-  })
+  expect(loadState()).toEqual({ kind: 'ok', state: { ...state, prizes: [{ ...BALL, quantity: 5 }, SNACK], draws: [] } })
   expect(state.entries).toHaveLength(1)
 })
 
 describe('이벤트가 열린 동안 (Task 7)', () => {
   const drawnOnce = () => {
-    const joined = acceptEntry(addEntry(openEvent([BALL, SNACK]), [[]], NOW)!, 1)!
+    const joined = acceptEntry(addEntry(openEvent([BALL, SNACK]), [[]], NOW)!, 1, 11)!
     const drawing = startDrawing(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, 1)!
     return closeResult(voidTickets(drawForEntry(drawing, NOW, () => 0.99)!, 1)!)
   }

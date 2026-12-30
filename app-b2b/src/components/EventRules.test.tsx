@@ -39,7 +39,7 @@ describe('달성 점수', () => {
       '6명 2,100점',
       '1등 상품이 나올 때마다 1인당 5점씩 올라요.',
       '월요일마다 시작 점수 350점으로 돌아가요.',
-      '번호를 받으면 그때 점수로 정해져요. 그 뒤에 1등이 나와도 오르지 않아요.',
+      '신청하면 그때 점수로 정해져요. 그 뒤에 1등이 나와도 오르지 않아요.',
     ])
   })
 
@@ -55,7 +55,7 @@ describe('달성 점수', () => {
     expect(score()).not.toHaveTextContent('점수예요.')
   })
 
-  it('점수가 오르지 않는 이벤트면 오른다는 말도, 받을 때 정해진다는 말도 없다', () => {
+  it('점수가 오르지 않는 이벤트면 오른다는 말도, 신청할 때 정해진다는 말도 없다', () => {
     show({ scoreRules: { ...SHEET_SCORE_RULES, rise: 0 } })
     expect(items(score())).toHaveLength(6)
   })
@@ -70,14 +70,15 @@ describe('핸디와 뽑기권, 이용 안내', () => {
       // 달성 점수와 같아도 통과하므로 '넘으면'이 아니라 '이상이면' [확정 2026-12-22]
       '기본 뽑기권': '달성 점수 이상이면 1인당 2장',
       '미션 뽑기권': '성공한 미션마다 1장달성 점수 이상이어야 받아요',
-      '사용 기한': '뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요',
+      // 영업을 끝내면 아직 인증하지 않은 팀도 정리된다 [확정 2026-12-30]
+      기한: '성공 인증과 뽑기는 신청한 날 영업이 끝날 때까지만 할 수 있어요',
       '새 회차': '1등이 모두 나오면 캡슐통을 새로 채워 다음 회차를 열어요그때 달성 점수도 시작 점수로 돌아가요',
     })
   })
 
   it('핸디와 프로를 쓰지 않고 미션이 없으면 그 줄도 없다', () => {
     show({ scoreRules: { ...SHEET_SCORE_RULES, womanHandicap: 0, proMan: 0, proWoman: 0 }, missions: [], baseDraws: 0 })
-    expect(Object.keys(rules())).toEqual(['기본 뽑기권', '사용 기한', '새 회차'])
+    expect(Object.keys(rules())).toEqual(['기본 뽑기권', '기한', '새 회차'])
     expect(rules()['기본 뽑기권']).toBe('없어요')
   })
 
@@ -121,6 +122,11 @@ it('히든 미션은 미션 고르기에서 안내하므로 규칙에는 없다 
   expect(document.body).not.toHaveTextContent('히든')
 })
 
+it('볼러에게 번호를 주지 않으므로 규칙에도 번호 이야기가 없다 [확정 2026-12-30]', () => {
+  show()
+  expect(document.body).not.toHaveTextContent('번호')
+})
+
 describe('규칙을 확인해야 도전할 수 있다', () => {
   const open = () => {
     saveState(openEvent(PRIZES_500, SHEET))
@@ -147,7 +153,7 @@ describe('규칙을 확인해야 도전할 수 있다', () => {
     expect(title()).toBe('몇 명이 함께 도전하나요?')
   })
 
-  it('규칙만 읽다 가면 묻지 않고 대기 화면으로 돌아간다. 번호는 나가지 않는다', () => {
+  it('규칙만 읽다 가면 묻지 않고 대기 화면으로 돌아간다. 신청은 되지 않는다', () => {
     vi.useFakeTimers()
     open()
     act(() => vi.advanceTimersByTime(ASK_MS))

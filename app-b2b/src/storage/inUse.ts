@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import type { Entry } from '../domain/types'
 
 export const IN_USE_KEY = 'bowling-capsule-b2b:bowler-screen'
 
@@ -10,12 +11,15 @@ export const IN_USE_KEY = 'bowling-capsule-b2b:bowler-screen'
 export type InUse =
   /** 미션을 고르는 중 */
   | { at: 'choosing' }
-  /** 받은 번호가 떠 있고, 아직 접수하지 않았다 */
+  /** 방금 신청한 팀이 떠 있고, 아직 접수하지 않았다 */
   | { at: 'number'; no: number }
-  /** 볼링을 마친 팀이 자기 번호를 골라 인증을 기다린다 [확정 2026-12-29] */
+  /** 볼링을 마친 팀이 자기 레인을 골라 인증을 기다린다 [확정 2026-12-29] */
   | { at: 'claim'; no: number }
-  /** 뽑은 캡슐이 나오거나 열리는 중. from 은 그 번호가 이번에 누르기 전까지 뽑은 수: 그 뒤의 것이 아직 열지 않은 캡슐이다 */
-  | { at: 'opening'; no: number; from: number }
+  /**
+   * 뽑은 캡슐이 나오거나 열리는 중. from 은 그 팀이 이번에 누르기 전까지 뽑은 수: 그 뒤의 것이 아직 열지 않은 캡슐이다.
+   * one 은 한 장만 뽑은 것: 뽑기권이 남았으면 다 연 뒤에 이어서 뽑는다 (useShownDrawing)
+   */
+  | { at: 'opening'; no: number; from: number; one?: true }
 
 const text = (): string | null => {
   try {
@@ -49,18 +53,32 @@ const subscribe = (onChange: () => void) => {
 /** 누르는 순간의 값 */
 export const readInUse = (): InUse | null => parse(text())
 
+/** 이 팀이 볼러용 화면에서 인증을 기다리는지, 누르는 순간의 값. 화면이 다시 그려지기 전에 요청했을 수도 있다 */
+export const isClaimingNow = (no: number): boolean => {
+  const inUse = readInUse()
+  return inUse?.at === 'claim' && inUse.no === no
+}
+
 /**
- * 이 번호의 뽑기를 시작하지 못하게 막는지. 바로 이 번호가 인증을 기다리거나 캡슐을 여는 중이면
- * 그 화면이 이 번호의 뽑기로 이어지므로 막지 않는다
+ * 이 팀의 뽑기를 시작하지 못하게 막는지. 바로 이 팀이 인증을 기다리거나 캡슐을 여는 중이면
+ * 그 화면이 이 팀의 뽑기로 이어지므로 막지 않는다.
+ * 다음 팀을 접수하며 취소한 앞 팀이 늦게 오면, 볼러용 화면에서 같은 레인의 다음 팀을 눌러 기다린다.
+ * 직원이 앞 팀을 찾아 확인했으면 기다리던 그 화면에서 바로 뽑게 한다 [제안]
  */
-export const isInTheWay = (inUse: InUse | null, no: number): inUse is InUse =>
-  inUse !== null && !((inUse.at === 'claim' || inUse.at === 'opening') && inUse.no === no)
+export const isInTheWay = (inUse: InUse | null, { no, replacedBy }: Pick<Entry, 'no' | 'replacedBy'>): inUse is InUse => {
+  if (inUse === null) return false
+  if (inUse.at === 'claim') return inUse.no !== no && inUse.no !== replacedBy
+  return !(inUse.at === 'opening' && inUse.no === no)
+}
+
+/** 이 팀이 남은 장수를 한꺼번에 뽑고 아직 다 열지 않았는지. 이때 장수가 남아 있으면 마지막 1등이 나온 것이다 */
+export const isOpeningAll = (inUse: InUse | null, no: number): boolean => inUse?.at === 'opening' && inUse.no === no && !inUse.one
 
 /** 운영자 화면에서: 볼러 화면이 비었는지 바로바로 본다 */
 export const useInUse = (): InUse | null => parse(useSyncExternalStore(subscribe, text))
 
 /**
- * 볼러용 화면에서 아직 다 열지 않은 번호. 뽑은 것은 누른 순간 저장되므로,
+ * 볼러용 화면에서 아직 다 열지 않은 팀. 뽑은 것은 누른 순간 저장되므로,
  * 볼러가 열어 보기 전에 운영자 화면에서 무엇이 나왔는지 먼저 드러나지 않게 이것으로 가린다 [제안]
  */
 export function useOpening(): number | null {

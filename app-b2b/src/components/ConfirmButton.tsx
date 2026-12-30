@@ -3,11 +3,12 @@ import { Sheet } from './Sheet'
 import { useAppState } from '../storage/appStateContext'
 import { isFirstPress } from './press'
 
-// 누르면 확인 창을 한 번 띄우고, 창에서 한 번 더 눌러야 실행하는 버튼 (번호 취소, 남은 장수 취소 등).
+// 누르면 확인 창을 한 번 띄우고, 창에서 한 번 더 눌러야 실행하는 버튼 (신청 취소, 남은 장수 취소, 영업 끝내기 등).
 export function ConfirmButton({
   label,
   name,
   title,
+  rows = [],
   text,
   action,
   danger = false,
@@ -20,6 +21,8 @@ export function ConfirmButton({
   name?: string
   /** 창의 제목(물음)과 설명, 실행하는 버튼의 글자 */
   title: string
+  /** 한꺼번에 여러 가지를 할 때, 무엇이 어떻게 되는지 한 줄씩 */
+  rows?: readonly (readonly [what: string, result: string])[]
   text: string
   action: string
   /** 되살릴 수 없는 일이면 빨간 버튼 */
@@ -67,6 +70,15 @@ export function ConfirmButton({
       )}
       {asking && (
         <Sheet title={title} still onClose={() => setAsking(false)}>
+          {rows.length > 0 && (
+            <ul className="sheet-rows">
+              {rows.map(([what, result]) => (
+                <li key={what}>
+                  {what} <strong>{result}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="sheet-text">{text}</p>
           <div className="sheet-actions">
             <button

@@ -18,7 +18,7 @@ export function ownerTitle(work: OwnerWork, state: AppState, status: EventStatus
     case 'box':
       return opened ? '남은 상품 보기' : ROUTES.box.title
     case 'missions':
-      return isSetupLocked({ status }) ? '이벤트·미션 글자 고치기' : ROUTES.missions.title
+      return isSetupLocked({ status }) ? '글자·레인 수 고치기' : ROUTES.missions.title
     case 'open':
       if (!opened) return ROUTES.open.title
       // 한 장이라도 뽑은 뒤에는 연습 기록을 지워야만 처음부터 다시 열 수 있다. 그 일이 있는 곳을 이름으로 알린다 [제안]
@@ -41,7 +41,7 @@ export function ownerLinks(state: AppState, status: EventStatus): (Pick<RouteInf
 export const FROM_CHECK = { from: 'check' }
 export const isFromCheck = (moved: unknown) => (moved as { from?: unknown } | null)?.from === FROM_CHECK.from
 
-/** 준비 중이고 받은 번호가 없다(열기를 취소했거나 연습 기록을 지운 뒤도 같다): 직원이 할 일이 없어 '이벤트 준비'만 보여 준다 */
+/** 준비 중이고 신청한 팀이 없다(열기를 취소했거나 연습 기록을 지운 뒤도 같다): 직원이 할 일이 없어 '이벤트 준비'만 보여 준다 */
 export const isOnlyPreparing = ({ status, entries }: AppState) => status === 'preparing' && entries.length === 0
 
 /** 운영자용 화면의 첫 화면 이름 */

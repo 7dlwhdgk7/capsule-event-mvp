@@ -25,7 +25,7 @@ export function CapsuleTray({
   afterLast,
 }: {
   records: readonly DrawRecord[]
-  /** 첫 캡슐이 이 번호의 몇 번째 캡슐인지. 앞에 한 장씩 뽑은 것이 있으면 그다음부터 */
+  /** 첫 캡슐이 이 팀의 몇 번째 캡슐인지. 앞에 한 장씩 뽑은 것이 있으면 그다음부터 */
   firstOrder: number
   states: readonly TrayState[]
   /** 캡슐이 떨어져 들어오는 중: 아직 열 수 없다 */

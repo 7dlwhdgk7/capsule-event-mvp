@@ -19,6 +19,7 @@ const RUNNING: AppState = {
   status: 'open',
   setup: {
     name: '주말 캡슐 이벤트',
+    lanes: 20,
     scoreGuide: '2게임 합산',
     basePerPerson: 350,
     baseDraws: 2,
@@ -45,6 +46,7 @@ const RUNNING: AppState = {
   entries: [
     {
       no: 1,
+      lane: 7,
       status: 'drawing',
       players: [
         { picks: ['m1'], succeeded: ['m1'] },
@@ -129,7 +131,7 @@ describe('저장과 불러오기', () => {
     expect(loadState()).toEqual({ kind: 'ok', state: waiting })
   })
 
-  it('새 회차를 열고 미션을 바꾼 기록도 그대로 다시 열린다 (지난 회차의 통, 받을 때의 이벤트 내용)', () => {
+  it('새 회차를 열고 미션을 바꾼 기록도 그대로 다시 열린다 (지난 회차의 통, 신청할 때의 이벤트 내용)', () => {
     const box = RUNNING.box!
     const second: AppState = {
       ...RUNNING,
@@ -142,7 +144,33 @@ describe('저장과 불러오기', () => {
     expect(loadState()).toEqual({ kind: 'ok', state: second })
   })
 
-  it('Task 10 전에 저장해 결과 번호가 없는 기록도 그대로 열린다', () => {
+  it('새 도전 마감, 영업 끝내기, 저절로 정리한 날도 그대로 다시 열린다', () => {
+    const at = '2026-12-16T14:00:00.000Z'
+    const closed: AppState = {
+      ...RUNNING,
+      entries: [{ ...RUNNING.entries[0], status: 'done', voided: 3 }],
+      joinClosedAt: at,
+      closing: { at, wasOpen: true, teams: [{ no: 1, from: 'ready', tickets: 3 }] },
+      sweptAt: at,
+    }
+    expect(saveState(closed)).toBe(true)
+    expect(loadState()).toEqual({ kind: 'ok', state: closed })
+  })
+
+  it('레인이 생기기 전에 저장한 기록은 레인 수를 적지 않은 것으로 열린다. 칸의 순서도 새 기록과 같다 (2026-12-30)', () => {
+    const { lanes: _, ...setup } = RUNNING.setup
+    const { lane: _lane, ...team } = RUNNING.entries[0]
+    put({ ...RUNNING, setup, entries: [{ ...team, pastSetup: 0 }], pastSetups: [setup] })
+    const loaded = loadState()
+    if (loaded.kind !== 'ok') throw new Error('열려야 하는 기록입니다')
+    const same = { ...RUNNING.setup, lanes: 0 }
+    expect(loaded.state).toEqual({ ...RUNNING, setup: same, entries: [{ ...team, pastSetup: 0 }], pastSetups: [same] })
+    // 순서가 다르면 같은 내용인데도 바뀐 것으로 본다
+    expect(Object.keys(loaded.state.setup)).toEqual(Object.keys(createInitialState().setup))
+    expect(Object.keys(loaded.state.pastSetups![0])).toEqual(Object.keys(createInitialState().setup))
+  })
+
+  it('Task 10 전에 저장해 결과를 보여 줄 팀이 없는 기록도 그대로 열린다', () => {
     expect(RUNNING).not.toHaveProperty('resultNo')
     put(RUNNING)
     expect(loadState()).toEqual({ kind: 'ok', state: RUNNING })
@@ -198,7 +226,7 @@ describe('저장과 불러오기', () => {
     expect(loadState()).toEqual({ kind: 'broken' })
   })
 
-  it('2장짜리 미션으로 받은 번호는 아직 뽑지 않았으면 1장으로 다시 세고, 뽑기 시작했으면 그대로 둔다', () => {
+  it('2장짜리 미션으로 신청한 팀은 아직 뽑지 않았으면 1장으로 다시 세고, 뽑기 시작했으면 그대로 둔다', () => {
     const setup = { ...RUNNING.setup, missions: RUNNING.setup.missions.map((m) => ({ ...m, level: '운', draws: 2 })) }
     const [entry] = RUNNING.entries
     const old = {
@@ -244,6 +272,8 @@ describe('저장과 불러오기', () => {
 describe('망가진 저장값', () => {
   const box = RUNNING.box!
   const entry = RUNNING.entries[0]
+  /** 한꺼번에 정리한 기록이 있는 저장값 */
+  const closed = (closing: object) => JSON.stringify({ ...RUNNING, closing: { at: entry.createdAt, teams: [], ...closing } })
   it.each<[string, string]>([
     ['글자가 잘림', '{"version":1,'],
     ['다른 버전', JSON.stringify({ ...RUNNING, version: 2 })],
@@ -255,12 +285,28 @@ describe('망가진 저장값', () => {
     ['남은 수량이 음수', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: -1, b: 6 } } })],
     ['상품 하나가 빠짐', JSON.stringify({ ...RUNNING, box: { ...box, remaining: { a: 2 } } })],
     ['받은 장수보다 많이 뽑음', JSON.stringify({ ...RUNNING, entries: [{ ...entry, drawn: 6 }] })],
-    ['같은 번호가 둘', JSON.stringify({ ...RUNNING, entries: [entry, entry] })],
-    ['받을 때의 이벤트 내용이 없는 번호', JSON.stringify({ ...RUNNING, entries: [{ ...entry, pastSetup: 0 }] })],
-    ['받을 때의 이벤트 내용이 잘못됨', JSON.stringify({ ...RUNNING, pastSetups: [{ ...RUNNING.setup, baseDraws: -1 }] })],
+    ['레인 수가 음수', JSON.stringify({ ...RUNNING, setup: { ...RUNNING.setup, lanes: -1 } })],
+    ['레인이 0', JSON.stringify({ ...RUNNING, entries: [{ ...entry, lane: 0 }] })],
+    ['레인이 소수', JSON.stringify({ ...RUNNING, entries: [{ ...entry, lane: 1.5 }] })],
+    ['새 도전을 마감한 시각이 글자가 아님', JSON.stringify({ ...RUNNING, joinClosedAt: 5 })],
+    ['새 도전을 마감한 시각을 알 수 없음', JSON.stringify({ ...RUNNING, joinClosedAt: '오늘' })],
+    ['어제 팀을 정리한 시각을 알 수 없음', JSON.stringify({ ...RUNNING, sweptAt: '오늘' })],
+    ['영업 끝내기에 정리한 팀 목록이 없음', closed({ teams: undefined })],
+    ['영업을 끝낸 시각을 알 수 없음', closed({ at: '오늘' })],
+    ['저절로 정리했다는 표시가 글자', closed({ auto: '예' })],
+    ['새 도전도 함께 마감했다는 표시가 글자', closed({ wasOpen: '예' })],
+    ['정리한 팀의 신청 번호가 없음', closed({ teams: [{ from: 'waiting', tickets: 0 }] })],
+    ['이미 끝난 팀을 정리함', closed({ teams: [{ no: 1, from: 'done', tickets: 0 }] })],
+    ['취소한 뽑기권이 음수', closed({ teams: [{ no: 1, from: 'ready', tickets: -1 }] })],
+    ['되돌리지 않을 팀이라는 표시가 글자', closed({ teams: [{ no: 1, from: 'ready', tickets: 1, fixed: '예' }] })],
+    ['이 팀을 취소하고 접수한 팀의 신청 번호가 글자', JSON.stringify({ ...RUNNING, entries: [{ ...entry, replacedBy: '2' }] })],
+    ['뽑기권을 한꺼번에 취소했다는 표시가 글자', JSON.stringify({ ...RUNNING, entries: [{ ...entry, swept: '예' }] })],
+    ['신청 번호가 같은 팀이 둘', JSON.stringify({ ...RUNNING, entries: [entry, entry] })],
+    ['신청할 때의 이벤트 내용이 없는 팀', JSON.stringify({ ...RUNNING, entries: [{ ...entry, pastSetup: 0 }] })],
+    ['신청할 때의 이벤트 내용이 잘못됨', JSON.stringify({ ...RUNNING, pastSetups: [{ ...RUNNING.setup, baseDraws: -1 }] })],
     ['1등이 남은 지난 회차', JSON.stringify({ ...RUNNING, box: { ...box, round: 2 }, lastBox: box })],
     ['이어지지 않는 지난 회차', JSON.stringify({ ...RUNNING, lastBox: { ...box, remaining: { a: 0, b: 6 } } })],
-    ['결과를 보여 줄 번호가 없는 번호', JSON.stringify({ ...RUNNING, resultNo: 9 })],
+    ['결과를 보여 줄 팀이 없음', JSON.stringify({ ...RUNNING, resultNo: 9 })],
     // 혼자 하는 히든 미션은 고르지 않아도 성공할 수 있지만, 고른 미션은 한 번만 성공한다 [확정 2026-12-21]
     ['고른 미션이 두 번 성공', JSON.stringify({ ...RUNNING, entries: [{ ...entry, players: [{ picks: ['m1'], succeeded: ['m1', 'm1'] }] }] })],
   ])('%s: 안내를 보여 주고 저장값은 건드리지 않는다', (_name, value) => {

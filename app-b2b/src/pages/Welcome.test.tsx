@@ -1,15 +1,18 @@
 // 대기 화면 [확정 2026-12-24]: 진행 중인 카운터 첫 화면은 달성 점수, 캡슐 기계, 1등 상품만 크게 보여 주고, 누르면 상품과 확률로 간다.
+// 새 도전을 마감하면 '도전하기'와 달성 점수가 없어지고, 볼링 중인 팀의 '성공 인증하기'만 남는다 [확정 2026-12-30].
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
 import { SHEET_SCORE_RULES } from '../data/sheetRules'
-import { addEntry, pauseEvent } from '../domain/entry'
+import { closeJoin } from '../domain/closing'
+import { acceptEntry, addEntry, pauseEvent } from '../domain/entry'
 import type { AppState, DrawRecord, Prize } from '../domain/types'
 import indexCss from '../index.css?raw'
 import { createInitialState, saveState } from '../storage/store'
-import { SETUP, openEvent } from '../../tests/fixtures/entry'
-import { openWindow } from '../../tests/windows'
+import { sleepUntil } from '../../tests/drive'
+import { NOW as SIGNED_UP, SETUP, openEvent } from '../../tests/fixtures/entry'
+import { openWindow, sync } from '../../tests/windows'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => {
@@ -32,13 +35,12 @@ const prizes = () => within(screen.getByRole('region', { name: /^1등 상품이/
 const machine = () => document.querySelector('.welcome-machine')
 
 describe('진행 중', () => {
-  it('이벤트 이름과 1등 상품의 남은 수만 보이고, 표와 도전하기는 없다', () => {
+  it('이벤트 이름과 1등 상품의 남은 수만 보이고, 상품과 확률의 표는 없다', () => {
     show(OPEN)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('연습 이벤트')
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('1등 상품이 11개 남았어요')
     expect(prizes()).toEqual(['S사 최신형볼 2개', 'P사 최신형볼 2개', '지정볼 7개'])
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '도전하기' })).not.toBeInTheDocument()
   })
 
   it('다 나간 1등 상품은 빼고 남은 것만 센다', () => {
@@ -102,7 +104,7 @@ describe('달성 점수 [확정 2026-12-24]', () => {
     drawnAt: new Date(2026, 11, day, 12).toISOString(),
     givenAt: null,
   })
-  /** 1등을 뽑은 번호까지 있어야 저장된 기록으로 인정한다 */
+  /** 1등을 뽑은 팀까지 있어야 저장된 기록으로 인정한다 */
   const after = (draws: DrawRecord[], state = SHEET): AppState => {
     const added = addEntry(state, [[]], NOW.toISOString(), state.setup.scoreRules.womanHandicap > 0 ? ['man'] : [])!
     return {
@@ -142,6 +144,102 @@ describe('달성 점수 [확정 2026-12-24]', () => {
     show(after([wonOn(23)], OPEN))
     expect(score()).toBe('달성 점수: 1인 기준 350점')
     expect(screen.queryByText(/씩 올라요/)).not.toBeInTheDocument()
+  })
+})
+
+describe('새 도전을 마감했을 때', () => {
+  /** 1등이 나올 때마다 점수가 오르는 이벤트. 마감하기 전에는 달성 점수와 오른다는 말이 모두 있다 */
+  const SHEET = openEvent(EXAMPLE_PRIZES, { ...SETUP, scoreRules: SHEET_SCORE_RULES })
+  /** 한 팀이 접수를 기다린다 */
+  const WAITING = addEntry(SHEET, [[]], SIGNED_UP, ['man'])!
+  const closed = (state: AppState) => closeJoin(state, SIGNED_UP)!
+  /** 운영자용 창에서 한 일이 저장되고, 이 창에 전해진다 */
+  const change = (state: AppState) => {
+    expect(saveState(state)).toBe(true)
+    sync()
+  }
+  const guide = () => screen.queryByRole('heading', { name: '상품과 확률' })
+  /** 화면 전체를 덮은 링크 */
+  const cover = () => screen.getByRole('link', { name: '상품과 확률 보기' })
+  const claim = () => screen.queryByRole('link', { name: '성공 인증하기' })
+  const claimNote = () => screen.queryByText('볼링을 마친 팀은 영업이 끝나기 전에 인증해 주세요.')
+
+  it('도전하기와 달성 점수가 없어지고 오늘 도전은 끝났다고 알린다. 다시 받으면 돌아온다 [확정 2026-12-30]', () => {
+    show(SHEET)
+    expect(start()).toBeInTheDocument()
+    // '도전하기'가 화면 전체에 깔려 있는 동안에는 같은 자리를 덮는 다른 링크가 없다
+    expect(screen.queryByRole('link', { name: '상품과 확률 보기' })).not.toBeInTheDocument()
+    expect(document.body).toHaveTextContent('달성 점수: 1인 기준 350점')
+    change(closed(SHEET))
+    expect(screen.getByText('오늘 도전은 끝났어요')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/도전하기|달성 점수|\d점/)
+    // 이벤트 이름, 캡슐 기계, 1등 상품은 그대로다
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('연습 이벤트')
+    expect(machine()).toBeInTheDocument()
+    expect(prizes()).toEqual(['S사 최신형볼 2개', 'P사 최신형볼 2개', '지정볼 7개'])
+    change(SHEET)
+    expect(start()).toBeInTheDocument()
+    expect(document.body).toHaveTextContent('달성 점수: 1인 기준 350점')
+    expect(document.body).not.toHaveTextContent('끝났어요')
+  })
+
+  it('화면을 누르거나 오래 누르면 상품과 확률을 볼 수 있고, 기기의 메뉴는 뜨지 않는다', async () => {
+    const view = show(closed(SHEET))
+    await userEvent.click(cover())
+    expect(guide()).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('도전하기')
+    view.unmount()
+    show(closed(SHEET))
+    expect(fireEvent.contextMenu(cover())).toBe(false)
+    expect(guide()).toBeInTheDocument()
+  })
+
+  it('누르는 자리가 위쪽 막대를 뺀 화면 전체다', () => {
+    show(closed(SHEET))
+    // 자리의 크기는 스타일로만 정해진다. 실제 크기는 브라우저에서 확인한다
+    expect(indexCss).toMatch(/\.welcome-cover \{[^}]*position: absolute;[^}]*inset: 0;/)
+    expect(indexCss).toMatch(/\.welcome-cover \{[^}]*-webkit-touch-callout: none;/)
+    expect(screen.getByRole('main')).toContainElement(cover())
+    expect(screen.getByRole('main')).not.toContainElement(screen.getByRole('banner'))
+  })
+
+  it("빠르게 두 번 눌러도 같은 자리에 나온 '처음으로'까지 눌리지 않는다", () => {
+    show(closed(SHEET))
+    const at = { clientX: 200, clientY: 700 }
+    fireEvent.click(cover(), { ...at, detail: 1 })
+    fireEvent.click(screen.getByRole('link', { name: '처음으로' }), { ...at, detail: 2 })
+    expect(guide()).toBeInTheDocument()
+  })
+
+  it("볼링 중인 팀이 있으면 '성공 인증하기'가 남고, 없으면 인증하라는 말도 없다", async () => {
+    // 접수를 기다리는 팀은 아직 인증할 것이 없다
+    show(closed(WAITING))
+    expect(screen.getByText('오늘 도전은 끝났어요')).toBeInTheDocument()
+    expect(claim()).not.toBeInTheDocument()
+    expect(claimNote()).not.toBeInTheDocument()
+    // 마감한 뒤에도 이미 신청한 팀은 접수한다
+    change(acceptEntry(closed(WAITING), 1, 11)!)
+    expect(screen.getByText('오늘 도전은 끝났어요')).toBeInTheDocument()
+    expect(start()).not.toBeInTheDocument()
+    expect(claimNote()).toBeInTheDocument()
+    // 화면 전체를 덮은 링크보다 앞에 있어야 눌린다
+    expect(indexCss).toMatch(/\.welcome-claim \{[^}]*position: relative;[^}]*z-index: 1;/)
+    await userEvent.click(claim()!)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('몇 번 레인인가요?')
+    expect(screen.getByRole('button', { name: '11번 레인' })).toBeInTheDocument()
+  })
+
+  it('켜 둔 채 다음 날이 되면 오늘 끝났다고 하지 않는다. 어제 남은 팀이 정리되어 성공 인증하기도 없다', () => {
+    vi.useFakeTimers()
+    show(acceptEntry(closed(WAITING), 1, 11)!)
+    expect(screen.getByText('오늘 도전은 끝났어요')).toBeInTheDocument()
+    expect(claim()).toBeInTheDocument()
+    sleepUntil('2026-12-17T14:00:00+09:00')
+    expect(screen.getByText('지금은 도전을 받지 않아요')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('오늘')
+    expect(start()).not.toBeInTheDocument()
+    expect(claim()).not.toBeInTheDocument()
+    expect(claimNote()).not.toBeInTheDocument()
   })
 })
 

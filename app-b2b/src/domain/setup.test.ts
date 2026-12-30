@@ -4,10 +4,11 @@ import { MISSION_CATALOG } from '../data/missions'
 import { SHEET_NOTICE, SHEET_SCORE_RULES } from '../data/sheetRules'
 import { createInitialState } from '../storage/store'
 import { isAppState } from '../storage/validate'
-import { MAX_BASE_SCORE, MISSION_LEVELS, findSetupProblems, orderMissions, teamScore } from './setup'
+import { MAX_BASE_SCORE, MAX_LANES, MISSION_LEVELS, findSetupProblems, isSameRules, orderMissions, teamScore } from './setup'
 import type { EventSetup, Mission } from './types'
 
-const SHEET_SETUP = createInitialState().setup
+/** 처음 값에 레인 수만 적은 내용 */
+const SHEET_SETUP: EventSetup = { ...createInitialState().setup, lanes: 20 }
 const mission = (id: string, name: string, kind: Mission['kind'] = 'personal'): Mission => ({
   id,
   name,
@@ -18,9 +19,11 @@ const mission = (id: string, name: string, kind: Mission['kind'] = 'personal'): 
 const withSetup = (part: Partial<EventSetup>): EventSetup => ({ ...SHEET_SETUP, ...part })
 
 describe('처음 값', () => {
-  it('처음 값(2게임 합계 1인당 350점, 기본 뽑기권 2장, 시트의 점수 규칙과 이용 안내)과 정해 둔 미션 최대 3개로 채워 둔다', () => {
-    expect(SHEET_SETUP).toEqual({
+  it('처음 값(2게임 합계 1인당 350점, 기본 뽑기권 2장, 시트의 점수 규칙과 이용 안내)과 정해 둔 미션 최대 3개로 채워 두고, 레인 수만 사장님이 적는다', () => {
+    const first = createInitialState().setup
+    expect(first).toEqual({
       name: '캡슐 이벤트',
+      lanes: 0,
       scoreGuide: '2게임 합계',
       basePerPerson: 350,
       baseDraws: 2,
@@ -32,17 +35,26 @@ describe('처음 값', () => {
     expect(SHEET_SCORE_RULES).toEqual({ rise: 5, womanHandicap: 15, games: 2, proMan: 410, proWoman: 400 })
     // 사용자가 뺀 규칙 [확정 2026-12-24]
     expect(SHEET_NOTICE).not.toMatch(/실패|퍼펙트/)
+    expect(findSetupProblems(first)).toEqual([{ kind: 'bad-lanes' }])
     expect(findSetupProblems(SHEET_SETUP)).toEqual([])
   })
 })
 
 describe('넘어갈 수 있는지', () => {
-  it('이벤트 이름과 달성 점수만 있으면 미션이 없어도 된다', () => {
+  it('이벤트 이름, 레인 수, 달성 점수만 있으면 미션이 없어도 된다', () => {
     expect(findSetupProblems(withSetup({ missions: [] }))).toEqual([])
   })
 
   it('이벤트 이름이 비었거나 띄어쓰기뿐이면 안 된다', () => {
     expect(findSetupProblems(withSetup({ name: '  ' }))).toEqual([{ kind: 'no-name' }])
+  })
+
+  it.each([0, MAX_LANES + 1, 12.5, -1])('레인 수가 %s 이면 안 된다 [확정 2026-12-30]', (lanes) => {
+    expect(findSetupProblems(withSetup({ lanes }))).toEqual([{ kind: 'bad-lanes' }])
+  })
+
+  it(`레인 수는 1부터 ${MAX_LANES}까지 된다`, () => {
+    for (const lanes of [1, MAX_LANES]) expect(findSetupProblems(withSetup({ lanes }))).toEqual([])
   })
 
   it.each([0, MAX_BASE_SCORE + 1, 350.5, -1])('1인당 시작 점수가 %s 이면 안 된다', (basePerPerson) => {
@@ -85,6 +97,26 @@ describe('넘어갈 수 있는지', () => {
       { kind: 'mission-same-name', missionId: 'd' },
       { kind: 'mission-no-name', missionId: 'e' },
     ])
+  })
+})
+
+describe('성공 확인에 쓰는 내용이 같은지', () => {
+  it('이름, 레인 수, 고를 수 있는 수, 이용 안내, 오르는 점수만 다르면 같다고 본다', () => {
+    const other = withSetup({ name: '연말', lanes: 31, maxPicks: 5, notice: '', scoreRules: { ...SHEET_SCORE_RULES, rise: 9 } })
+    expect(isSameRules(SHEET_SETUP, other)).toBe(true)
+  })
+
+  it('달성 점수, 뽑기권 수, 점수 규칙, 미션과 그 글자가 다르면 다르다', () => {
+    const one = withSetup({ missions: [mission('a', '터키')] })
+    for (const other of [
+      { ...one, basePerPerson: 360 },
+      { ...one, baseDraws: 3 },
+      { ...one, scoreGuide: '3게임 합계' },
+      { ...one, scoreRules: { ...SHEET_SCORE_RULES, womanHandicap: 20 } },
+      { ...one, missions: [mission('a', '더블')] },
+      { ...one, missions: [] },
+    ])
+      expect(isSameRules(one, other)).toBe(false)
   })
 })
 

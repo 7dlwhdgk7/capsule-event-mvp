@@ -2,8 +2,8 @@ import { ROLE_NAME, roleSearch } from '../role'
 import type { Role } from '../role'
 
 const SCREENS: readonly { role: Role; text: string }[] = [
-  { role: 'bowler', text: '볼러가 미션을 골라 번호를 받고, 캡슐을 뽑아요.' },
-  { role: 'operator', text: '직원과 사장님이 번호를 접수하고, 성공을 확인하고, 상품을 줘요.' },
+  { role: 'bowler', text: '볼러가 미션을 골라 신청하고, 캡슐을 뽑아요.' },
+  { role: 'operator', text: '직원과 사장님이 신청을 접수하고, 성공을 확인하고, 상품을 줘요.' },
 ]
 
 // 앱을 처음 열면 이 창을 어느 화면으로 쓸지 고른다 [확정 2026-12-29]. 서버를 붙이면 이 자리가 계정 로그인이 된다.

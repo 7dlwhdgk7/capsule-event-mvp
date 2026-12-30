@@ -19,6 +19,13 @@ export function wait(ms: number) {
   }
 }
 const STEP = 100
+/** 기기가 잠들었다가 이 시각에 깨어난다. 그사이 멈춰 있던 화면은 다시 보일 때 시각을 새로 읽는다 */
+export function sleepUntil(when: string) {
+  vi.setSystemTime(when)
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  sync()
+  wait(STEP)
+}
 
 /** 확인 창이 떠 있으면 그 안에서만 찾는다 */
 const scope = () => document.querySelector('dialog[open]') ?? document.body
@@ -46,9 +53,9 @@ export function press(name: string | RegExp, inside = '') {
   sync()
 }
 
-/** 이 이름의 칸에 적는다 */
+/** 이 이름의 칸에 적는다. 이름은 칸 위에 적힌 글이거나, 화면 읽기 프로그램이 읽는 이름이다 */
 export function typeIn(name: string, value: string) {
-  const found = [...scope().querySelectorAll('input')].filter((el) => nameOf(el) === name)
+  const found = [...scope().querySelectorAll('input')].filter((el) => nameOf(el) === name || el.labels?.[0]?.textContent === name)
   if (found.length !== 1) throw new Error(`'${name}' 칸이 ${found.length}개 있다. 화면: ${title()}`)
   fireEvent.change(found[0], { target: { value } })
   sync()
@@ -84,22 +91,22 @@ export const goAward = () => {
   wait(SETTLE_MS + 100)
 }
 
-/** 대기 화면이면 눌러서 상품과 확률로 간다. 대기 화면에는 상품 표와 남은 캡슐, '도전하기'가 없다 */
+/** 대기 화면이면 눌러서 상품과 확률로 간다. 대기 화면에는 상품 표와 남은 캡슐이 없다. 새 도전을 마감했으면 '도전하기'가 없고 화면을 누른다 */
 export function enterGuide() {
   if (!atWelcome()) return
-  press('도전하기')
+  press(has('도전하기') ? '도전하기' : '상품과 확률 보기')
   wait(500)
 }
-/** 대기 화면인지. '도전하기'는 상품과 확률 화면에도 있어, 달성 점수로 안다 */
-export const atWelcome = () => document.querySelector('.welcome-score') !== null
+/** 대기 화면인지. '도전하기'는 상품과 확률 화면에도 있어, 캡슐 기계와 1등 상품만 있는 화면의 틀로 안다 */
+export const atWelcome = () => document.querySelector('.welcome') !== null
 
-/** 볼링을 마친 팀이 볼러용 화면에서 자기 번호를 골라 인증을 요청한다. 직원이 확인할 때까지 그 화면에 있다 */
-export function askClaim(no: string) {
+/** 볼링을 마친 팀이 볼러용 화면에서 자기 레인을 골라 인증을 요청한다. 직원이 확인할 때까지 그 화면에 있다 */
+export function askClaim(lane: string) {
   lookAt('bowler')
   if (!atWelcome()) throw new Error(`대기 화면이 아니다: ${title()}`)
   press('성공 인증하기')
   wait(500)
-  press(no)
+  press(lane)
   wait(500)
   press('인증 요청하기')
   wait(500)
@@ -132,18 +139,32 @@ export const wonPrizes = () =>
     return Array.from({ length: Number(count) }, () => ({ grade: li.querySelector('.grade-badge')!.textContent!, name }))
   })
 
-/** 직원 화면의 묶음: 번호 → 옆에 적힌 글 */
-export function group(name: string): Map<string, string> {
+/**
+ * 직원 화면의 묶음에 있는 팀. 직원이 부르는 말로 적는다: "7번 레인", 시각이 함께 적혀 있으면 "7번 레인(오후 7:40 신청)",
+ * 접수하기 전에는 볼러용 화면에 크게 적힌 말과 같은 "2명 · 오후 7:40"
+ */
+function teamsIn(name: string) {
   const box = [...document.querySelectorAll('.staff-group')].find((s) => s.querySelector('h2')!.textContent!.startsWith(name))
   if (!box) throw new Error(`'${name}' 묶음이 없다: ${title()}`)
-  return new Map([...box.querySelectorAll('a')].map((a) => [a.querySelector('strong')!.textContent!, nameOf(a).replace(a.querySelector('strong')!.textContent!, '').trim()]))
+  const teams = [...box.querySelectorAll('a')].map((link) => {
+    const big = link.querySelector('strong')!.textContent!
+    const time = link.querySelector('.entry-time')?.textContent?.replace('\u00a0', ' ')
+    const rest = nameOf(link).replace(big, '').trim()
+    if (name === '접수 대기') return { link, team: `${big} · ${rest.replace(/ 새 신청$/, '')}`, rest }
+    return { link, team: time ? `${big}(${time})` : big, rest: time ? rest.replace(time, '').trim() : rest }
+  })
+  // 같은 이름이 둘이면 직원도 어느 팀인지 모른다
+  const names = teams.map((t) => t.team)
+  if (new Set(names).size < names.length) throw new Error(`'${name}'에 같은 이름의 팀이 있다: ${names.join(', ')}`)
+  return teams
 }
-/** 묶음에서 번호를 누른다 */
-export function pressIn(name: string, no: string) {
-  const box = [...document.querySelectorAll('.staff-group')].find((s) => s.querySelector('h2')!.textContent!.startsWith(name))!
-  const link = [...box.querySelectorAll('a')].find((a) => a.querySelector('strong')!.textContent === no)
-  if (!link) throw new Error(`'${name}'에 ${no}이 없다. 있는 것: ${[...group(name).keys()].join(', ')}`)
-  fireEvent.click(link)
+/** 직원 화면의 묶음: 팀 → 옆에 적힌 글 */
+export const group = (name: string): Map<string, string> => new Map(teamsIn(name).map(({ team, rest }) => [team, rest]))
+/** 묶음에서 팀을 누른다 */
+export function pressIn(name: string, team: string) {
+  const found = teamsIn(name).find((t) => t.team === team)
+  if (!found) throw new Error(`'${name}'에 ${team}이 없다. 있는 것: ${[...group(name).keys()].join(', ')}`)
+  fireEvent.click(found.link)
   sync()
   wait(500)
 }
@@ -166,20 +187,32 @@ export function startJoin(people: number, kinds: readonly string[] = Array.from(
   press('다음')
   wait(500)
 }
-/** 볼러가 첫 화면에서 미션을 고르고 번호를 받는다. picks 는 볼러마다 고른 미션 이름, kinds 는 볼러마다 '남자', '여자', '프로 남자', '프로 여자' */
-export function getNumber(picks: readonly (readonly string[])[], kinds?: readonly string[]): string {
+/**
+ * 볼러가 첫 화면에서 미션을 고르고 신청한다. picks 는 볼러마다 고른 미션 이름, kinds 는 볼러마다 '남자', '여자', '프로 남자', '프로 여자'.
+ * 접수하기 전에 이 팀을 부르는 말("2명 · 오후 7:40")을 돌려준다
+ */
+export function signUp(picks: readonly (readonly string[])[], kinds?: readonly string[]): string {
   startJoin(picks.length, kinds)
   picks.forEach((names, i) => {
     for (const name of names) press(name)
     press(names.length === 0 ? '고르지 않고 넘어가기' : i + 1 < picks.length ? `볼러 ${i + 2} 고르기` : '고른 내용 확인')
     wait(500)
   })
-  press('번호 받기')
-  const no = /\d+번/.exec(title())![0]
+  press('신청하기')
+  const [, team] = /^신청했어요 (\d명 · .+)$/.exec(title())!
   wait(1500)
   press('처음으로')
   wait(500)
-  return no
+  return team
+}
+/** 직원이 접수 대기에서 그 팀을 열고, 배정해 둔 레인 번호를 눌러 접수한다. 이때부터 팀을 부르는 레인("7번 레인")을 돌려준다 */
+export function accept(team: string, lane: number): string {
+  goStaff()
+  pressIn('접수 대기', team)
+  press(`${lane}번 레인`)
+  press('접수하기')
+  wait(500)
+  return `${lane}번 레인`
 }
 
 /** 뽑기 화면에서 한 장을 뽑고 열어, 다음 장을 뽑을 수 있을 때까지. 1등이면 “대박!”이 지나가는 시간까지 */

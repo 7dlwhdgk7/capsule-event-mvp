@@ -1,7 +1,7 @@
-import { drawsOf } from '../domain/entry'
-import type { CapsuleBox, EventStatus } from '../domain/types'
+import { drawingEntry, drawsOf } from '../domain/entry'
+import type { CapsuleBox, Entry, EventStatus } from '../domain/types'
 import { useAppState } from './appStateContext'
-import { useInUse, useOpening } from './inUse'
+import { isOpeningAll, useInUse, useOpening } from './inUse'
 
 /**
  * 운영자용 화면에 보일 이벤트 상태. 마지막 1등은 누른 순간 정해지지만, 볼러가 열어 볼 때까지는
@@ -11,6 +11,20 @@ export function useShownStatus(): EventStatus {
   const { status } = useAppState().state
   const opening = useOpening()
   return status === 'awaiting-round' && opening !== null ? 'open' : status
+}
+
+/**
+ * 운영자용 화면에 '뽑는 중'으로 보일 팀. 한 장씩 뽑다가 마지막 1등이 나오면 남은 장수는 바로 뽑기 대기로 가지만,
+ * 볼러가 그 캡슐을 열 때까지는 다른 상품이 나왔을 때처럼 뽑는 중으로 둔다.
+ * 한꺼번에 뽑을 때는 다른 상품이면 남는 장수가 없으므로, 어느 쪽이든 캡슐을 여는 중으로만 보인다. 그사이 빠진 성공을 더해 뽑을 장수가 다시 생겼어도 같다
+ */
+export function useShownDrawing(): Entry | undefined {
+  const { state } = useAppState()
+  const inUse = useInUse()
+  const drawing = drawingEntry(state)
+  if (drawing) return isOpeningAll(inUse, drawing.no) ? undefined : drawing
+  const held = state.status === 'awaiting-round' && inUse?.at === 'opening' && inUse.one ? inUse.no : null
+  return state.entries.find((e) => e.no === held && e.status === 'ready')
 }
 
 /**

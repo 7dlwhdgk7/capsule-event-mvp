@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest'
 import { PRIZES_10 } from '../../tests/fixtures/capsule'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
+import { closeDay, forgetClosing, reopenJoin, sweepDay, undoClosing } from './closing'
 import {
   acceptEntry,
   addEntry,
+  addMissed,
   closeResult,
   drawForEntry,
   drawRest,
@@ -14,7 +16,7 @@ import {
   startDrawing,
   voidTickets,
 } from './entry'
-import { giveRows, givePrizes, justFinished, lastGiven, notGivenCount, takeBack, takeBackAll } from './payout'
+import { giveRows, givePrizes, justFinished as finishedAt, lastGiven, notGivenCount, takeBack, takeBackAll } from './payout'
 import type { AppState, DrawRecord, Grade } from './types'
 
 const T1 = '2026-12-21T06:10:00.000Z'
@@ -48,7 +50,7 @@ const BALL = '1:볼'
 const times = (state: AppState) => state.draws.map((d) => d.givenAt)
 
 describe('상품을 개수로 묶기', () => {
-  it('같은 상품은 한 줄로 묶고, 높은 등급부터 보여 준다. 다른 번호의 상품은 섞지 않는다', () => {
+  it('같은 상품은 한 줄로 묶고, 높은 등급부터 보여 준다. 다른 팀의 상품은 섞지 않는다', () => {
     expect(giveRows(STATE, 1)).toEqual([
       { key: BALL, grade: 1, name: '볼', total: 1, left: 1, given: [] },
       { key: SNACK, grade: 4, name: '스낵', total: 3, left: 3, given: [] },
@@ -70,20 +72,22 @@ describe('상품을 개수로 묶기', () => {
   })
 })
 
-describe('방금 뽑기를 마친 번호', () => {
+describe('방금 뽑기를 마친 팀', () => {
   /** 혼자 온 볼러마다 2장씩 받아 뽑기 대기 */
   const ready = (teams: number) => {
     let state = openEvent(PRIZES_10)
     for (let no = 1; no <= teams; no++) {
-      state = acceptEntry(addEntry(state, [[]], NOW)!, no)!
+      state = acceptEntry(addEntry(state, [[]], NOW)!, no, no + 10)!
       state = judgeEntry(state, no, { passed: true, succeeded: [[]], teamSucceeded: [] })!
     }
     return state
   }
   const last = () => 0.99
+  /** 뽑은 바로 그때 직원 화면을 본다 */
+  const justFinished = (state: AppState) => finishedAt(state, Date.parse(NOW))
   const finish = (state: AppState, no: number) => drawRest(startDrawing(state, no)!, NOW, last)!
 
-  it('다 뽑으면 그 번호고, 결과 화면을 닫아도 그대로다. 상품을 다 주면 없다', () => {
+  it('다 뽑으면 그 팀이고, 결과 화면을 닫아도 그대로다. 상품을 다 주면 없다', () => {
     const state = finish(ready(2), 1)
     expect(justFinished(ready(2))).toBeUndefined()
     expect(justFinished(state)?.no).toBe(1)
@@ -92,7 +96,7 @@ describe('방금 뽑기를 마친 번호', () => {
     expect(justFinished(givePrizes(state, 1, T1)!)).toBeUndefined()
   })
 
-  it('다음 팀이 뽑는 동안에는 없고, 다 뽑으면 다음 번호로 바뀐다. 앞 번호로 되돌아가지 않는다', () => {
+  it('다음 팀이 뽑는 동안에는 없고, 다 뽑으면 다음 팀으로 바뀐다. 앞 팀으로 되돌아가지 않는다', () => {
     const drawing = drawForEntry(startDrawing(finish(ready(2), 1), 2)!, NOW, last)!
     expect(justFinished(drawing)).toBeUndefined()
     const both = drawForEntry(drawing, NOW, last)!
@@ -100,14 +104,14 @@ describe('방금 뽑기를 마친 번호', () => {
     expect(justFinished(givePrizes(both, 2, T1)!)).toBeUndefined()
   })
 
-  it('나중에 이어 뽑기로 했거나 멈춘 번호는 아직 마친 것이 아니다. 남은 장수를 취소하면 마친 것이다', () => {
+  it('나중에 이어 뽑기로 했거나 멈춘 팀은 아직 마친 것이 아니다. 남은 장수를 취소하면 마친 것이다', () => {
     const drawing = drawForEntry(startDrawing(ready(1), 1)!, NOW, last)!
     expect(justFinished(postponeDrawing(drawing, 1)!)).toBeUndefined()
     expect(justFinished(pauseEvent(drawing)!)).toBeUndefined()
     expect(justFinished(voidTickets(drawing, 1)!)?.no).toBe(1)
   })
 
-  it('1등이 모두 나와 남은 장수를 보관한 번호는 상품부터 받는다', () => {
+  it('1등이 모두 나와 남은 장수를 보관한 팀은 상품부터 받는다', () => {
     let state = finish(finish(ready(3), 1), 2)
     // 1등 3개 중 마지막이 3번의 첫 장에서 나온다
     state = { ...state, box: { ...state.box!, remaining: { ...state.box!.remaining, [state.box!.prizes[0].id]: 1 } } }
@@ -115,6 +119,59 @@ describe('방금 뽑기를 마친 번호', () => {
     state = drawForEntry(startDrawing(state, 3)!, NOW, () => 0)!
     expect(state.status).toBe('awaiting-round')
     expect(justFinished(state)).toMatchObject({ no: 3, status: 'ready' })
+  })
+
+  it('어제 뽑은 팀은 방금 마친 것이 아니다. 자정을 넘겨도 새벽 6시까지는 그날이다', () => {
+    const night = new Date('2026-12-29T23:50').toISOString()
+    const state = drawRest(startDrawing(ready(1), 1)!, night, last)!
+    expect(finishedAt(state, new Date('2026-12-30T00:20').getTime())?.no).toBe(1)
+    expect(finishedAt(state, new Date('2026-12-30T10:00').getTime())).toBeUndefined()
+  })
+
+  it('영업을 끝낸 뒤 늦게 온 팀을 다시 확인해 다 뽑았으면 방금 마친 팀이다', () => {
+    const closed = closeDay(ready(1), NOW)!
+    const again = judgeEntry(closed, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!
+    const later = new Date(Date.parse(NOW) + 60_000).toISOString()
+    const done = drawRest(startDrawing(again, 1)!, later, last)!
+    expect(finishedAt(done, Date.parse(later))?.no).toBe(1)
+  })
+
+  it('나중에 이어 뽑기로 한 팀의 남은 뽑기권을 영업을 끝내며 취소해도, 방금 마친 팀으로 보지 않는다', () => {
+    const kept = postponeDrawing(drawForEntry(startDrawing(ready(1), 1)!, NOW, last)!, 1)!
+    const closed = closeDay(kept, NOW)!
+    expect(closed.entries[0].status).toBe('done')
+    expect(notGivenCount(closed, 1)).toBe(1)
+    expect(justFinished(closed)).toBeUndefined()
+
+    // 새 도전을 다시 받다가 한 번 더 끝내도 같다. 정리한 기록은 나중 것으로 바뀐다
+    const again = closeDay(reopenJoin(closed)!, NOW)!
+    expect(again.closing).toBeUndefined()
+    expect(justFinished(again)).toBeUndefined()
+    const late = closeDay(addEntry(reopenJoin(closed)!, [[]], NOW)!, NOW)!
+    expect(late.closing?.teams.map((t) => t.no)).toEqual([2])
+    expect(justFinished(late)).toBeUndefined()
+  })
+
+  it('밤새 영업하다 저절로 정리한 팀도, 그 안내를 닫은 뒤에도 방금 마친 팀으로 보지 않는다', () => {
+    const at = (time: string) => new Date(`2026-12-30T${time}`)
+    let state = acceptEntry(addEntry(openEvent(PRIZES_10), [[]], at('05:30').toISOString())!, 1, 11)!
+    state = judgeEntry(state, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!
+    state = postponeDrawing(drawForEntry(startDrawing(state, 1)!, at('06:20').toISOString(), last)!, 1)!
+    const swept = sweepDay(state, at('09:25').getTime())!
+    expect(swept.closing?.teams).toEqual([{ no: 1, from: 'ready', tickets: 1 }])
+    expect(finishedAt(swept, at('09:25').getTime())).toBeUndefined()
+    expect(finishedAt(forgetClosing(swept)!, at('09:26').getTime())).toBeUndefined()
+  })
+
+  it('끝내기를 되돌렸거나 빠진 성공을 더해 다시 뽑기 시작한 팀은, 다 뽑으면 방금 마친 팀이다', () => {
+    const kept = postponeDrawing(drawForEntry(startDrawing(ready(1), 1)!, NOW, last)!, 1)!
+    const closed = closeDay(kept, NOW)!
+    const back = undoClosing(closed)!
+    expect(JSON.parse(JSON.stringify(back))).toEqual(JSON.parse(JSON.stringify(kept)))
+    // 되돌린 팀은 끝내기 전과 똑같다. 직원이 남은 장수를 취소하면 마친 것이다
+    expect(justFinished(voidTickets(back, 1)!)?.no).toBe(1)
+    const more = addMissed(closed, 1, { succeeded: [['perfect']], teamSucceeded: [] })!
+    expect(justFinished(drawRest(startDrawing(more, 1)!, NOW, last)!)?.no).toBe(1)
   })
 })
 
@@ -132,7 +189,7 @@ describe('지급', () => {
     expect(giveRows(state, 1)[1]).toMatchObject({ total: 3, left: 1, given: [{ at: T1, count: 2 }] })
   })
 
-  it('남은 상품을 모두 줄 때 이미 준 것의 시각과 다른 번호의 상품은 그대로 둔다', () => {
+  it('남은 상품을 모두 줄 때 이미 준 것의 시각과 다른 팀의 상품은 그대로 둔다', () => {
     const state = givePrizes(givePrizes(STATE, 1, T1, { key: SNACK, count: 1 })!, 1, T2)!
     expect(times(state)).toEqual([T1, T2, null, T2, T2])
     expect(giveRows(state, 1)[1].given).toEqual([{ at: T1, count: 1 }, { at: T2, count: 2 }])
@@ -153,7 +210,7 @@ describe('지급 취소', () => {
     expect(times(takeBack(state, 1, BALL, T2)!)).toEqual([T1, null, null, T2, T2])
   })
 
-  it('다른 번호에 같은 시각에 준 상품은 그대로 두고, 되돌릴 것이 없으면 null', () => {
+  it('다른 팀에 같은 시각에 준 상품은 그대로 두고, 되돌릴 것이 없으면 null', () => {
     const both = givePrizes(givePrizes(STATE, 1, T1)!, 2, T1)!
     const back = takeBack(both, 1, SNACK, T1)!
     expect(notGivenCount(back, 1)).toBe(3)
@@ -162,7 +219,7 @@ describe('지급 취소', () => {
     expect(takeBack(STATE, 1, SNACK, T1)).toBeNull()
   })
 
-  it('모두 지급을 되돌리면 그때 함께 준 것만 돌아오고, 그 전에 따로 준 상품과 다른 번호의 상품은 그대로다 [확정 2026-12-29]', () => {
+  it('모두 지급을 되돌리면 그때 함께 준 것만 돌아오고, 그 전에 따로 준 상품과 다른 팀의 상품은 그대로다 [확정 2026-12-29]', () => {
     const some = givePrizes(givePrizes(STATE, 1, T1, { key: SNACK, count: 1 })!, 2, T2)!
     const all = givePrizes(some, 1, T2)!
     expect(lastGiven(all, 1)).toEqual({ at: T2, count: 3, kinds: 2 })

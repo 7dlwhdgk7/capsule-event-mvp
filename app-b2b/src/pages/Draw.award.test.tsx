@@ -13,6 +13,7 @@ import {
   addEntry,
   drawForEntry,
   judgeAndStart,
+  moveLane,
   pauseEvent,
   resumeEvent,
   startDrawing,
@@ -24,10 +25,12 @@ import { STORAGE_KEY, saveState } from '../storage/store'
 
 const OPEN = openEvent(PRIZES_500, SETUP)
 const bowling = (picks: string[][], setup?: EventSetup) =>
-  acceptEntry(addEntry(setup ? openEvent(PRIZES_500, setup) : OPEN, picks, NOW)!, 1)!
+  acceptEntry(addEntry(setup ? openEvent(PRIZES_500, setup) : OPEN, picks, NOW)!, 1, 11)!
 const judged = (state: AppState, succeeded: string[][], teamSucceeded: string[] = []) =>
   judgeAndStart(state, 1, { passed: true, succeeded, teamSucceeded })!
 const TWO = bowling([['double', 'turkey'], ['zero']])
+/** 뒤에 온 1명(오후 6:05에 신청)을 그 레인에 접수했다 */
+const withNext = (state: AppState, lane: number) => acceptEntry(addEntry(state, [[]], '2026-12-16T09:05:00.000Z')!, 2, lane)!
 
 const show = (state: AppState, path = '/draw') => {
   expect(saveState(state)).toBe(true)
@@ -56,7 +59,7 @@ const otherSaves = (state: AppState) => {
 
 beforeEach(() => {
   localStorage.clear()
-  vi.useFakeTimers({ now: new Date('2026-12-29T19:00:00+09:00') })
+  vi.useFakeTimers()
   vi.spyOn(Math, 'random').mockImplementation(pickLast)
 })
 afterEach(() => {
@@ -68,11 +71,28 @@ afterEach(() => {
 describe('무엇을 알리는지', () => {
   it('팀의 뽑기권 장수와, 볼러마다 몇 장이고 왜 그런지 보여 준다', () => {
     show(judged(TWO, [['double', 'turkey'], ['zero']]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 7장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 7장')
     expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 3장 기본 2장 + 끝자리 0'])
     expect(document.body).toHaveTextContent(FIX)
     // 아직 뽑기 화면이 아니다
     expect(screen.queryByRole('button', { name: '한 장 뽑기' })).not.toBeInTheDocument()
+  })
+
+  it('제목에는 이 팀이 친 레인 번호를 적는다. 치다가 레인을 옮겼으면 옮긴 번호다', () => {
+    // 비운 11번 레인에서는 다음 팀이 친다. 레인이 다르므로 신청한 시각은 적지 않는다
+    show(judged(withNext(moveLane(TWO, 1, 17)!, 11), [['double', 'turkey'], ['zero']]))
+    expect(title()).toBe('17번 레인 성공 확인 뽑기권 7장')
+  })
+
+  it('같은 레인에서 친 다른 팀에 할 일이 남았으면 뽑기권을 알리는 제목에도 신청한 시각과 몇 명인지 적는다', () => {
+    show(withNext(judged(TWO, [['double', 'turkey'], ['zero']]), 11))
+    expect(title()).toBe('11번 레인 성공 확인 오후 6:00에 신청한 2명 뽑기권 7장')
+  })
+
+  it('안내를 읽는 사이에 다음 팀을 그 레인에 접수해도 제목은 그대로다', () => {
+    show(judged(TWO, [['double', 'turkey'], ['zero']]))
+    otherSaves(withNext(saved(), 11))
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 7장')
   })
 
   it('성공한 미션이 없는 볼러도 기본 장수를 알린다. 고르고 실패한 미션은 적지 않는다', () => {
@@ -83,7 +103,7 @@ describe('무엇을 알리는지', () => {
 
   it('히든 미션은 그 볼러의 장수에, 팀 미션은 팀 줄에 센다. 여러 번 성공했으면 횟수를 적고, 모두 더하면 받은 장수다', () => {
     show(judged(TWO, [['double', 'perfect'], ['seven-ten', 'seven-ten']], ['two-480', 'two-480', 'team-perfect']))
-    expect(title()).toBe('1번 성공 확인 뽑기권 11장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 11장')
     expect(shares()).toEqual([
       '볼러 1 4장 기본 2장 + 더블 스타트 · 퍼펙트',
       '볼러 2 4장 기본 2장 + 칠 텐 2번',
@@ -91,18 +111,18 @@ describe('무엇을 알리는지', () => {
     ])
   })
 
-  it('번호를 받은 뒤 이벤트 내용이 바뀌었어도 받을 때의 규칙으로 센 장수를 적는다', () => {
+  it('신청한 뒤 이벤트 내용이 바뀌었어도 신청할 때의 규칙으로 센 장수를 적는다', () => {
     const before = cancelOpen(TWO)!
     const missions = SETUP.missions.filter((m) => m.id !== 'double')
     const reopened = openAgain(changeSetup(before, { ...before.setup, baseDraws: 3, missions }))!
     show(judged(reopened, [['double', 'turkey'], ['zero']]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 7장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 7장')
     expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 3장 기본 2장 + 끝자리 0'])
   })
 
   it('혼자 온 볼러에게는 볼러 1이라고 하지 않고 까닭만 적는다', () => {
     show(judged(bowling([['double']]), [['double']]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 3장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 3장')
     expect(shares()).toEqual([])
     expect(why()).toBe('기본 2장 + 더블 스타트')
     expect(screen.getByRole('main')).not.toHaveTextContent('볼러 1')
@@ -111,7 +131,7 @@ describe('무엇을 알리는지', () => {
   it('기본 뽑기권이 없는 이벤트에서는 기본을 말하지 않고, 0장인 볼러에게는 까닭을 적는다', () => {
     const noBase = { ...SETUP, baseDraws: 0 }
     show(judged(bowling([['double'], ['zero']], noBase), [['double'], []]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 1장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 1장')
     expect(shares()).toEqual(['볼러 1 1장 더블 스타트', '볼러 2 0장 성공한 미션 없음'])
   })
 
@@ -127,7 +147,7 @@ describe('뽑기 화면으로 가기', () => {
     const state = judged(TWO, [['double'], []])
     show(state)
     fireEvent.click(button(GO))
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     expect(screen.getByText('남은 뽑기')).toHaveTextContent('남은 뽑기 5장')
     expect(saved()).toEqual(state)
@@ -140,15 +160,15 @@ describe('뽑기 화면으로 가기', () => {
   it('직원이 시작해 저절로 나온 화면은 읽을 때까지 잠깐 눌리지 않는다', () => {
     show(TWO, '/')
     otherSaves(judged(TWO, [['double'], []]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     expect(button(GO)).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(button(GO))
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
     wait(SETTLE_MS)
     expect(button(GO)).not.toHaveAttribute('aria-disabled')
     fireEvent.click(button(GO))
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
   })
 
   it('개발용 이중 확인(StrictMode) 없이도, 저절로 바뀐 화면의 제목부터 읽어 준다', () => {
@@ -159,7 +179,7 @@ describe('뽑기 화면으로 가기', () => {
       </MemoryRouter>,
     )
     otherSaves(judged(TWO, [['double'], []]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
@@ -190,10 +210,10 @@ describe('뽑기 화면으로 가기', () => {
     const state = judged(TWO, [['double'], []])
     show(state).unmount()
     openWindow('/draw')
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
     cleanup()
     show(drawForEntry(state, NOW)!)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(screen.queryByRole('button', { name: GO })).not.toBeInTheDocument()
   })
 })
@@ -204,14 +224,14 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
     expect(saveState(state)).toBe(true)
     openBoth()
     lookAt('bowler')
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
 
     otherSaves(stopDrawing(saved(), 1)!)
     lookAt('bowler')
     expect(button('도전하기')).toBeInTheDocument()
     otherSaves(judged(saved(), [['double', 'turkey'], []]))
     lookAt('bowler')
-    expect(title()).toBe('1번 성공 확인 뽑기권 6장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 6장')
     expect(shares()).toEqual(['볼러 1 4장 기본 2장 + 더블 스타트 · 터키', '볼러 2 2장 기본 2장'])
   })
 
@@ -220,7 +240,7 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
     fireEvent.click(button(GO))
     // 볼러용 창이 잠깐 끊겨 돌아간 때를 못 본 채로 고친 내용만 받았다
     otherSaves(judged(stopDrawing(saved(), 1)!, [['turkey'], []]))
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
     expect(shares()).toEqual(['볼러 1 3장 기본 2장 + 터키', '볼러 2 2장 기본 2장'])
   })
 
@@ -229,6 +249,6 @@ describe('볼러가 읽는 동안 직원이 하는 일', () => {
     otherSaves(pauseEvent(saved())!)
     expect(screen.getByRole('region', { name: '잠시 멈췄어요' })).toBeInTheDocument()
     otherSaves(startDrawing(resumeEvent(saved())!, 1)!)
-    expect(title()).toBe('1번 성공 확인 뽑기권 5장')
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 5장')
   })
 })

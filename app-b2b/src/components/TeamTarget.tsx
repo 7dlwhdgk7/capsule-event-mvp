@@ -60,7 +60,7 @@ export function TeamSum(team: Team) {
   )
 }
 
-/** 점수와 셈을 함께 (미션 고르기의 확인 화면). 번호 화면은 점수만 적는다 */
+/** 점수와 셈을 함께 (미션 고르기의 확인 화면). 신청한 뒤에는 점수만 적는다 */
 export const TeamTarget = (team: Team) => (
   <>
     <TeamScore {...team} />

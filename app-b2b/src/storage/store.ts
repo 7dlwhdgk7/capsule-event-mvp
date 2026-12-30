@@ -11,6 +11,7 @@ export const STORAGE_KEY = 'bowling-capsule-b2b:v1'
 /**
  * 처음 상태: 이벤트 준비 중, 상품과 접수 없음.
  * 이벤트 내용은 처음 값(2게임 합산 350점, 기본 뽑기 2개)으로 채워 둔다 [확정 2026-12-17].
+ * 레인 수는 볼링장마다 달라 비워 두고, 사장님이 꼭 적게 한다 [확정 2026-12-30].
  * 점수 규칙과 이용 안내도 시트 값으로 채운다 [확정 2026-12-24].
  * 고를 수 있는 미션은 3개다 (BQ-12 [확정 2026-12-16])
  */
@@ -20,6 +21,7 @@ export function createInitialState(): AppState {
     status: 'preparing',
     setup: {
       name: '캡슐 이벤트',
+      lanes: 0,
       scoreGuide: '2게임 합계',
       basePerPerson: 350,
       baseDraws: 2,
@@ -56,13 +58,17 @@ function renewMission(mission: unknown): unknown {
 
 /**
  * 2026-12-24 전에 저장한 기록에는 점수 규칙과 이용 안내가 없다.
- * 아직 준비 중이면 시트 값으로, 이미 열었던 이벤트와 바뀌기 전 내용에는 없던 대로 채운다: 진행 중인 규칙이 저절로 바뀌지 않게
+ * 아직 준비 중이면 시트 값으로, 이미 열었던 이벤트와 바뀌기 전 내용에는 없던 대로 채운다: 진행 중인 규칙이 저절로 바뀌지 않게.
+ * 2026-12-30 전의 기록에는 레인 수가 없다. 적지 않은 것으로 두면 접수할 때 먼저 적게 한다
  */
 function renew(state: unknown): unknown {
   if (!isRec(state)) return state
   const fill = (setup: unknown, rules: { scoreRules: ScoreRules; notice: string }) =>
     isRec(setup)
       ? {
+          // 칸의 순서까지 새 기록과 같게 둔다. 글자를 비교해 바뀐 것이 있는지 보기 때문이다 (changeSetup)
+          name: setup.name,
+          lanes: 0,
           ...setup,
           ...(Array.isArray(setup.missions) && { missions: setup.missions.map(renewMission) }),
           ...(setup.scoreRules === undefined && rules),
@@ -83,8 +89,8 @@ function renew(state: unknown): unknown {
 const hadDraws = (raw: string) => /"draws":\d/.test(raw)
 
 /**
- * 그때 성공을 확인하고 아직 한 장도 뽑지 않은 번호는 받을 장수를 새 규칙(미션마다 1장)으로 다시 센다.
- * 그대로 두면 직원 화면 목록에는 4장, 번호를 열면 3장으로 보인다. 한 장이라도 뽑은 번호는 바꾸지 않는다
+ * 그때 성공을 확인하고 아직 한 장도 뽑지 않은 팀은 받을 장수를 새 규칙(미션마다 1장)으로 다시 센다.
+ * 그대로 두면 직원 화면 목록에는 4장, 팀을 열면 3장으로 보인다. 한 장이라도 뽑은 팀은 바꾸지 않는다
  */
 function recount(state: AppState): AppState {
   const recounted = (e: Entry): Entry =>

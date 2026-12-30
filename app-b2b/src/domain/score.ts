@@ -14,7 +14,7 @@ export const NO_SCORE_RULES: ScoreRules = { rise: 0, womanHandicap: 0, games: 2,
 export const handicapOf = ({ womanHandicap, games }: ScoreRules): number => womanHandicap * games
 
 /**
- * 번호를 받기 전에 볼러마다 물어볼 구분. 점수가 달라지는 것만 묻는다.
+ * 신청하기 전에 볼러마다 물어볼 구분. 점수가 달라지는 것만 묻는다.
  * 핸디도 프로 점수도 쓰지 않는 이벤트면 비어 있고, 그때는 묻지 않는다
  */
 export function kindsToAsk(rules: ScoreRules): PlayerKind[] {

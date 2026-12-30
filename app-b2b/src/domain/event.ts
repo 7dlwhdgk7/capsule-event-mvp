@@ -17,18 +17,20 @@ export const canOpen = (state: AppState) => state.status === 'preparing' && isRe
 /**
  * 사장님이 확인한 구성으로 1회차를 연다. 준비 중이고 상품과 이벤트 내용에 고칠 점이 없을 때만.
  * 상품은 회차에 따로 복사되므로, 연 뒤에 상품 입력이 바뀌어도 이번 회차는 그대로다.
+ * 전에 새 도전을 마감해 두었어도, 새로 열면 다시 받는다 [제안]
  */
 export function openEvent(state: AppState): AppState | null {
   if (!canOpen(state) || state.box !== null) return null
   const opened = openRound(null, state.prizes)
-  // 새로 연 뒤에는 앞의 지운 기록을 되돌릴 수 없다. 두 이벤트의 번호가 섞이지 않게
-  const { cleared: _, ...rest } = state
+  // 새로 연 뒤에는 앞의 지운 기록을 되돌릴 수 없다. 두 이벤트의 팀이 섞이지 않게
+  const { cleared: _, joinClosedAt: _closed, ...rest } = state
   return opened && { ...rest, status: opened.status, box: opened.box }
 }
 
 /**
  * 1등이 모두 나온 뒤 새 회차를 연다 (B-10). 상품 입력에 적힌 구성으로 새로 채우고, 지난 회차에 남은 캡슐은 비운다 [확정 2026-12-16].
- * 번호, 뽑기 기록, 지급 기록은 그대로 남아, 남은 장수를 보관한 번호는 새 회차에서 이어서 뽑는다.
+ * 신청, 뽑기 기록, 지급 기록은 그대로 남아, 남은 장수를 보관한 팀은 새 회차에서 이어서 뽑는다.
+ * 새 도전을 마감해 두었으면 그대로 둔다: 밤에 남은 뽑기권을 뽑게 하려고 새 회차를 열 수도 있다 [제안].
  * 앞 회차의 결과 화면이 떠 있으면 닫는다: 새 회차의 캡슐 수와 함께 보이면 앞뒤가 맞지 않는다 [제안]
  */
 export function openNextRound(state: AppState): AppState | null {
@@ -56,7 +58,7 @@ export const canCancelOpen = ({ status, box, lastBox, draws }: AppState) =>
 
 /**
  * 열기를 취소하고 연 자리로 돌아간다: 1회차는 준비 중, 2회차부터는 새 회차 대기. 상품을 고친 뒤 다시 열 수 있다.
- * 번호를 받은 팀은 그대로 남고, 뽑기를 시작하려던 팀은 뽑기 대기로 돌린다.
+ * 신청한 팀은 그대로 남고, 뽑기를 시작하려던 팀은 뽑기 대기로 돌린다.
  */
 export function cancelOpen(state: AppState): AppState | null {
   if (!canCancelOpen(state)) return null
@@ -69,7 +71,7 @@ export function cancelOpen(state: AppState): AppState | null {
 
 /**
  * 다시 준비 중으로 돌아온 이벤트의 규칙. 점수 규칙이 생기기 전에 열어 비워 둔 것이면 새 이벤트처럼 시트 규칙으로 채운다.
- * 그 사이 사장님이 하나라도 적었으면 그대로 둔다. 먼저 받은 번호는 받을 때의 규칙으로 남는다 (changeSetup)
+ * 그 사이 사장님이 하나라도 적었으면 그대로 둔다. 먼저 신청한 팀은 신청할 때의 규칙으로 남는다 (changeSetup)
  */
 function readyRules({ noRules, ...state }: AppState): AppState {
   const { scoreRules, notice } = state.setup
@@ -78,12 +80,12 @@ function readyRules({ noRules, ...state }: AppState): AppState {
   return changeSetup(state, { ...state.setup, scoreRules: SHEET_SCORE_RULES, notice: SHEET_NOTICE })
 }
 
-/** 지울 기록이 있는지: 연 적이 있거나 번호·뽑기 기록이 남아 있으면 */
+/** 지울 기록이 있는지: 연 적이 있거나 신청·뽑기 기록이 남아 있으면 */
 export const hasRecords = (state: AppState) =>
   state.status !== 'preparing' || state.box !== null || state.entries.length > 0 || state.draws.length > 0
 
 /**
- * 연습 기록 지우기 [확정 2026-12-17]: 번호, 뽑기 기록, 회차를 지우고 준비 중으로 돌아간다.
+ * 연습 기록 지우기 [확정 2026-12-17]: 신청, 뽑기 기록, 회차를 지우고 준비 중으로 돌아간다.
  * 사장님이 적은 상품과 이벤트 내용(미션 포함)은 남긴다.
  * 영업 중에 잘못 지웠을 때를 위해, 이벤트를 새로 열기 전까지는 되돌릴 수 있게 지우기 전 상태를 남겨 둔다 [확정 2026-12-22]
  */
@@ -91,7 +93,7 @@ export function clearRecords(state: AppState): AppState {
   // 두 번 눌러도 남겨 둔 기록을 빈 기록으로 덮지 않는다
   if (!hasRecords(state)) return state
   const { cleared: _, ...before } = state
-  const { lastBox: _box, pastSetups: _setups, ...rest } = before
+  const { lastBox: _box, pastSetups: _setups, joinClosedAt: _at, closing: _closing, sweptAt: _swept, ...rest } = before
   return readyRules({ ...rest, status: 'preparing', box: null, entries: [], draws: [], resultNo: null, cleared: before })
 }
 
@@ -113,13 +115,13 @@ export function restoreRecords({ cleared }: AppState): AppState | null {
 /** 상품 입력 화면에서는 준비 중일 때만 고친다. 연 뒤에는 볼 수만 있고, 다음 회차의 상품은 새 회차 열기에서 고친다 */
 export const isPrizeListLocked = (state: AppState) => state.status !== 'preparing'
 
-/** 이벤트 내용의 글자만 고칠 수 있는지: 열려 있는 동안(멈춤 포함)만. 달성 점수·뽑기권 수·미션 켜기와 끄기·칸은 회차 사이에 바꾼다 [확정 2026-12-17] */
+/** 이벤트 내용의 글자와 레인 수만 고칠 수 있는지: 열려 있는 동안(멈춤 포함)만. 달성 점수·뽑기권 수·미션 켜기와 끄기·칸은 회차 사이에 바꾼다 [확정 2026-12-17] */
 export const isSetupLocked = ({ status }: Pick<AppState, 'status'>) => status === 'open' || status === 'paused'
 
 /**
  * 이벤트 내용을 고친다. 바뀐 것이 없으면 받은 상태를 그대로 돌려준다.
- * - 열려 있는 동안: 글자만 고친다. 지금 내용을 따르는 번호에는 고친 글자가 보이고, 바뀌기 전 내용을 남겨 둔 번호는 받을 때의 글자 그대로다
- * - 그 밖에는 언제든 모두 고친다. 먼저 받은 번호는 받을 때의 미션과 달성 점수로 확인하도록 바뀌기 전 내용을 남겨 둔다 [확정 2026-12-22].
+ * - 열려 있는 동안: 글자와 레인 수만 고친다. 지금 내용을 따르는 팀에는 고친 글자가 보이고, 바뀌기 전 내용을 남겨 둔 팀은 신청할 때의 글자 그대로다
+ * - 그 밖에는 언제든 모두 고친다. 먼저 신청한 팀은 신청할 때의 미션과 달성 점수로 확인하도록 바뀌기 전 내용을 남겨 둔다 [확정 2026-12-22].
  *   바꿨다가 되돌렸거나 이벤트 이름만 바꿨으면 지금 내용을 그대로 따른다
  */
 export function changeSetup(state: AppState, edited: EventSetup): AppState {

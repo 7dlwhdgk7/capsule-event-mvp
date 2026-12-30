@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom'
 import { countAll, findBoxProblems, fullRemaining } from '../domain/capsule'
 import { hasRecords } from '../domain/event'
-import { findSetupProblems, isSetupDone, isValidScore } from '../domain/setup'
+import { findSetupProblems, isSetupDone, isValidLanes, isValidScore } from '../domain/setup'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
-import { boxProblemText, setupProblemText } from './problemText'
+import { blanksIn, boxProblemText, setupProblemText } from './problemText'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 
@@ -31,7 +31,7 @@ export function PrepareSteps({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3
   const edited = unsaved() ?? state
   const { prizes, setup, cleared } = edited
   const boxReason = boxProblemText(findBoxProblems(prizes), '이벤트를 열 수 있어요')
-  const setupReason = setupProblemText(findSetupProblems(setup), setup.basePerPerson === 0)
+  const setupReason = setupProblemText(findSetupProblems(setup), blanksIn(setup))
   const ready = boxReason === null && setupReason === null
   const missions = setup.missions.length
   const missionsDone = isSetupDone(setup)
@@ -48,7 +48,11 @@ export function PrepareSteps({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3
     },
     {
       ...ROUTES.missions,
-      sum: [isValidScore(setup.basePerPerson) && `1인당 ${count(setup.basePerPerson)}점`, `미션 ${count(missions)}개`]
+      sum: [
+        isValidLanes(setup.lanes) && `레인 ${count(setup.lanes)}개`,
+        isValidScore(setup.basePerPerson) && `1인당 ${count(setup.basePerPerson)}점`,
+        `미션 ${count(missions)}개`,
+      ]
         .filter(Boolean)
         .join(' · '),
       note: setupReason ?? (missions === 0 ? '볼러가 도전할 미션을 골라요. 미션 없이도 열 수 있어요.' : null),
@@ -57,7 +61,7 @@ export function PrepareSteps({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3
     },
     {
       ...ROUTES.open,
-      note: ready ? '볼러에게 보일 내용을 확인하고 열어요.' : '상품과 달성 점수를 정한 뒤 열어요.',
+      note: ready ? '볼러에게 보일 내용을 확인하고 열어요.' : '상품, 레인 수, 달성 점수를 정한 뒤 열어요.',
       // 연습 기록은 최종 확인에서 지우고 되돌리므로, 상품을 비웠어도 그때는 들어갈 수 있어야 한다
       action: ready || cleared || hasRecords(edited) ? '최종 확인하기' : undefined,
     },

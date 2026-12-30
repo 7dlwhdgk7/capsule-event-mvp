@@ -120,6 +120,8 @@ nav a {
 .page-note {
   margin: 0 0 24px;
   color: var(--text-sub);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* ── 위쪽 막대 ────────────────────────────────────── */
@@ -202,7 +204,7 @@ nav a {
   text-decoration: none;
 }
 
-/* 접수를 기다리는 팀 수. 방금 받은 번호가 있으면 흰 바탕으로 */
+/* 접수를 기다리는 팀 수. 방금 신청한 팀이 있으면 흰 바탕으로 */
 .work-count {
   padding: 2px 8px;
   border: 1px solid var(--on-ink-sub);
@@ -425,6 +427,10 @@ nav a {
   border: 1px solid transparent;
   border-radius: var(--radius-button);
   font-weight: 700;
+  /* 좁아서 두 줄이 되어도 낱말 가운데서 끊기지 않고, 링크도 버튼처럼 가운데에 */
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -1247,14 +1253,14 @@ a.button {
   gap: var(--gap);
 }
 
-/* 열기 전 확인 창: 준비한 상품과 맞춰 보는 등급별 수량 */
-.open-counts {
+/* 열기 전 확인 창: 준비한 상품과 맞춰 보는 등급별 수량. 영업 끝내기 창: 무엇이 어떻게 되는지 한 줄씩 */
+:is(.open-counts, .sheet-rows) {
   margin: 8px 0 16px;
   padding: 0;
   list-style: none;
 }
 
-.open-counts li {
+:is(.open-counts, .sheet-rows) li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1263,9 +1269,16 @@ a.button {
   border-bottom: 1px solid var(--line);
 }
 
-.open-counts li:last-child {
+:is(.open-counts, .sheet-rows) li:last-child {
   border-bottom: 0;
+}
+
+.open-counts li:last-child {
   font-weight: 700;
+}
+
+.sheet-rows strong {
+  text-align: right;
 }
 
 .open-counts strong {
@@ -1300,6 +1313,22 @@ a.button {
 .open-feedback:empty {
   margin: 0;
   padding: 0;
+}
+
+/* 방금 한 일 옆에 '접수 되돌리기'. 좁으면 아랫줄로 내려간다 */
+.staff-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-message .open-feedback {
+  flex: 1 1 260px;
+}
+
+.staff-message:has(.open-feedback:empty) {
+  gap: 0;
 }
 
 /* 저장하지 못한 결과는 맨 위 저장 실패 안내와 같은 색 */
@@ -1739,6 +1768,29 @@ a.button {
   font-size: var(--fs-section);
 }
 
+/* 새 도전을 마감하면 '도전하기' 자리에 끝났다는 글, 그 아래에 '성공 인증하기' [확정 2026-12-30] */
+.welcome-actions--closed {
+  grid-auto-flow: row;
+}
+
+.welcome-closed {
+  font-size: var(--fs-hero);
+}
+
+.welcome-closed strong {
+  font-weight: 900;
+}
+
+/* '도전하기'가 없을 때 화면 전체를 덮는 '상품과 확률 보기' */
+.welcome-cover {
+  position: absolute;
+  inset: 0;
+}
+
+.welcome-cover:focus-visible {
+  outline-offset: -6px;
+}
+
 /* 화면 전체를 덮는 '도전하기'보다 앞에. 가장자리를 눌러도 도전하기로 가지 않게 누르는 자리를 조금 넓힌다 */
 .welcome-claim {
   position: relative;
@@ -1752,7 +1804,8 @@ a.button {
 }
 
 .welcome-claim,
-.welcome-start {
+.welcome-start,
+.welcome-cover {
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
@@ -2213,7 +2266,7 @@ a.button {
 }
 
 /* 도전하기: 막대 전체 너비의 큰 버튼 */
-/* ── 미션 고르기 (Task 9-1): 인원 → 볼러별 미션 → 확인 → 번호 ── */
+/* ── 미션 고르기 (Task 9-1): 인원 → 볼러별 미션 → 확인 → 신청 ── */
 .join-title:focus {
   outline: none;
 }
@@ -2277,6 +2330,14 @@ a.button {
   margin-right: 2px;
   font-size: var(--fs-count);
   font-weight: 900;
+}
+
+/* 같은 레인의 다른 팀과 헷갈릴 수 있을 때 붙는 신청한 시각 */
+.people-note {
+  display: block;
+  color: var(--text-sub);
+  font-size: var(--fs-sub);
+  font-weight: 400;
 }
 
 .people-button[aria-pressed='true'] {
@@ -2625,7 +2686,7 @@ a.button {
   }
 }
 
-/* 번호: 카운터 너머 직원에게도 보이게 크게 */
+/* 팀을 부르는 레인 번호: 카운터 너머 직원에게도 보이게 크게 */
 .join-number {
   justify-items: center;
   gap: 4px;
@@ -2643,24 +2704,38 @@ a.button {
 .join-number h1 strong {
   display: block;
   color: var(--text);
-  font-size: var(--fs-number);
+  font-size: var(--fs-count);
   font-weight: 900;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-/* 100번이 넘어도 숫자 가운데서 줄이 바뀌지 않게 */
 .join-no {
-  white-space: nowrap;
+  font-size: var(--fs-number);
+}
+
+/* 접수하기 전: 직원 화면의 접수 대기에 있는 인원과 시각. 작은 휴대폰에서도 한 줄에 들어오게 */
+.join-number h1 .join-team {
+  font-size: min(var(--fs-welcome), 11vw);
+}
+
+/* 같은 레인을 쓴 팀이 또 있으면 레인 번호 아래에 언제 신청한 몇 명인지 */
+.join-when {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: var(--fs-title);
 }
 
 @media (max-width: 319px) {
-  .join-number h1 strong {
+  .join-no {
     font-size: calc(var(--fs-number) * 0.75);
   }
 }
 
-/* 접수, 취소, 상품 지급을 마친 번호: 번호 아래에 무슨 일이 있었는지 크게 */
+/* 접수, 취소, 상품 지급을 마친 팀: 레인 번호 아래에 무슨 일이 있었는지 크게 */
 .join-end {
   color: var(--text);
   font-size: var(--fs-hero);
@@ -2679,7 +2754,7 @@ a.button {
   font-weight: 400;
 }
 
-/* 번호 아래: 점수와 볼러마다 고른 미션. 두 목록의 이름 칸 폭을 같게 두고 가는 선으로 나눈다.
+/* 신청한 뒤: 점수와 볼러마다 고른 미션. 두 목록의 이름 칸 폭을 같게 두고 가는 선으로 나눈다.
    6명이 3개씩 골라도 휴대폰 한 화면에 들어오게 줄 사이를 좁힌다 */
 .join-summary {
   gap: 10px;
@@ -2772,7 +2847,7 @@ a.button {
   margin: 0;
 }
 
-/* 이 묶음의 번호를 지금 왜 시작할 수 없는지 */
+/* 이 묶음의 팀을 지금 왜 시작할 수 없는지 */
 .card .group-note {
   padding: 8px 12px;
   border-radius: var(--radius-button);
@@ -2793,12 +2868,12 @@ a.button {
   list-style: none;
 }
 
-/* 인원만 적는 번호는 좁아도 되므로, 넓은 화면의 좁은 묶음에서도 두 개씩 나란히 선다 */
+/* 인원만 적는 팀은 좁아도 되므로, 넓은 화면의 좁은 묶음에서도 두 개씩 나란히 선다. '12번 레인'이 한 줄에 들어오는 폭 */
 :is(.staff-group--waiting, .staff-group--bowling) .entry-list {
-  grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
 }
 
-/* 뽑기 대기는 한 줄에 한 팀. '뽑기 시작'이 생기거나 없어져도 번호가 제자리에 있다 */
+/* 뽑기 대기는 한 줄에 한 팀. '뽑기 시작'이 생기거나 없어져도 레인 번호가 제자리에 있다 */
 .staff-group--ready .entry-list {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -2826,7 +2901,7 @@ a.button {
   background: var(--accent-soft);
 }
 
-/* 아주 좁으면 버튼이 번호 아랫줄로 내려가므로 폭을 채운다 */
+/* 아주 좁으면 버튼이 레인 번호 아랫줄로 내려가므로 폭을 채운다 */
 @media (max-width: 319px) {
   .ready-row .button {
     flex-grow: 1;
@@ -2837,12 +2912,12 @@ a.button {
   flex-basis: 100%;
 }
 
-/* 끝난 번호는 결과 글이 길어 칸을 넓게 */
+/* 끝난 팀은 결과 글이 길어 칸을 넓게 */
 .entry-list--wide {
   grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
 }
 
-/* 번호 하나: 바쁜 카운터에서 찾기 쉽게 번호를 크게 */
+/* 팀 하나: 바쁜 카운터에서 찾기 쉽게 레인 번호를 크게 */
 .entry-link {
   display: flex;
   flex-wrap: wrap;
@@ -2869,7 +2944,12 @@ a.button {
   font-size: var(--fs-sub);
 }
 
-/* 방금 받은 번호: 색과 글자로 눈에 띄게 */
+/* 신청한 시각은 레인 번호 아랫줄에 */
+.entry-time {
+  flex-basis: 100%;
+}
+
+/* 방금 온 신청: 색과 글자로 눈에 띄게 */
 .entry-link--new {
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -2970,6 +3050,100 @@ a.button {
   gap: 8px;
 }
 
+/* 영업을 끝낼 때: 할 일 둘을 가는 선으로 나눈다 */
+.closing-step {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.closing-step + .closing-step {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.closing-step p {
+  margin: 0;
+}
+
+/* ── 레인 번호 고르기 [확정 2026-12-30]: 접수, 레인 바꾸기 ── */
+.lane-grid {
+  display: grid;
+  /* 360px 휴대폰에서도 한 줄에 다섯 개가 들어간다 */
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lane-button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 2px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.lane-button strong {
+  font-size: var(--fs-title);
+  font-weight: 900;
+}
+
+.lane-button span {
+  color: var(--text-sub);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+/* 볼링 중인 팀이 있거나 지금 레인이면 빈 레인과 바탕색도 다르게 */
+.lane-button:has(span) {
+  background: var(--surface-muted);
+}
+
+.lane-button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+
+.lane-button[aria-disabled='true'] {
+  border-color: var(--line);
+  cursor: default;
+}
+
+.lane-fix {
+  justify-self: start;
+}
+
+/* 레인 바꾸기 창: 레인이 많아 창 안에서 내려 봐야 해도 누른 결과와 버튼이 보이게 아래에 붙인다 */
+.lane-foot {
+  background: var(--surface);
+}
+
+.lane-foot .sheet-text {
+  margin: 0;
+  padding-block: 8px 12px;
+}
+
+@media (min-height: 640px) {
+  .lane-foot {
+    position: sticky;
+    bottom: 0;
+    padding-bottom: 12px;
+    margin-bottom: -12px;
+  }
+}
+
 .staff-page .link-group {
   margin-top: 12px;
 }
@@ -3025,6 +3199,18 @@ a.button {
 
 .fold-body {
   padding-top: 8px;
+}
+
+/* 가끔 쓰는 일: 레인 바꾸기, 신청 취소, 볼링 중으로 되돌리기 */
+.check-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+:is(.check-undo, .staff-actions, .staff-message) > .field-error {
+  flex-basis: 100%;
 }
 
 /* 달성 점수: 가장 먼저 누르는 큰 선택 두 개 */
@@ -3477,7 +3663,7 @@ a.button {
   background: none;
 }
 
-/* 결과 화면: 번호 카드와 뽑은 상품 */
+/* 결과 화면: 레인 카드와 뽑은 상품 */
 .draw-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3622,7 +3808,7 @@ a.button {
     width: min(100%, 720px);
   }
 
-  /* 결과: 왼쪽에 번호, 오른쪽에 뽑은 상품 */
+  /* 결과: 왼쪽에 레인, 오른쪽에 뽑은 상품 */
   .draw-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;

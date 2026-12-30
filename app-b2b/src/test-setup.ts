@@ -1,9 +1,17 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 
+// 테스트의 지금: 예시 팀이 신청한 시각(tests/fixtures/entry.ts 의 NOW)에서 10분 뒤.
+// 앱은 새벽 6시가 지나면 어제 남은 팀을 저절로 정리하므로, 실제 날짜로 돌리면 예시 팀이 모두 정리된다.
+// 시계만 멈춰 두고 타이머는 그대로 흐른다. 시간을 보내는 테스트는 vi.useFakeTimers() 를 부르면 이 시각부터 센다.
+// 누른 시각(event.timeStamp)도 함께 멈춘다. 조금 뒤에 다시 누르는 테스트는 vi.setSystemTime(Date.now() + 밀리초) 으로 시계를 옮긴다.
+beforeEach(() => {
+  vi.setSystemTime('2026-12-16T18:10:00+09:00')
+})
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
 })
 
 // jsdom에는 화면 스크롤이 없어서 빈 함수로 대신한다.

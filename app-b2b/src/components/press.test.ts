@@ -9,7 +9,7 @@ describe('화면이 바뀐 뒤 새 버튼에 닿은 두 번째 누름', () => {
   let first: HTMLButtonElement
   let next: HTMLButtonElement
   beforeEach(() => {
-    document.body.innerHTML = '<button><b>번호 받기</b></button><button>처음으로</button>'
+    document.body.innerHTML = '<button><b>신청하기</b></button><button>처음으로</button>'
     ;[first, next] = document.querySelectorAll('button')
   })
   /** 첫 버튼(안의 글자)을 누르고, gone 이면 그 버튼이 사라진다 */

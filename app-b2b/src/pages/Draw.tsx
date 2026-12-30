@@ -2,13 +2,17 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { Navigate, useNavigate, useNavigationType } from 'react-router-dom'
 import { AwardPage } from '../components/AwardPage'
+import { BigName, WhichTeam } from '../components/BigName'
 import { EndPage } from '../components/EndPage'
 import { Fold } from '../components/Fold'
 import { PrizeCard } from '../components/PrizeCard'
 import { mayFocus } from '../components/mayFocus'
 import { ignoreHeldEnter } from '../components/press'
+import { laneName, timeText } from '../components/teamName'
+import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
 import { GRADES, chanceText, countAll, countByGrade, fullRemaining } from '../domain/capsule'
+import { isBeforeToday } from '../domain/day'
 import { closeResult, drawForEntry, drawRest, drawingEntry, drawsOf, resultEntry, ticketsLeft } from '../domain/entry'
 import { giveRows, notGivenCount } from '../domain/payout'
 import type { AppState, CapsuleBox, DrawRecord, Entry, Grade } from '../domain/types'
@@ -24,6 +28,7 @@ import { useTray } from '../effects/useTray'
 import { ROUTES } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { tellInUse, useTellInUse } from '../storage/inUse'
+import type { InUse } from '../storage/inUse'
 
 /** 상품 카드가 나온 뒤에도 잠깐 막아 둔다. 연출 중에 계속 누르던 손이 상품을 보기 전에 한 장을 더 쓰지 않게 */
 const NEXT_WAIT_MS = 500
@@ -51,6 +56,9 @@ type Run = GachaRun & {
   /** 기계의 모습에 더해, cheering: 1등이라 “대박!”이 떠 있음 / rest: 상품이 앞에 있고 다음 장을 뽑을 수 있음 / tray: 작아진 기계 아래에 쏟아진 캡슐들을 보여 줌 */
   phase: Exclude<GachaPhase, 'ready'> | 'cheering' | 'rest' | 'tray'
 }
+
+/** 운영자용 화면에 알릴 것: 이 팀이 캡슐을 여는 중이다 */
+const openingBy = (no: number, from: number, all: boolean): InUse => ({ at: 'opening', no, from, ...(!all && { one: true }) })
 
 /** 저절로 넘어갈 다음 모습과 걸리는 시간. null 이면 누군가 누를 때까지 그대로 */
 function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number] | null {
@@ -85,14 +93,14 @@ function nextRun(run: Run, over: boolean, jackpot: boolean): [Run | null, number
 // 저장하지 못한 결과는 보이지 않는다.
 // 운영자용 화면에서 이벤트를 멈추거나, 뽑기를 나중으로 미루거나, 남은 장수를 취소하면 이 화면이 열린 채로 기록이 바뀐다 [확정 2026-12-29].
 // 이미 뽑은 캡슐은 끝까지 열어 보여 준 뒤에 결과나 첫 화면으로 간다.
-/** 어느 번호의 어떤 성공 확인인지. 직원이 고쳐서 다시 시작하면 달라진다 */
+/** 어느 팀의 어떤 성공 확인인지. 직원이 고쳐서 다시 시작하면 달라진다 */
 const awardOf = (e: Entry) => JSON.stringify([e.no, e.awarded, e.players.map((p) => p.succeeded), e.teamSucceeded])
 
 export default function Draw() {
   const { state } = useAppState()
   const [pressed, setRun] = useState<Run | null>(null)
 
-  /** 이 화면을 열 때 이미 뽑고 있던 번호. 그 뒤에 저절로 바뀐 번호와 가른다 */
+  /** 이 화면을 열 때 이미 뽑고 있던 팀. 그 뒤에 저절로 바뀐 팀과 가른다 */
   const byHand = useNavigationType() === 'POP'
   const [first] = useState(() => {
     const now = byHand ? drawingEntry(state) : undefined
@@ -104,12 +112,19 @@ export default function Draw() {
   const isOver = (r: Run) => drawingEntry(state)?.no !== r.no
   /** 그 뽑기에서 나온 기록. 저장된 것에서 읽는다 */
   const drawnBy = (r: Run) => drawsOf(state, r.no).slice(drawsOf(r.before, r.no).length)
-  // 상품을 다 보여 주고 다음 장을 기다리던 중에 운영자가 끝냈거나, 기록을 지웠으면 더 보여 줄 것이 없다
-  const run = pressed && ((pressed.phase === 'rest' && isOver(pressed)) || drawnBy(pressed).length === 0) ? null : pressed
+  /** 열지 않고 돌아간 뒤에 하루가 바뀌어 저절로 정리한 어제 팀인지. 오늘 온 팀의 캡슐은 낮 12시에 정리하는 순간에도 그대로 둔다 */
+  const isLeftBehind = ({ no, before }: Run) => {
+    const { entries, sweptAt } = state
+    return sweptAt !== undefined && sweptAt !== before.sweptAt && entries.some((e) => e.no === no && isBeforeToday(e.createdAt, Date.parse(sweptAt)))
+  }
+  // 상품을 다 보여 주고 다음 장을 기다리던 중에 운영자가 끝냈거나, 기록을 지웠으면 더 보여 줄 것이 없다.
+  // 열지 않은 캡슐이 밤을 넘기면 오늘 첫 볼러가 남의 상품을 열게 되므로 그것도 닫는다. 뽑은 상품은 직원 화면의 '상품 지급'에 남는다 [제안]
+  const isGone = (r: Run) => (r.phase === 'rest' && isOver(r)) || isLeftBehind(r) || drawnBy(r).length === 0
+  const run = pressed && isGone(pressed) ? null : pressed
   // 마지막 장이었는지 (또는 마지막 1등이 나왔거나 운영자가 끝내 멈췄는지)
   const over = run !== null && isOver(run)
   // 연출이 도는 동안에는 다음 팀의 뽑기를 시작하지 못하게 알린다
-  useTellInUse(run && run.phase !== 'rest' ? { at: 'opening', no: run.no, from: drawsOf(run.before, run.no).length } : null)
+  useTellInUse(run && run.phase !== 'rest' ? openingBy(run.no, drawsOf(run.before, run.no).length, run.all) : null)
 
   // 이번에 뽑은 기록
   const drawn = run ? drawnBy(run) : []
@@ -160,7 +175,7 @@ export default function Draw() {
   if (result) {
     return notGivenCount(state, result.no) > 0 ? <Result key={result.no} entry={result} /> : <AllGiven key={result.no} entry={result} />
   }
-  // 뽑을 팀이 없다: 운영자가 멈췄거나, 나중에 이어 뽑기로 했거나, 번호를 잘못 불러 되돌렸다
+  // 뽑을 팀이 없다: 운영자가 멈췄거나, 나중에 이어 뽑기로 했거나, 다른 팀을 잘못 눌러 되돌렸다
   return <Navigate to={ROUTES.home.path} replace />
 }
 
@@ -213,7 +228,7 @@ function Drawing({
   const total = countAll(box.prizes, fullRemaining(box.prizes))
   const leftInBox = countAll(box.prizes, box.remaining)
 
-  // 앞 팀의 결과에서 바로 바뀌면 누르던 버튼이 사라지므로, 맨 위의 번호부터 보고 읽게 한다
+  // 앞 팀의 결과에서 바로 바뀌면 누르던 버튼이 사라지므로, 맨 위의 레인 번호부터 보고 읽게 한다
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (!changed) return
@@ -235,9 +250,9 @@ function Drawing({
     const now = new Date().toISOString()
     let before: AppState | undefined
     // 뽑은 기록보다 먼저 알려야, 열기 전에 운영자 화면에 상품이 드러나거나 다음 팀이 시작되는 틈이 없다
-    tellInUse({ at: 'opening', no: entry.no, from: draws.length })
+    tellInUse(openingBy(entry.no, draws.length, all))
     const saved = update((s) => {
-      // 누르는 순간 운영자가 멈췄거나 다른 번호로 바꿨으면 뽑지 않는다
+      // 누르는 순간 운영자가 멈췄거나 다른 팀으로 바꿨으면 뽑지 않는다
       if (drawingEntry(s)?.no !== entry.no) return s
       const next = all ? drawRest(s, now) : drawForEntry(s, now)
       if (next) before = s
@@ -302,7 +317,7 @@ function Drawing({
   return (
     <div className="page-with-bar draw-page" data-cheering={cheering}>
       {jackpot && (cheering || !busy) && <Jackpot />}
-      <Head titleRef={titleRef} no={entry.no} left={left} />
+      <Head titleRef={titleRef} entry={entry} left={left} />
 
       <div ref={machineRef} className="draw-machine">
         <p className="draw-hint draw-hint--machine">{hint()}</p>
@@ -367,10 +382,13 @@ function Drawing({
   )
 }
 
-function Head({ titleRef, no, left }: { titleRef?: Ref<HTMLHeadingElement>; no: number; left: number }) {
+function Head({ titleRef, entry, left }: { titleRef?: Ref<HTMLHeadingElement>; entry: Entry; left: number }) {
   return (
     <div className="draw-head">
-      <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="page-title">{no}번 캡슐 뽑기</h1>
+      <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="page-title">
+        {laneName(entry)} 캡슐 뽑기
+        <WhichTeam entry={entry} />
+      </h1>
       <p className="draw-left">
         남은 뽑기 <strong>{left}장</strong>
       </p>
@@ -448,7 +466,7 @@ function Tray({
   return (
     <div className="page-with-bar draw-page" data-cheering={tray.states.includes('cheering')}>
       {tray.jackpot !== null && <Jackpot key={tray.jackpot} />}
-      <Head no={entry.no} left={ticketsLeft(entry)} />
+      <Head entry={entry} left={ticketsLeft(entry)} />
       <div className="draw-machine tray-stage" style={{ '--capsules': records.length } as CSSProperties}>
         <MachinePicture
           className="tray-machine"
@@ -513,17 +531,25 @@ function useCloseResult() {
 }
 
 /**
- * 뽑기를 마친 뒤: 번호와 뽑은 상품을 모두 보여 준다. 누군가 '처음으로'를 누르거나 [확정 2026-12-21]
+ * 새 회차를 기다리는 팀에게. 그사이 레인은 다른 팀이 쓰므로 레인 번호만으로는 찾을 수 없다.
+ * 직원 화면에 적힌 신청한 시각까지 말하게 한다 [제안]
+ */
+const keptText = (entry: Entry, kept: number, now: number) =>
+  `남은 뽑기 ${kept}장은 보관했어요. 새 회차가 열리면 직원에게 ‘${laneName(entry)}, ${timeText(entry.createdAt, now)} 신청’이라고 말하고 이어서 뽑으세요.`
+
+/**
+ * 뽑기를 마친 뒤: 레인 번호와 뽑은 상품을 모두 보여 준다. 누군가 '처음으로'를 누르거나 [확정 2026-12-21]
  * 직원이 상품을 모두 줄 때까지 [확정 2026-12-29] 남는다
  */
 function Result({ entry }: { entry: Entry }) {
   const { state } = useAppState()
+  const now = useNow()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const keptId = useId()
   const wonId = useId()
   const { settled, waitAgain } = useSettled(SETTLE_MS)
   const { close, notice } = useCloseResult()
-  // 1등이 모두 나와 멈췄으면 남은 장수가 번호에 보관돼 있다
+  // 1등이 모두 나와 멈췄으면 남은 장수가 팀에 보관돼 있다
   const kept = ticketsLeft(entry)
 
   useEffect(() => {
@@ -544,15 +570,12 @@ function Result({ entry }: { entry: Entry }) {
             aria-describedby={kept > 0 ? `${keptId} ${wonId}` : wonId}
           >
             {kept > 0 ? '1등이 모두 나왔어요' : '뽑기를 마쳤어요'}{' '}
-            <strong>
-              <span className="join-no">{entry.no}</span>번
-            </strong>
+            <BigName entry={entry} />
           </h1>
-          <p className="join-show">직원에게 번호를 말하고 상품을 받으세요.</p>
+          <p className="join-show">직원에게 레인 번호를 말하고 상품을 받으세요.</p>
           {kept > 0 && (
             <p id={keptId} className="join-keep">
-              남은 뽑기 {kept}장은 {entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑으니 번호를 꼭 기억해 주세요. 받은 날
-              영업이 끝날 때까지만 쓸 수 있어요.
+              {keptText(entry, kept, now)} 신청한 날 영업이 끝날 때까지만 쓸 수 있어요.
             </p>
           )}
           {state.box && <p className="join-keep">{capsulesText(state.box)}</p>}
@@ -579,13 +602,14 @@ function Result({ entry }: { entry: Entry }) {
 /** 직원이 상품을 모두 준 뒤. 잠깐 알리고 첫 화면으로 돌아간다 [확정 2026-12-29] */
 function AllGiven({ entry }: { entry: Entry }) {
   const { saveFailed } = useAppState()
+  const now = useNow()
   const { close, notice } = useCloseResult()
   const kept = ticketsLeft(entry)
   // 새 회차를 기다리는 팀이 다 끝난 줄 알고 가지 않게, 인사 대신 남은 장수를 알린다
-  const show = kept > 0 ? `남은 뽑기 ${kept}장은 ${entry.no}번으로 보관했어요. 새 회차가 열리면 이어서 뽑아요.` : '함께해 주셔서 고마워요. 못 받은 상품이 있으면 직원에게 말해 주세요.'
+  const show = kept > 0 ? keptText(entry, kept, now) : '함께해 주셔서 고마워요. 못 받은 상품이 있으면 직원에게 말해 주세요.'
   return (
     // 저장하지 못해 닫지 못했으면, 다시 저장한 뒤 처음부터 다시 세어 닫는다
-    <EndPage key={String(saveFailed)} no={entry.no} end="상품을 모두 드렸어요" show={show} onLeave={close}>
+    <EndPage key={String(saveFailed)} entry={entry} end="상품을 모두 드렸어요" show={show} onLeave={close}>
       {notice}
     </EndPage>
   )

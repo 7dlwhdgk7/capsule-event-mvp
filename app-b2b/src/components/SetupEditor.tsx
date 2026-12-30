@@ -12,6 +12,7 @@ import {
   MISSION_LEVELS,
   BAD_PRO,
   findSetupProblems,
+  isValidLanes,
   isValidScore,
   orderMissions,
 } from '../domain/setup'
@@ -29,7 +30,7 @@ import { Stepper } from './Stepper'
 import { TeamScores } from './TeamScores'
 import { noticeText } from './foldText'
 import { nameOf } from './missionText'
-import { PRO_ERROR, setupProblemText } from './problemText'
+import { PRO_ERROR, lanesError, setupProblemText } from './problemText'
 import { ignoreHeldEnter, isFirstPress } from './press'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
@@ -70,8 +71,8 @@ const KIND_LABEL: Record<Kind, string> = { personal: '사이드 미션 (개인)'
 /** 처음 값을 시트 값으로 바꾸기(2026-12-17) 전에 만든 기록의 처음 값. 한 번도 고치지 않았으면 시트 값으로 채운다 */
 const OLD_BLANK = { name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 1, maxPicks: 3, missions: [] }
 const startingSetup = (setup: EventSetup) =>
-  JSON.stringify({ ...setup, scoreRules: undefined, notice: undefined }) === JSON.stringify(OLD_BLANK)
-    ? createInitialState().setup
+  JSON.stringify({ ...setup, lanes: undefined, scoreRules: undefined, notice: undefined }) === JSON.stringify(OLD_BLANK)
+    ? { ...createInitialState().setup, lanes: setup.lanes }
     : setup
 
 /** 프로 점수를 적다가 잘못된 글자가 있는지. 빈칸과 0은 쓰지 않는 것이다 */
@@ -91,17 +92,18 @@ export function SetupEditor({
   nextLabel,
   onNext,
 }: {
-  /** 이벤트가 열린 동안: 글자(이벤트 이름, 점수 안내, 미션 이름과 뜻)만 고친다 (Task 7) */
+  /** 이벤트가 열린 동안: 글자(이벤트 이름, 점수 안내, 미션 이름과 뜻)와 레인 수만 고친다 (Task 7) */
   locked: boolean
   nextLabel: string
   onNext: () => void
 }) {
   const { state, saveFailed, update, unsaved } = useAppState()
-  /** 바꿔도 받을 때의 내용으로 확인하는 번호 (Task 13) */
+  /** 바꿔도 신청할 때의 내용으로 확인하는 팀 (Task 13) */
   const inProgress = state.entries.filter(isBeforeFirstDraw).length
   // 저장하지 못한 채 화면을 나갔다 오면, 그때 적은 내용부터 다시 보여 준다
   const [initial] = useState(() => startingSetup((unsaved() ?? state).setup))
   const [name, setName] = useState(initial.name)
+  const [lanesText, setLanesText] = useState(initial.lanes > 0 ? String(initial.lanes) : '')
   const [guide, setGuide] = useState(initial.scoreGuide)
   const [scoreText, setScoreText] = useState(initial.basePerPerson > 0 ? String(initial.basePerPerson) : '')
   const [baseDraws, setBaseDraws] = useState(initial.baseDraws)
@@ -130,8 +132,11 @@ export function SetupEditor({
   /** 점수 규칙은 접어 둔다. 고칠 것이 남은 채로 들어왔거나 다음을 눌러 고치러 가면 펼친다 */
   const [rulesOpen, setRulesOpen] = useState(() => findSetupProblems(initial).some(isRulesProblem))
 
+  const typedLanes = parseQuantity(lanesText)
   const setup: EventSetup = {
     name,
+    // 이벤트가 열린 동안 잘못 적거나 비우면 이 화면에 들어올 때의 수로 둔다. 100을 적는 사이에 저장된 1과 10이 남으면 접수할 레인이 모자란다
+    lanes: locked && !isValidLanes(typedLanes) ? initial.lanes : typedLanes,
     scoreGuide: guide,
     basePerPerson: parseQuantity(scoreText),
     baseDraws,
@@ -144,7 +149,7 @@ export function SetupEditor({
 
   // 적는 대로 저장한다. 저장하지 못해도 적은 내용은 기억해 두고 다음 저장 때 함께 저장한다.
   // 기억해 둔 내용과도 비교한다: 되돌려서 저장된 내용과 같아지면 기억해 둔 앞의 내용을 바꿔야 한다
-  // 글자만 고칠 때 다른 값을 지키는 일과 먼저 받은 번호의 미션을 남기는 일은 changeSetup 이 한다
+  // 글자만 고칠 때 다른 값을 지키는 일과 먼저 신청한 팀의 미션을 남기는 일은 changeSetup 이 한다
   useEffect(() => {
     const edited = JSON.parse(setupText) as EventSetup
     const saved = unsaved() ?? state
@@ -161,7 +166,7 @@ export function SetupEditor({
   })
 
   const badPro = { man: isBadPro(proTexts.man), woman: isBadPro(proTexts.woman) }
-  const problems: SetupProblem[] = findSetupProblems(setup)
+  const problems: SetupProblem[] = findSetupProblems({ ...setup, lanes: typedLanes })
   const has = (kind: SetupProblem['kind'], id?: string) =>
     problems.some((p) => p.kind === kind && (id === undefined || ('missionId' in p && p.missionId === id)))
 
@@ -307,6 +312,7 @@ export function SetupEditor({
   /** 아래에 보이는 이유(setupProblemText)와 같은 문제를 가리키는 칸. 미션이 여럿이면 화면에 보이는 순서로 첫 번째 */
   const firstToFix = (): string => {
     if (has('no-name')) return 'setup-name'
+    if (has('bad-lanes')) return 'setup-lanes'
     if (has('bad-score')) return 'setup-score'
     if (has('big-handicap')) return 'setup-handicap-less'
     if (has('bad-pro')) return badPro.man ? 'setup-pro-man' : 'setup-pro-woman'
@@ -320,9 +326,14 @@ export function SetupEditor({
   // 글자만 고칠 때는 적는 대로 볼러에게 보이므로, 잘못 적은 것은 저장하지 않고 바로 알려 준다
   const keptNote = locked ? ' 고치기 전까지 볼러에게는 전에 적은 이름이 보여요.' : ''
   const nameError = has('no-name') && (checked || locked) ? `이벤트 이름을 적어 주세요.${keptNote}` : null
+  const blank = { lanes: lanesText.trim() === '', score: scoreText.trim() === '' }
+  const laneError =
+    has('bad-lanes') && (checked || locked || !blank.lanes)
+      ? lanesError(blank.lanes) + (locked && isValidLanes(initial.lanes) ? ` 고치기 전까지 전에 적은 ${count(initial.lanes)}개로 둬요.` : '')
+      : null
   const scoreError = !has('bad-score')
     ? null
-    : scoreText.trim() !== ''
+    : !blank.score
       ? `시작 점수는 1부터 ${count(MAX_BASE_SCORE)}까지 숫자로 적어 주세요.`
       : checked
         ? '1인당 시작 점수를 적어 주세요.'
@@ -337,7 +348,7 @@ export function SetupEditor({
 
   const reason = saveFailed
     ? '아직 저장하지 못했어요. 화면 위의 ‘다시 저장하기’를 눌러 주세요.'
-    : setupProblemText(problems, scoreText.trim() === '')
+    : setupProblemText(problems, blank)
   const score = parseQuantity(scoreText)
   const sideCount = missions.filter((m) => m.kind === 'personal').length
 
@@ -346,13 +357,13 @@ export function SetupEditor({
       <div className="setup-cards">
         {locked ? (
           <p className="card locked-note">
-            이벤트가 열려 있어 글자만 고칠 수 있어요. 점수 규칙, 뽑기권 수, 미션 켜기·끄기와 칸은 다음 회차에 바꿀 수 있어요.
+            이벤트가 열려 있어 글자와 레인 수만 고칠 수 있어요. 점수 규칙, 뽑기권 수, 미션 켜기·끄기와 칸은 다음 회차에 바꿀 수 있어요.
           </p>
         ) : (
           inProgress > 0 && (
             <p className="card locked-note">
-              아직 뽑지 않은 번호 {count(inProgress)}개는 받을 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 받는
-              번호부터 써요.
+              아직 뽑지 않은 {count(inProgress)}팀은 신청할 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 신청하는
+              팀부터 써요.
             </p>
           )
         )}
@@ -371,11 +382,40 @@ export function SetupEditor({
               enterKeyHint="next"
               value={name}
               onChange={(e) => edit(setName)(e.target.value)}
-              onKeyDown={(e) => onEnter(e, 'setup-guide')}
+              onKeyDown={(e) => onEnter(e, 'setup-lanes')}
             />
             {nameError && (
               <p id="setup-name-error" className="field-error">
                 {nameError}
+              </p>
+            )}
+          </div>
+
+          {/* 직원이 접수할 때 누를 레인 번호의 수. 규칙이 아니라 볼링장의 사실이라 이벤트를 연 뒤에도 고칠 수 있다 [제안] */}
+          <div className="field">
+            <label htmlFor="setup-lanes" className="field-label">
+              레인 수
+            </label>
+            <span className="score-input">
+              <input
+                id="setup-lanes"
+                className="input"
+                aria-invalid={laneError !== null}
+                aria-describedby={laneError ? 'setup-lanes-error' : undefined}
+                inputMode="numeric"
+                maxLength={3}
+                autoComplete="off"
+                enterKeyHint="next"
+                value={lanesText}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => edit(setLanesText)(e.target.value)}
+                onKeyDown={(e) => onEnter(e, 'setup-guide')}
+              />
+              개
+            </span>
+            {laneError && (
+              <p id="setup-lanes-error" className="field-error">
+                {laneError}
               </p>
             )}
           </div>
@@ -462,7 +502,7 @@ export function SetupEditor({
             pro={proTexts}
             locked={locked}
             open={rulesOpen}
-            handicapError={has('big-handicap') ? setupProblemText([{ kind: 'big-handicap' }], false) : null}
+            handicapError={has('big-handicap') ? setupProblemText([{ kind: 'big-handicap' }], blank) : null}
             proErrors={{ man: badPro.man ? PRO_ERROR : null, woman: badPro.woman ? PRO_ERROR : null }}
             onOpen={setRulesOpen}
             onChange={(part: Partial<ScoreRules>) => edit(setRules)({ ...rules, ...part })}

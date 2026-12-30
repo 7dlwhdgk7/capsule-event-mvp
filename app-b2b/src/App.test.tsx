@@ -66,7 +66,7 @@ describe('화면 이동', () => {
     expect(heading(PREPARING)).toBeInTheDocument()
   })
 
-  // 상품과 확률은 볼러가 대기 화면을 눌러서만, 미션 고르기는 그 화면의 '도전하기'로만, 성공 확인, 뽑기, 상품 지급은 직원이 번호를 눌러야 간다 (Staff.test, StaffPrizes.test)
+  // 상품과 확률은 볼러가 대기 화면을 눌러서만, 미션 고르기는 그 화면의 '도전하기'로만, 성공 확인, 뽑기, 상품 지급은 직원이 팀을 눌러야 간다 (Staff.test, StaffPrizes.test)
   // 최종 확인과 새 회차 열기는 할 수 있을 때만 칸이 생긴다 (OwnerWork.test)
   it.each([
     ['상품 입력하기', ROUTES.box.title],

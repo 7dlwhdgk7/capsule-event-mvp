@@ -22,8 +22,10 @@ const show = (state: AppState, path = '/staff') => {
 }
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const EMPTY = createInitialState()
-const PRIZES = { ...EMPTY, prizes: [...EXAMPLE_PRIZES] }
-const READY = { ...PRIZES, setup: { ...EMPTY.setup, missions: MISSION_CATALOG.slice(0, 8) } }
+/** 레인 수는 처음에 비어 있고, 사장님이 적어야 열 수 있다 [확정 2026-12-30] */
+const LANES = { ...EMPTY.setup, lanes: 24 }
+const PRIZES = { ...EMPTY, prizes: [...EXAMPLE_PRIZES], setup: LANES }
+const READY = { ...PRIZES, setup: { ...LANES, missions: MISSION_CATALOG.slice(0, 8) } }
 
 describe('이벤트 준비', () => {
   const steps = () => [...document.querySelectorAll<HTMLElement>('.prep-step')]
@@ -42,8 +44,8 @@ describe('이벤트 준비', () => {
       '최종 확인과 이벤트 열기',
     ])
     expect(text(1)).toContain('캡슐에 넣을 상품과 수량을 적어요.')
-    expect(text(2)).toContain('1인당 350점 · 미션 0개')
-    expect(text(3)).toContain('상품과 달성 점수를 정한 뒤 열어요.')
+    expect(text(2)).toContain('1인당 350점 · 미션 0개레인 수를 적어 주세요.')
+    expect(text(3)).toContain('상품, 레인 수, 달성 점수를 정한 뒤 열어요.')
     expect(next()).toEqual(['상품 입력하기'])
     // 할 수 없는 일의 칸은 없다
     expect(toOpen()).toBeNull()
@@ -69,7 +71,7 @@ describe('이벤트 준비', () => {
 
   it('상품과 미션을 다 정하면 최종 확인이 다음에 할 일이다', () => {
     show(READY)
-    expect(text(2)).toContain('미션·달성 점수 다 했어요1인당 350점 · 미션 8개')
+    expect(text(2)).toContain('미션·달성 점수 다 했어요레인 24개 · 1인당 350점 · 미션 8개')
     expect(within(steps()[1]).getByRole('link')).toHaveAccessibleName('미션·달성 점수 고치기')
     expect(next()).toEqual(['최종 확인하기'])
   })
@@ -78,17 +80,19 @@ describe('이벤트 준비', () => {
     ['1등이 없으면', { ...READY, prizes: EXAMPLE_PRIZES.filter((p) => p.grade !== 1) }, 1, '1등 상품을 넣어야 이벤트를 열 수 있어요.', '이어서 입력하기'],
     ['수량이 빠졌으면', { ...READY, prizes: EXAMPLE_PRIZES.map((p, i) => (i === 5 ? { ...p, quantity: 0 } : p)) }, 1, '수량을 적거나 지워야 할 상품이 1개 있어요.', '이어서 입력하기'],
     ['이벤트 이름이 없으면', { ...READY, setup: { ...READY.setup, name: '' } }, 2, '이벤트 이름을 적어 주세요.', '미션 정하기'],
+    ['레인 수가 없으면', { ...READY, setup: { ...READY.setup, lanes: 0 } }, 2, '레인 수를 적어 주세요.', '미션 정하기'],
+    ['시작 점수가 없으면', { ...READY, setup: { ...READY.setup, basePerPerson: 0 } }, 2, '1인당 시작 점수를 적어 주세요.', '미션 정하기'],
   ])('%s 그 칸에 이유가 나오고, 고칠 때까지 최종 확인으로 가는 버튼이 없다', (_when, state, no, reason, action) => {
     show(state)
     expect(text(no)).toContain(reason)
     expect(text(no)).not.toContain('다 했어요')
     expect(next()).toEqual([action])
     expect(toOpen()).toBeNull()
-    expect(text(3)).toContain('상품과 달성 점수를 정한 뒤 열어요.')
+    expect(text(3)).toContain('상품, 레인 수, 달성 점수를 정한 뒤 열어요.')
   })
 
   it('저장하지 못한 채 돌아와도 방금 적은 내용이 없어진 것처럼 보이지 않는다', async () => {
-    show(EMPTY, '/owner/box')
+    show({ ...EMPTY, setup: LANES }, '/owner/box')
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError')
     })
@@ -113,20 +117,20 @@ describe('이벤트 준비', () => {
     expect(screen.getByRole('button', { name: '지운 기록 되돌리기' })).toBeInTheDocument()
   })
 
-  it('받은 번호가 있는데 열기를 취소했으면, 직원 화면은 그대로이고 다시 여는 순서가 아래에 나온다', () => {
+  it('신청한 팀이 있는데 열기를 취소했으면, 직원 화면은 그대로이고 다시 여는 순서가 아래에 나온다', () => {
     show(cancelOpen(addEntry(openEvent(), [[]], NOW)!)!)
     expect(title()).toBe('직원 화면')
-    expect(within(screen.getByRole('region', { name: /^접수 대기/ })).getByRole('link')).toHaveTextContent('1번')
+    expect(within(screen.getByRole('region', { name: /^접수 대기/ })).getByRole('link').textContent).toBe('1명 오후 6:00')
     const again = screen.getByRole('region', { name: '이벤트 다시 열기' })
     expect(within(again).getAllByRole('heading', { level: 3 })).toHaveLength(3)
     expect(within(again).getByRole('link', { name: '최종 확인하기' })).toBeInTheDocument()
-    // 번호가 먼저, 다시 여는 순서는 그 아래. 같은 일을 하는 '사장님 일'은 두지 않는다
+    // 신청한 팀이 먼저, 다시 여는 순서는 그 아래. 같은 일을 하는 '사장님 일'은 두지 않는다
     const waiting = screen.getByRole('region', { name: /^접수 대기/ })
     expect(waiting.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: '사장님 일' })).not.toBeInTheDocument()
   })
 
-  it('연습 번호가 남아 있으면 상품을 비웠어도 연습 기록을 지우러 갈 수 있다', async () => {
+  it('연습으로 신청한 팀이 남아 있으면 상품을 비웠어도 연습 기록을 지우러 갈 수 있다', async () => {
     show({ ...cancelOpen(addEntry(openEvent(), [[]], NOW)!)!, prizes: [] })
     await userEvent.click(toOpen()!)
     expect(screen.getByRole('button', { name: '연습 기록 지우기' })).toBeInTheDocument()
@@ -136,18 +140,18 @@ describe('이벤트 준비', () => {
 describe("연 뒤의 '사장님 일'", () => {
   const links = () => within(screen.getByRole('navigation', { name: '사장님 일' })).getAllByRole('link')
   const names = () => links().map((a) => a.textContent)
-  const join = (state: AppState) => judgeAndStart(acceptEntry(addEntry(state, [[], []], NOW)!, 1)!, 1, {
+  const join = (state: AppState) => judgeAndStart(acceptEntry(addEntry(state, [[], []], NOW)!, 1, 11)!, 1, {
     passed: true,
     succeeded: [[], []],
     teamSucceeded: [],
   })!
   const OPEN = openEvent()
   const DRAWN = closeResult(drawForEntry(join(OPEN), NOW, pickLast)!)
-  /** 1등 3개가 모두 나왔고 1번에게 1장이 남았다 */
+  /** 1등 3개가 모두 나왔고 11번 레인의 팀에게 1장이 남았다 */
   const AWAITING = closeResult([1, 2, 3].reduce((s) => drawForEntry(s, NOW, pickFirst)!, join(openEvent(PRIZES_10, SETUP))))
   const ROUND_2 = openNextRound(AWAITING)!
   const ROUND_2_DRAWN = drawForEntry(startDrawing(ROUND_2, 1)!, NOW, pickLast)!
-  const LOOK = ['남은 상품 보기', '이벤트·미션 글자 고치기']
+  const LOOK = ['남은 상품 보기', '글자·레인 수 고치기']
   const CLEAR = '연 내용 보기·연습 기록 지우기'
 
   it.each([

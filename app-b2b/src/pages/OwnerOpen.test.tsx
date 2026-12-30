@@ -3,7 +3,7 @@ import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EXAMPLE_PRIZES } from '../data/examplePrizes'
-import { acceptEntry, addEntry, drawForEntry, judgeEntry, startDrawing } from '../domain/entry'
+import { acceptEntry, addEntry, drawForEntry, judgeEntry, pauseEvent, startDrawing } from '../domain/entry'
 import { cancelOpen, clearRecords, openNextRound } from '../domain/event'
 import type { AppState, Mission } from '../domain/types'
 import { createInitialState, loadState, saveState } from '../storage/store'
@@ -18,8 +18,12 @@ const startWith = (state: AppState) => {
   saveState(state)
   return openAt('/owner/open')
 }
-/** 예시 상품 18종 500개와 시트 값으로 준비한 상태 */
-const READY: AppState = { ...createInitialState(), prizes: [...EXAMPLE_PRIZES] }
+/** 예시 상품 18종 500개와 시트 값, 레인 수로 준비한 상태 */
+const READY: AppState = {
+  ...createInitialState(),
+  prizes: [...EXAMPLE_PRIZES],
+  setup: { ...createInitialState().setup, lanes: 24 },
+}
 const saved = () => {
   const result = loadState()
   if (result.kind !== 'ok') throw new Error('저장된 기록을 읽을 수 있어야 합니다')
@@ -34,9 +38,9 @@ const dialog = (name: string) => screen.getByRole('dialog', { name })
 const OPEN = '이벤트 열기'
 const CHECK = '준비한 상품 수량이 맞나요?'
 
-/** 번호 1번이 달성 점수를 넘고 뽑기를 시작한 상태. draws 만큼 뽑았다 */
+/** 11번 레인 팀이 달성 점수를 넘고 뽑기를 시작한 상태. draws 만큼 뽑았다 */
 const withTeam = (state: AppState, draws = 0) => {
-  const joined = acceptEntry(addEntry(state, [[]], NOW)!, 1)!
+  const joined = acceptEntry(addEntry(state, [[]], NOW)!, 1, 11)!
   let next = startDrawing(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, 1)!
   for (let i = 0; i < draws; i++) next = drawForEntry(next, NOW, () => 0.99)!
   return next
@@ -54,6 +58,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
 
     const setup = card('이벤트 내용')
     expect(setup).toHaveTextContent('이벤트 이름캡슐 이벤트')
+    expect(setup).toHaveTextContent('레인 수24개')
     expect(setup).toHaveTextContent('2게임 합계 1인당 350점 이상')
     expect(setup).toHaveTextContent('2명 700점 · 3명 1,050점 · 4명 1,400점')
     expect(setup).toHaveTextContent('달성 점수 이상이면 1인당 2장')
@@ -97,7 +102,7 @@ describe('세 묶음 요약 [확정 2026-12-17]', () => {
   })
 
   it('최종 확인에서 상품을 고치러 갔으면 바로 돌아와 고친 수량을 보여 준다 [확정 2026-12-29]', async () => {
-    // 켠 미션이 없어도, 받은 번호가 남아 있어도 온 자리로 돌아간다
+    // 켠 미션이 없어도, 신청한 팀이 남아 있어도 온 자리로 돌아간다
     for (const state of [READY, cancelOpen(withTeam(openEvent()))!]) {
       const view = startWith(state)
       await userEvent.click(link('상품 고치기'))
@@ -171,7 +176,7 @@ describe('이벤트 열기', () => {
     expect(within(dialog(CHECK)).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1등 1개', '4등 999개', '모두 1,000개'])
   })
 
-  it('지운 기록도 받은 번호도 없으면 연습으로 열어 봐도 된다고 알린다. 하나라도 있으면 말하지 않는다', async () => {
+  it('지운 기록도 신청한 팀도 없으면 연습으로 열어 봐도 된다고 알린다. 하나라도 있으면 말하지 않는다', async () => {
     const PRACTICE = '연습으로 열어 봐도 돼요. 연습 기록은 지우고 다시 열 수 있어요.'
     let view = startWith(READY)
     await press(OPEN)
@@ -242,15 +247,71 @@ describe('이벤트 열기', () => {
   })
 })
 
+// 적지 않으면 열 수 없는 것이 [확정]이다. 1부터 99까지인 것과 연 뒤에도 고치는 것은 [제안]
+describe('레인 수 [확정 2026-12-30]', () => {
+  const withLanes = (lanes: number): AppState => ({ ...READY, setup: { ...READY.setup, lanes } })
+
+  it('적지 않았으면 열 수 없고, 이벤트 내용 고치기로 데려간다. 적고 돌아오면 열 수 있다', async () => {
+    const reason = '레인 수를 적어 주세요.'
+    startWith(withLanes(0))
+    expect(card('이벤트 내용')).toHaveTextContent('레인 수적지 않았어요')
+    expect(button(OPEN)).toHaveAccessibleDescription(reason)
+    await press(OPEN)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(saved().status).toBe('preparing')
+    expect(link('이벤트 내용 고치기')).toHaveFocus()
+    expect(link('이벤트 내용 고치기')).toHaveAccessibleDescription(reason)
+
+    await userEvent.click(link('이벤트 내용 고치기'))
+    expect(title()).toBe('미션·달성 점수')
+    await userEvent.type(screen.getByRole('textbox', { name: '레인 수' }), '24')
+    await press('최종 확인하기')
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+    expect(card('이벤트 내용')).toHaveTextContent('레인 수24개')
+    expect(button(OPEN)).not.toHaveAccessibleDescription()
+    await press(OPEN)
+    await userEvent.click(within(dialog(CHECK)).getByRole('button', { name: OPEN }))
+    expect(saved()).toMatchObject({ status: 'open', setup: { lanes: 24 } })
+  })
+
+  it('적을 수 있는 수를 넘겼으면 어디까지 되는지 알리고, 고치러 데려간다', async () => {
+    const reason = '레인 수는 1부터 99까지 숫자로 적어 주세요.'
+    startWith(withLanes(100))
+    expect(button(OPEN)).toHaveAccessibleDescription(reason)
+    await press(OPEN)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(link('이벤트 내용 고치기')).toHaveFocus()
+    expect(link('이벤트 내용 고치기')).toHaveAccessibleDescription(reason)
+  })
+
+  it('적을 수 있는 수를 넘겼으면 시작 점수처럼 적은 숫자를 보여 주고, 적지 않았다고 하지 않는다', () => {
+    startWith(withLanes(100))
+    expect(card('이벤트 내용')).toHaveTextContent('레인 수100개 (쓸 수 없는 수예요)')
+    expect(card('이벤트 내용')).not.toHaveTextContent('적지 않았어요')
+  })
+
+  it.each<[string, AppState, string]>([
+    ['열린', openEvent(), '이벤트가 열려 있어요.'],
+    ['멈춘', pauseEvent(openEvent())!, '이벤트가 잠시 멈춰 있어요.'],
+  ])('%s 동안에도 레인 수가 보이고, 고칠 수 있다고 알린다', async (_when, state, now) => {
+    startWith(state)
+    expect(screen.getByText(`${now} 이벤트 내용과 미션은 글자와 레인 수만 고칠 수 있어요.`)).toBeInTheDocument()
+    expect(card('이벤트 내용')).toHaveTextContent('레인 수60개')
+    await userEvent.click(link('이벤트 내용 고치기'))
+    expect(title()).toBe('글자·레인 수 고치기')
+    expect(screen.getByRole('textbox', { name: '레인 수' })).toHaveValue('60')
+  })
+})
+
 describe('열기 취소: 첫 뽑기 전까지만 [확정 2026-12-17]', () => {
-  it('아무도 뽑지 않았으면 열기를 취소하고 준비 중으로 돌아간다. 번호를 받은 팀은 남는다', async () => {
+  it('아무도 뽑지 않았으면 열기를 취소하고 준비 중으로 돌아간다. 신청한 팀은 남는다', async () => {
     const state = withTeam(openEvent())
     startWith(state)
     expect(card('제1회차 · 진행 중')).toHaveTextContent('남은 캡슐 500 / 500개')
     expect(screen.queryByRole('button', { name: OPEN })).not.toBeInTheDocument()
     await press('열기 취소')
     const check = dialog('열기를 취소할까요?')
-    expect(check).toHaveTextContent('받은 번호 1개는 그대로 남아요.')
+    expect(check).toHaveTextContent('신청 기록 1개는 그대로 남아요.')
     await userEvent.click(within(check).getByRole('button', { name: '열기 취소' }))
 
     expect(saved()).toMatchObject({ status: 'preparing', box: null, prizes: state.prizes })
@@ -258,7 +319,7 @@ describe('열기 취소: 첫 뽑기 전까지만 [확정 2026-12-17]', () => {
     expect(screen.getByRole('status')).toHaveTextContent('열기를 취소했어요. 상품을 고친 뒤 다시 열어 주세요.')
     expect(link('상품 고치기')).toHaveFocus()
     expect(button(OPEN)).toBeInTheDocument()
-    // 남은 번호가 있으니 기록 지우기는 보인다
+    // 남은 신청이 있으니 기록 지우기는 보인다
     expect(button('연습 기록 지우기')).toBeInTheDocument()
   })
 
@@ -283,13 +344,13 @@ describe('열기 취소: 첫 뽑기 전까지만 [확정 2026-12-17]', () => {
 })
 
 describe('연습 기록 지우기 [확정 2026-12-17]', () => {
-  it('확인 창에서 지우면 번호·뽑기 기록·회차가 지워지고 준비 중으로 돌아간다. 상품과 미션은 남는다', async () => {
+  it('확인 창에서 지우면 신청·뽑기 기록·회차가 지워지고 준비 중으로 돌아간다. 상품과 미션은 남는다', async () => {
     const state = withTeam(openEvent(), 1)
     startWith(state)
     await press('연습 기록 지우기')
     const check = dialog('연습 기록을 지울까요?')
     expect(check).toHaveTextContent(
-      '번호 1개와 뽑기 기록 1개를 지우고 준비 중으로 돌아가요. 뽑고 아직 주지 않은 상품 1개도 기록에서 사라져요. 아직 뽑지 않은 뽑기권 1장도 사라져요. 상품과 미션은 그대로 남아요. 이벤트를 새로 열기 전까지는 되돌릴 수 있어요.',
+      '신청 기록 1개와 뽑기 기록 1개를 지우고 준비 중으로 돌아가요. 뽑고 아직 주지 않은 상품 1개도 기록에서 사라져요. 아직 뽑지 않은 뽑기권 1장도 사라져요. 상품과 미션은 그대로 남아요. 이벤트를 새로 열기 전까지는 되돌릴 수 있어요.',
     )
     expect(within(check).getAllByRole('button').map((b) => b.textContent)).toEqual(['기록 지우기', '닫기'])
     await userEvent.click(within(check).getByRole('button', { name: '기록 지우기' }))
@@ -329,9 +390,9 @@ describe('지운 기록 되돌리기 [확정 2026-12-22]', () => {
     await clear()
     view.unmount()
     startWith(saved())
-    expect(card('지운 기록')).toHaveTextContent('번호 1개와 뽑기 기록 1개를 지웠어요. 이벤트를 새로 열기 전까지 되돌릴 수 있어요.')
+    expect(card('지운 기록')).toHaveTextContent('신청 기록 1개와 뽑기 기록 1개를 지웠어요. 이벤트를 새로 열기 전까지 되돌릴 수 있어요.')
     await press(RESTORE)
-    expect(dialog('지운 기록을 되돌릴까요?')).toHaveTextContent(/번호 1개와 뽑기 기록 1개가 지우기 전 그대로 돌아와요\.되돌리기/)
+    expect(dialog('지운 기록을 되돌릴까요?')).toHaveTextContent(/신청 기록 1개와 뽑기 기록 1개가 지우기 전 그대로 돌아와요\.되돌리기/)
     await userEvent.click(within(dialog('지운 기록을 되돌릴까요?')).getByRole('button', { name: '되돌리기' }))
     expect(saved().entries).toHaveLength(1)
     expect(saved().draws).toEqual(state.draws)
@@ -450,11 +511,11 @@ describe('검토 뒤 고친 것', () => {
   it('이미 준비 중이면 기록 지우기 창은 준비 중으로 돌아간다고 하지 않는다', async () => {
     const BALL = { id: 'ball', name: '볼', grade: 1 as const, quantity: 2 }
     const opened = openEvent([BALL])
-    const state = { ...acceptEntry(addEntry(opened, [[]], NOW)!, 1)!, status: 'preparing' as const, box: null }
+    const state = { ...acceptEntry(addEntry(opened, [[]], NOW)!, 1, 11)!, status: 'preparing' as const, box: null }
     startWith(state)
     await press('연습 기록 지우기')
     expect(dialog('연습 기록을 지울까요?')).toHaveTextContent(
-      '번호 1개를 지워요. 상품과 미션은 그대로 남아요. 이벤트를 새로 열기 전까지는 되돌릴 수 있어요.',
+      '신청 기록 1개를 지워요. 상품과 미션은 그대로 남아요. 이벤트를 새로 열기 전까지는 되돌릴 수 있어요.',
     )
   })
 

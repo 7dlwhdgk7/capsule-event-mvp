@@ -4,10 +4,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { NoEntry } from '../components/NoEntry'
 import { ignoreHeldEnter, isFirstPress } from '../components/press'
+import { laneName, signedUp, timeText } from '../components/teamName'
+import { useNow } from '../components/useNow'
+import { useTeamName } from '../components/useTeamName'
+import { isBeforeToday } from '../domain/day'
 import { canAddMissed, drawsOf } from '../domain/entry'
 import { givePrizes, giveRows, lastGiven, takeBack, takeBackAll } from '../domain/payout'
 import type { GiveRow } from '../domain/payout'
-import type { Entry, EntryStatus } from '../domain/types'
+import type { Entry } from '../domain/types'
 import { ROUTES, missedPath } from '../routes'
 import { useAppState } from '../storage/appStateContext'
 import { useOpening } from '../storage/inUse'
@@ -18,38 +22,32 @@ import { useOpening } from '../storage/inUse'
  */
 const PRESS_GAP_MS = 500
 
-/** 준 시각: "오후 3:12". 오늘이 아니면 날짜도 적는다 */
-function timeText(at: string): string {
-  const date = new Date(at)
-  const time = { hour: 'numeric', minute: '2-digit' } as const
-  return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString('ko-KR', time)
-    : date.toLocaleString('ko-KR', { month: 'long', day: 'numeric', ...time })
+/** 모두 준 뒤 직원 화면에 남기는 한 줄. 다른 팀에 눌렀을 때 바로 알아보고, 어디에서 되돌리는지 알 수 있게 [확정 2026-12-29] */
+function givenText(name: string, count: number, { status, createdAt }: Entry, now: number): string {
+  const where =
+    status === 'done' ? (isBeforeToday(createdAt, now) ? '어제까지 끝난 팀' : '끝난 팀') : status === 'ready' ? '뽑기 대기' : null
+  return `${name}의 상품 ${count}개를 ${count > 1 ? '모두 ' : ''}지급했어요.${where ? ` 잘못 눌렀다면 ‘${where}’에서 취소할 수 있어요.` : ''}`
 }
 
-/** 모두 준 뒤 직원 화면에 남기는 한 줄. 다른 팀의 번호에 눌렀을 때 바로 알아보고, 어디에서 되돌리는지 알 수 있게 [확정 2026-12-29] */
-function givenText(no: number, count: number, status: EntryStatus): string {
-  const where = status === 'done' ? '끝난 번호' : status === 'ready' ? '뽑기 대기' : null
-  return `${no}번의 상품 ${count}개를 모두 지급했어요.${where ? ` 잘못 눌렀다면 ‘${where}’의 ${no}번에서 취소할 수 있어요.` : ''}`
-}
-
-// 상품 지급 (B-09, Task 11): 번호 하나가 뽑은 상품을 주고 '지급'으로 남긴다.
-// 사용자가 정한 것 [확정 2026-12-21]: 직원 화면의 '상품 지급' 묶음에서 번호 찾기 / 하나씩 + 모두 한 번에 / 같은 상품은 개수로 묶기 / 확인 창을 거쳐 지급 취소.
+// 상품 지급 (B-09, Task 11): 팀 하나가 뽑은 상품을 주고 '지급'으로 남긴다.
+// 사용자가 정한 것 [확정 2026-12-21]: 직원 화면의 '상품 지급' 묶음에서 팀 찾기 / 하나씩 + 모두 한 번에 / 같은 상품은 개수로 묶기 / 확인 창을 거쳐 지급 취소.
 // '모두 지급'은 '모두 지급 취소'로 한 번에 되돌린다 [확정 2026-12-29].
 export default function StaffPrizes() {
   const { state } = useAppState()
   const [params] = useSearchParams()
   const entry = state.entries.find((e) => String(e.no) === params.get('no'))
   const total = entry ? drawsOf(state, entry.no).length : 0
-  // 볼러가 캡슐을 다 열 때까지는 무엇이 나왔는지 먼저 보여 주지 않는다. 직원 화면에도 그때까지 이 번호의 '상품 지급'이 없다
+  // 볼러가 캡슐을 다 열 때까지는 무엇이 나왔는지 먼저 보여 주지 않는다. 직원 화면에도 그때까지 이 팀의 '상품 지급'이 없다
   const opening = useOpening()
-  // 번호를 바꾸거나 상품이 늘면 줄 순서를 새로 정한다
+  // 팀을 바꾸거나 상품이 늘면 줄 순서를 새로 정한다
   return entry && total > 0 && opening !== entry.no ? <Prizes key={`${entry.no}-${total}`} entry={entry} total={total} /> : <NoEntry title={ROUTES.prizes.title} />
 }
 
 function Prizes({ entry, total }: { entry: Entry; total: number }) {
   const { state, update, saveFailed } = useAppState()
   const { no } = entry
+  const now = useNow()
+  const name = useTeamName()(entry)
   const [failed, setFailed] = useState(false)
   // 그 뒤에 저장이 됐으면 못 했다는 알림을 거둔다
   if (failed && !saveFailed) setFailed(false)
@@ -67,10 +65,10 @@ function Prizes({ entry, total }: { entry: Entry; total: number }) {
   const last = left === 0 ? lastGiven(state, no) : null
   const together = last && last.kinds > 1 ? last : null
 
-  // '모두 지급' 버튼이 사라지면 결과가 적힌 자리로 키보드 위치를 옮긴다 (줄마다의 버튼은 Row 가 옮긴다)
+  // '모두 지급'이나 '모두 지급 취소' 버튼이 누른 뒤에 사라지면, 결과가 적힌 자리로 키보드 위치를 옮긴다 (줄마다의 버튼은 Row 가 옮긴다)
   const hadLeft = useRef(left > 0)
   useEffect(() => {
-    if (hadLeft.current && left === 0 && document.activeElement === document.body) totalRef.current?.focus()
+    if (hadLeft.current !== left > 0 && document.activeElement === document.body) totalRef.current?.focus()
     hadLeft.current = left > 0
   }, [left])
 
@@ -99,13 +97,15 @@ function Prizes({ entry, total }: { entry: Entry; total: number }) {
       <div className="page-stack">
         <div>
           <h1 className="page-title">
-            {no}번 {ROUTES.prizes.title} <span className="join-of">{total}개</span>
+            {entry.lane !== undefined && `${laneName(entry)} `}
+            {ROUTES.prizes.title} <span className="join-of">{total}개</span>
           </h1>
+          {/* 하루에도 여러 팀이 같은 레인을 쓴다. 다른 팀의 상품을 주지 않게 언제 신청한 몇 명인지 늘 적는다 [제안] */}
           <p className="page-lead">
-            {left === 0 ? '잘못 눌렀다면 ‘지급 취소’를 눌러 주세요.' : '볼러에게 상품을 준 뒤 눌러 주세요.'}
+            {signedUp(entry, now)}이에요. {left === 0 ? '잘못 눌렀다면 ‘지급 취소’를 눌러 주세요.' : '상품을 준 뒤 눌러 주세요.'}
           </p>
         </div>
-        <ul className="give-list" aria-label={`${no}번이 뽑은 상품`}>
+        <ul className="give-list" aria-label={`${name}이 뽑은 상품`}>
           {order.map((key) => {
             const row = rows.find((r) => r.key === key)
             return (
@@ -125,7 +125,7 @@ function Prizes({ entry, total }: { entry: Entry; total: number }) {
           })}
         </ul>
         {/* 다 뽑은 뒤에 "하나 빠졌어요"라고 할 때 [확정 2026-12-29] */}
-        {canAddMissed(state, entry) && (
+        {canAddMissed(state, entry, now) && (
           <div className="check-undo">
             <Link to={missedPath(no)} replace className="button button--line">
               빠진 성공 더하기
@@ -152,12 +152,12 @@ function Prizes({ entry, total }: { entry: Entry; total: number }) {
             </p>
           )}
         </div>
-        {/* 다 준 번호의 지급을 취소한 뒤에는 '직원 화면으로'를 제자리에 둔다. 나가려고 누른 것이 도로 모두 지급하지 않게 */}
+        {/* 다 준 팀의 지급을 취소한 뒤에는 '직원 화면으로'를 제자리에 둔다. 나가려고 누른 것이 도로 모두 지급하지 않게 */}
         {left > 0 && undone && giveAll('button--line')}
         {together && (
           <ConfirmButton
             label="모두 지급 취소"
-            title={`${timeText(together.at)}에 준 상품 ${together.count}개의 지급을 모두 취소할까요?`}
+            title={`${timeText(together.at, now)}에 준 상품 ${together.count}개의 지급을 모두 취소할까요?`}
             text={
               '잘못 눌렀을 때 써요. 아직 주지 않은 상품으로 돌아가요. 볼러가 이미 받아 갔다면 취소하지 마세요.' +
               (together.count < total ? ' 그 전에 따로 준 상품은 그대로예요.' : '')
@@ -176,7 +176,7 @@ function Prizes({ entry, total }: { entry: Entry; total: number }) {
           <Link
             to={ROUTES.staff.path}
             replace
-            state={gave && left === 0 ? { done: givenText(no, total, entry.status) } : undefined}
+            state={gave && left === 0 ? { done: givenText(name, total, entry, now) } : undefined}
             className="button button--accent action-next"
           >
             직원 화면으로
@@ -201,6 +201,7 @@ function Row({
   onTakeBack: (at: string) => boolean
 }) {
   const { grade, name, total, left, given } = row
+  const now = useNow()
   const nameRef = useRef<HTMLParagraphElement>(null)
   // 이 줄에서 누른 버튼이 사라졌으면 상품 이름으로 키보드 위치를 옮긴다. 실제로 지급하거나 취소한 때만 표시해 둔다
   const pressed = useRef(false)
@@ -224,7 +225,7 @@ function Row({
   )
 
   // 나누어 준 상품은 어느 때의 지급을 취소하는지 알 수 있게 시각도 적는다
-  const when = (at: string) => (given.length > 1 ? `${timeText(at)}에 준 ` : '')
+  const when = (at: string) => (given.length > 1 ? `${timeText(at, now)}에 준 ` : '')
   const undoButton = ({ at, count }: GiveRow['given'][number]) => (
     <ConfirmButton
       label="지급 취소"
@@ -249,7 +250,7 @@ function Row({
             <span className={`grade-badge grade-badge--${grade}`}>{grade}등</span> <span>{name}</span>{' '}
             <strong>{left > 0 && given.length > 0 ? `남은 ${left}개` : `${total}개`}</strong>
           </p>
-          {once && <p className="give-note">이미 지급했어요 · {timeText(once.at)}</p>}
+          {once && <p className="give-note">이미 지급했어요 · {timeText(once.at, now)}</p>}
         </div>
         {once && undoButton(once)}
         {left > 0 && (
@@ -263,7 +264,7 @@ function Row({
         given.map((g) => (
           <div key={g.at} className="give-done">
             <p className="give-note">
-              {g.count}개는 이미 지급했어요 · {timeText(g.at)}
+              {g.count}개는 이미 지급했어요 · {timeText(g.at, now)}
             </p>
             {undoButton(g)}
           </div>

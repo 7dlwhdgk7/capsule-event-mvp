@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { BigName } from '../components/BigName'
 import { EndPage } from '../components/EndPage'
 import { EntrySummary } from '../components/EntrySummary'
 import { EventRules } from '../components/EventRules'
@@ -10,16 +11,18 @@ import { KindPicker } from '../components/KindPicker'
 import { HiddenMissions } from '../components/MissionList'
 import { MissionPicker } from '../components/MissionPicker'
 import { PickedLines } from '../components/PickedLines'
+import { cancelledText } from '../components/cancelledText'
 import { mayFocus } from '../components/mayFocus'
 import { Sheet } from '../components/Sheet'
 import { TeamScore, TeamSum, TeamTarget } from '../components/TeamTarget'
 import { NO_INFO, kindId, kindOf } from '../components/kinds'
 import type { BowlerInfo } from '../components/kinds'
+import { joinClosedText } from '../components/joinClosed'
 import { isFirstPress } from '../components/press'
 import { useIdle } from '../components/useIdle'
 import { useNow } from '../components/useNow'
 import { SETTLE_MS, useSettled } from '../components/useSettled'
-import { MAX_PLAYERS, addEntry, setupOf } from '../domain/entry'
+import { MAX_PLAYERS, addEntry, canJoin, setupOf } from '../domain/entry'
 import { kindsToAsk, raisedScore, teamTarget } from '../domain/score'
 import { DRAWS_PER_MISSION } from '../domain/setup'
 import type { AppState, Entry, EventSetup, Mission, PlayerKind } from '../domain/types'
@@ -45,17 +48,17 @@ type Step =
   | { at: 'check' }
   | { at: 'done'; no: number }
 
-// 미션 먼저 고르기 (B-16, Task 9-1): 규칙 확인 → 인원 → 남자·여자·프로 → 볼러별 미션 → 고른 내용 확인 → 번호.
+// 미션 먼저 고르기 (B-16, Task 9-1): 규칙 확인 → 인원 → 남자·여자·프로 → 볼러별 미션 → 고른 내용 확인 → 신청.
 // 규칙은 '확인했어요'를 눌러야 넘어가고, 남자·여자·프로는 볼러가 고르면 앱이 팀의 달성 점수를 계산한다 [확정 2026-12-24].
 // 한 사람씩 차례로 고르고, 인원은 숫자 버튼 하나로 고르며, 하나도 안 골라도 넘어간다 [확정 2026-12-21].
-// 번호를 받으면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 받기 전에 한 번 더 보여 준다.
-// 이름과 연락처는 묻지 않는다. 번호를 받기 전에 나가면 고른 것은 남지 않는다.
-// 받은 번호는 새로고침해도 '처음으로'를 누를 때까지 다시 보여 준다 [제안 2026-12-22]. 못 본 채 번호를 하나 더 받지 않게.
-// 운영자용 화면에서 그 번호를 접수하면 바로 접수됐다고 알리고, 5초 뒤 첫 화면으로 돌아간다 [확정 2026-12-29].
+// 신청하면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 신청하기 전에 한 번 더 보여 준다.
+// 이름, 연락처, 레인은 묻지 않는다. 레인 번호는 직원이 접수할 때 누른다 [확정 2026-12-30]. 신청하기 전에 나가면 고른 것은 남지 않는다.
+// 신청한 뒤에는 새로고침해도 '처음으로'를 누를 때까지 다시 보여 준다 [제안 2026-12-22]. 못 본 채 한 번 더 신청하지 않게.
+// 운영자용 화면에서 접수하면 바로 접수됐다고 알리고, 5초 뒤 첫 화면으로 돌아간다 [확정 2026-12-29].
 export default function Join() {
   const { state, update } = useAppState()
   const navigate = useNavigate()
-  const given = numberGiven(state, useLocation().state)
+  const given = justApplied(state, useLocation().state)
   const [step, setStep] = useState<Step>(given ? { at: 'done', no: given.no } : { at: 'rules' })
   /** 볼러마다 고른 미션 id. 길이가 인원 */
   const [picks, setPicks] = useState<string[][]>(given?.players.map((p) => p.picks) ?? [])
@@ -63,18 +66,27 @@ export default function Join() {
   const [bowlers, setBowlers] = useState<BowlerInfo[]>([])
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
+  /** 고르던 것이 있는데 새 도전을 마감해 신청하지 못했는지 */
+  const [lost, setLost] = useState(false)
 
   // 단계가 바뀌면 맨 위로 올리고, 화면 읽기·키보드 위치도 새 제목으로 옮긴다
   const titleRef = useRef<HTMLHeadingElement>(null)
-  /** 고르는 중에 이벤트가 멈췄거나 회차가 끝났다. 안내가 저절로 나왔다 사라질 때도 단계가 바뀐 것과 같다 */
-  const closed = state.status !== 'open' && step.at !== 'done'
-  const shown = useRef({ step, closed })
+  /** 도전할 수 없을 때 까닭을 적은 글. 화면 읽기 프로그램이 제목에 이어 읽는다 */
+  const closedId = useId()
+  /** 고르는 중에 이벤트가 멈췄거나, 회차가 끝났거나, 새 도전을 마감했다. 안내가 저절로 나왔다 사라질 때도 단계가 바뀐 것과 같다 */
+  const closed = !canJoin(state) && step.at !== 'done'
+  /** 신청한 팀 */
+  const applied = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
+  /** 접수를 기다리는 화면인지. 접수하면 알리는 화면으로 바뀌고(EndPage), 잘못 누른 접수를 되돌리면 다시 나온다 */
+  const waits = applied?.status === 'waiting'
+  const shown = useRef({ step, closed, waits })
   useEffect(() => {
-    if (shown.current.step === step && shown.current.closed === closed) return
-    shown.current = { step, closed }
+    const before = shown.current
+    if (before.step === step && before.closed === closed && before.waits === waits) return
+    shown.current = { step, closed, waits }
     window.scrollTo(0, 0)
     if (mayFocus()) titleRef.current?.focus({ preventScroll: true })
-  }, [step, closed])
+  }, [step, closed, waits])
 
   const goHome = () => void navigate(ROUTES.home.path, { replace: true })
   const go = (next: Step) => {
@@ -90,28 +102,33 @@ export default function Join() {
   useIdle(asking || held ? null : ASK_MS, () => (losing ? setAsking(true) : goHome()))
   useIdle(asking ? LEAVE_MS : null, goHome)
 
+  // 다시 받으면 새로 온 팀이 쓴다
+  if (lost && !closed) setLost(false)
+
   const { status } = state
-  const numbered = step.at === 'done' ? state.entries.find((e) => e.no === step.no) : undefined
-  // 운영자가 앞 팀의 뽑기를 시작하면 고르던 것이나 번호가 사라지므로, 쓰는 동안은 시작하지 못하게 알린다.
-  // 접수까지 끝난 번호는 더 볼 것이 없고, 규칙만 읽는 중이면 잃을 것이 없다
+  const now = useNow()
+  /** 새 도전을 마감했다는 말 [확정 2026-12-30]. 멈춤과 달리 다시 시작하기를 기다리게 하지 않는다 */
+  const joinClosed = joinClosedText(state, now)
+  // 운영자가 앞 팀의 뽑기를 시작하면 고르던 것이나 신청한 화면이 사라지므로, 쓰는 동안은 시작하지 못하게 알린다.
+  // 접수까지 끝난 팀은 더 볼 것이 없고, 규칙만 읽는 중이면 잃을 것이 없다
   useTellInUse(
     step.at !== 'done'
-      ? status === 'open' && (step.at !== 'rules' || picks.length > 0)
+      ? !closed && (step.at !== 'rules' || picks.length > 0)
         ? { at: 'choosing' }
         : null
-      : numbered?.status === 'waiting'
+      : waits
         ? { at: 'number', no: step.no }
         : null,
   )
-  /** 번호를 받은 뒤에는 받을 때의 내용. 그사이 사장님이 바꿨어도 받은 점수와 미션은 그대로다 [확정 2026-12-22] */
-  const setup = numbered ? setupOf(state, numbered) : state.setup
+  /** 신청한 뒤에는 신청할 때의 내용. 그사이 사장님이 바꿨어도 점수와 미션은 그대로다 [확정 2026-12-22] */
+  const setup = applied ? setupOf(state, applied) : state.setup
   const people = picks.length
   const asked = kindsToAsk(setup.scoreRules)
-  const raised = raisedScore(state, useNow())
+  const raised = raisedScore(state, now)
   const kinds = bowlers.map((info) => kindOf(info, asked))
-  /** 점수를 계산할 때 쓰는 구분. 번호를 받은 뒤에는 번호에 저장된 것을 쓴다. 묻지 않은 팀은 undefined 가 인원만큼 */
-  const known = numbered
-    ? numbered.players.map((p) => p.kind)
+  /** 점수를 계산할 때 쓰는 구분. 신청한 뒤에는 저장된 것을 쓴다. 묻지 않은 팀은 undefined 가 인원만큼 */
+  const known = applied
+    ? applied.players.map((p) => p.kind)
     : picks.map((_, i) => (asked.length > 0 ? (kinds[i] ?? undefined) : undefined))
   const side = setup.missions.filter((m) => m.kind === 'personal' && m.name.trim())
   // 혼자 온 볼러는 팀 미션을 할 수 없으므로 보여 주지 않는다 (2명 이상인 팀만 [제안], domain/entry.ts judgeEntry)
@@ -121,25 +138,30 @@ export default function Join() {
   const limit = Math.min(setup.maxPicks, side.length)
 
   // 고르는 중에 사장님이 열기를 취소하거나 기록을 지웠다. 다시 열면 미션과 점수가 다를 수 있어 처음부터 고른다.
-  // 2회차부터는 열기를 취소하면 준비 중이 아니라 새 회차 대기로 돌아간다. 멈춤은 글자만 바꿀 수 있어 그대로 둔다
-  if (closed && status !== 'paused' && (step.at !== 'rules' || picks.length > 0)) {
+  // 2회차부터는 열기를 취소하면 준비 중이 아니라 새 회차 대기로 돌아간다. 멈춤은 글자만 바꿀 수 있어 그대로 둔다.
+  // 새 도전을 마감하면 고르던 팀도 신청할 수 없으므로 지운다 [제안]
+  if (closed && (status !== 'paused' || joinClosed) && (step.at !== 'rules' || picks.length > 0)) {
+    setLost(losing)
     setPicks([])
     setBowlers([])
     setAsking(false)
     setStep({ at: 'rules' })
   }
-  // 받은 번호의 기록이 지워졌다 (사장님이 연습 기록을 지움)
-  if (step.at === 'done' && !numbered) return <Navigate to={ROUTES.home.path} replace />
+  // 신청한 기록이 지워졌다 (사장님이 연습 기록을 지움)
+  if (step.at === 'done' && !applied) return <Navigate to={ROUTES.home.path} replace />
   if (closed) {
     return (
       <section className="page-stack join-page">
-        <h1 ref={titleRef} className="page-title" tabIndex={-1}>
+        <h1 ref={titleRef} className="page-title" tabIndex={-1} aria-describedby={closedId}>
           {ROUTES.join.title}
         </h1>
-        <p className="page-lead">
+        <p id={closedId} className="page-lead">
           {held
             ? '이벤트를 잠시 멈췄어요. 고르던 것은 그대로 있어요. 다시 시작하면 이어서 고를 수 있어요.'
-            : '지금은 도전할 수 없어요. 이벤트가 열리면 미션을 고르고 번호를 받을 수 있어요.'}
+            : joinClosed
+              ? // 마감하는 순간 '신청하기'를 눌렀으면 신청된 줄 알 수 있다
+                `${joinClosed}.${lost ? ' 고르던 내용은 신청되지 않았어요.' : ''}`
+              : '지금은 도전할 수 없어요. 이벤트가 열리면 미션을 고르고 신청할 수 있어요.'}
         </p>
         <div>
           <button type="button" className="button button--accent" onClick={goHome}>
@@ -150,7 +172,7 @@ export default function Join() {
     )
   }
 
-  /** 번호를 받기 전에 확인할 것: 볼러가 고른 것만 */
+  /** 신청하기 전에 확인할 것: 볼러가 고른 것만 */
   const toCheck =
     side.length > 0 ? `${asked.length > 0 ? '달성 점수와 ' : ''}고른 미션이` : asked.length > 0 ? '달성 점수가' : '인원이'
   const afterKinds: Step = limit > 0 ? { at: 'pick', player: 0 } : { at: 'check' }
@@ -163,7 +185,7 @@ export default function Join() {
     go(asked.length > 0 ? { at: 'kinds' } : afterKinds)
   }
 
-  const getNumber = () => {
+  const apply = () => {
     let no: number | null = null
     const saved = update((s) => {
       const next = addEntry(s, picks, new Date().toISOString(), asked.length > 0 ? kinds.filter(isChosen) : [])
@@ -172,7 +194,7 @@ export default function Join() {
     })
     if (!saved || no === null) return setFailed(true)
     // 새로고침해도 useLocation().state 로 읽힌다 (usr 는 라우터가 쓰는 이름).
-    // navigate 로 넣으면 화면이 바뀐 것으로 알아 키보드 위치가 번호 제목에서 벗어난다
+    // navigate 로 넣으면 화면이 바뀐 것으로 알아 키보드 위치가 새 제목에서 벗어난다
     window.history.replaceState({ ...(window.history.state as object | null), usr: { no } }, '')
     go({ at: 'done', no })
   }
@@ -208,9 +230,9 @@ export default function Join() {
       {step.at === 'people' && (
         <section className="page-stack join-page">
           <JoinHead titleRef={titleRef} title="몇 명이 함께 도전하나요?" side={leave}>
-            번호는 팀에 하나씩 드려요.
+            팀마다 한 번만 신청해 주세요.
             <br />
-            7명 이상이면 번호를 나눠 받아 주세요.
+            7명 이상이면 레인마다 나눠 신청해 주세요.
           </JoinHead>
           <ul className="people-grid">
             {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((n) => (
@@ -274,10 +296,10 @@ export default function Join() {
       {step.at === 'check' && (
         <section className="join-page page-with-bar">
           <div className="page-stack">
-            <JoinHead titleRef={titleRef} title="이대로 번호를 받을까요?" side={leave}>
+            <JoinHead titleRef={titleRef} title="이대로 신청할까요?" side={leave}>
               {toCheck} 맞는지 봐 주세요.
               <br />
-              번호를 받으면 바꿀 수 없어요.
+              신청하면 바꿀 수 없어요.
             </JoinHead>
             {side.length > 0 && (
               <PickedLines
@@ -305,7 +327,7 @@ export default function Join() {
           <div className="action-bar join-bar">
             {failed && (
               <p className="action-reason join-failed" role="alert">
-                번호를 받지 못했어요. 한 번 더 눌러 보고, 그래도 안 되면 직원을 불러 주세요.
+                신청하지 못했어요. 한 번 더 눌러 보고, 그래도 안 되면 직원을 불러 주세요.
               </p>
             )}
             <button
@@ -315,21 +337,18 @@ export default function Join() {
             >
               이전
             </button>
-            <button type="button" className="button button--accent action-next" onClick={(e) => isFirstPress(e) && getNumber()}>
-              번호 받기
+            <button type="button" className="button button--accent action-next" onClick={(e) => isFirstPress(e) && apply()}>
+              신청하기
             </button>
           </div>
         </section>
       )}
 
-      {numbered?.status === 'waiting' && (
-        <NumberStep titleRef={titleRef} entry={numbered} onLeave={goHome} />
-      )}
-      {numbered && numbered.status !== 'waiting' && (
-        <NumberEnd
-          no={numbered.no}
-          cancelled={numbered.status === 'cancelled'}
-          target={<TeamScore setup={setup} kinds={known} raised={numbered.raised ?? 0} />}
+      {applied?.status === 'waiting' && <Applied titleRef={titleRef} entry={applied} onLeave={goHome} />}
+      {applied && applied.status !== 'waiting' && (
+        <AppliedEnd
+          entry={applied}
+          target={<TeamScore setup={setup} kinds={known} raised={applied.raised ?? 0} />}
           hidden={hidden.length > 0}
           onLeave={goHome}
         />
@@ -365,25 +384,29 @@ export default function Join() {
   )
 }
 
-/** 이 화면에서 방금 받은 번호. 새로고침해도 이동 기록에 남아 있다. 접수했거나 취소한 번호는 다시 보여 주지 않는다 */
-function numberGiven(state: AppState, moved: unknown) {
+/** 이 화면에서 방금 신청한 팀. 새로고침해도 이동 기록에 남아 있다. 접수했거나 취소한 팀은 다시 보여 주지 않는다 */
+function justApplied(state: AppState, moved: unknown) {
   const no = (moved as { no?: unknown } | null)?.no
   return state.entries.find((e) => e.no === no && e.status === 'waiting')
 }
 
 /**
- * 받은 번호. 번호, 달성 점수, 볼러마다 미션 이름만 한 화면에 담는다 [확정 2026-12-29].
- * 점수가 굳는 때와 뽑기권 사용 기한은 도전 전 규칙에서 알린다 (EventRules). 계속 누르던 손이 번호를 보기 전에 닫지 않게, 손을 멈춘 뒤부터 '처음으로'가 눌린다 */
-function NumberStep({ titleRef, entry, onLeave }: { titleRef: Ref<HTMLHeadingElement>; entry: Entry; onLeave: () => void }) {
+ * 신청한 뒤. 직원에게 말하라는 안내 [확정 2026-12-30], 달성 점수, 볼러마다 미션 이름만 한 화면에 담는다 [확정 2026-12-29].
+ * 크게 적은 인원과 시각은 직원 화면의 접수 대기에 있는 것과 같다. 같은 때에 신청한 팀이 여럿이어도 어느 팀인지 짚을 수 있게 [제안].
+ * 점수가 굳는 때와 기한은 도전 전 규칙에서 알린다 (EventRules). 계속 누르던 손이 안내를 보기 전에 닫지 않게, 손을 멈춘 뒤부터 '처음으로'가 눌린다 */
+function Applied({ titleRef, entry, onLeave }: { titleRef: Ref<HTMLHeadingElement>; entry: Entry; onLeave: () => void }) {
   const { settled, waitAgain } = useSettled(SETTLE_MS)
+  const showId = useId()
   return (
     <section className="join-page page-with-bar">
       <div className="page-stack">
         <div className="card join-number">
-          <h1 ref={titleRef} tabIndex={-1} className="join-title">
-            {entry.players.length === 1 ? '내 번호' : '우리 팀 번호'} <strong><span className="join-no">{entry.no}</span>번</strong>
+          <h1 ref={titleRef} tabIndex={-1} className="join-title" aria-describedby={showId}>
+            신청했어요 <BigName entry={entry} />
           </h1>
-          <p className="join-show">직원에게 이 번호를 보여 주세요.</p>
+          <p id={showId} className="join-show">
+            직원에게 말해 주세요.
+          </p>
         </div>
         <EntrySummary entry={entry} />
       </div>
@@ -402,27 +425,28 @@ function NumberStep({ titleRef, entry, onLeave }: { titleRef: Ref<HTMLHeadingEle
   )
 }
 
-/** 떠 있던 번호를 운영자용 화면에서 접수하거나 취소했을 때 */
-function NumberEnd({
-  no,
-  cancelled,
+/** 떠 있던 팀을 운영자용 화면에서 접수하거나 취소했을 때. 접수하면 이 팀을 부르는 레인 번호가 나온다 */
+function AppliedEnd({
+  entry,
   target,
   hidden,
   onLeave,
 }: {
-  no: number
-  cancelled: boolean
-  /** 이 번호로 넘어야 하는 점수 */
+  entry: Entry
+  /** 이 팀이 넘어야 하는 점수 */
   target: ReactNode
   /** 이 팀이 할 수 있는 히든 미션이 있는지 */
   hidden: boolean
   onLeave: () => void
 }) {
+  const { state } = useAppState()
+  const now = useNow()
+  const cancelled = entry.status === 'cancelled'
   return (
     <EndPage
-      no={no}
+      entry={entry}
       end={cancelled ? '취소됐어요' : '접수됐어요'}
-      show={cancelled ? '다시 도전하려면 번호를 새로 받아 주세요.' : '볼링을 마치면 여기서 ‘성공 인증하기’를 눌러 주세요.'}
+      show={cancelled ? cancelledText(state, entry, now) : '볼링을 마치면 여기서 ‘성공 인증하기’를 눌러 주세요.'}
       onLeave={onLeave}
     >
       {!cancelled && (
@@ -453,7 +477,7 @@ function HiddenFold({ missions }: { missions: readonly Mission[] }) {
   )
 }
 
-/** 번호를 받기 전 확인 화면에서 한 번만 보이는 히든 미션 안내. 보여 줄 미션이 없으면 칸도 없다 */
+/** 신청하기 전 확인 화면에서 한 번만 보이는 히든 미션 안내. 보여 줄 미션이 없으면 칸도 없다 */
 function HiddenCard({ missions }: { missions: readonly Mission[] }) {
   if (missions.length === 0) return null
   return (

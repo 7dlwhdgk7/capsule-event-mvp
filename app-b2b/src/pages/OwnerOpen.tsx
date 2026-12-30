@@ -7,12 +7,12 @@ import { TeamScores } from '../components/TeamScores'
 import { Sheet } from '../components/Sheet'
 import { isFirstPress } from '../components/press'
 import { useNow } from '../components/useNow'
-import { boxProblemText, setupProblemText } from '../components/problemText'
+import { blanksIn, boxProblemText, setupProblemText } from '../components/problemText'
 import { GRADES, countAll, countByGrade, findBoxProblems, fullRemaining } from '../domain/capsule'
 import { ticketsLeft } from '../domain/entry'
 import { canCancelOpen, cancelOpen, clearRecords, hasRecords, openEvent, restoreRecords } from '../domain/event'
 import { raisedScore } from '../domain/score'
-import { findSetupProblems, isValidScore } from '../domain/setup'
+import { findSetupProblems, isValidLanes, isValidScore } from '../domain/setup'
 import type { AppState, EventStatus, Mission } from '../domain/types'
 import { FROM_CHECK, ownerTitle } from '../ownerWork'
 import { ROUTES } from '../routes'
@@ -68,11 +68,11 @@ export default function OwnerOpen() {
   const boxReason = preparing ? boxProblemText(findBoxProblems(state.prizes), '이벤트를 열 수 있어요') : null
   const setupReason = setupProblemText(
     setupProblems.filter((p) => !('missionId' in p)),
-    setup.basePerPerson === 0,
+    blanksIn(setup),
   )
   const missionReason = setupProblemText(
     setupProblems.filter((p) => 'missionId' in p),
-    false,
+    blanksIn(setup),
   )
   const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason ?? missionReason)
   const canCancel = canCancelOpen(state)
@@ -255,6 +255,10 @@ export default function OwnerOpen() {
                 <dd>{setup.name.trim() || '적지 않았어요'}</dd>
               </div>
               <div>
+                <dt>레인 수</dt>
+                <dd>{setup.lanes === 0 ? '적지 않았어요' : `${count(setup.lanes)}개${isValidLanes(setup.lanes) ? '' : ' (쓸 수 없는 수예요)'}`}</dd>
+              </div>
+              <div>
                 <dt>시작 점수</dt>
                 <dd>
                   {isValidScore(setup.basePerPerson) ? (
@@ -330,7 +334,7 @@ export default function OwnerOpen() {
               <h2 id="open-clear-title" className="section-title">
                 연습 기록
               </h2>
-              <p>연습을 마치고 진짜 이벤트를 시작하기 전에 번호와 뽑기 기록을 지워요. 상품과 미션은 남아요.</p>
+              <p>연습을 마치고 진짜 이벤트를 시작하기 전에 신청과 뽑기 기록을 지워요. 상품과 미션은 남아요.</p>
               <button
                 type="button"
                 id="open-clear"
@@ -406,7 +410,7 @@ export default function OwnerOpen() {
           <p className="sheet-text">
             한 명이라도 뽑으면 수량을 바꿀 수 없어요.
             {cleared && ' 이벤트를 열면 앞에서 지운 기록은 되돌릴 수 없어요.'}
-            {/* 지운 기록이나 받은 번호가 있으면 이미 연습해 본 것이라 적지 않는다 [제안] */}
+            {/* 지운 기록이나 신청한 팀이 있으면 이미 연습해 본 것이라 적지 않는다 [제안] */}
             {!cleared && state.entries.length === 0 && (
               <span className="open-practice">
                 <span>연습으로 열어 봐도 돼요.</span> <span>연습 기록은 지우고 다시 열 수 있어요.</span>
@@ -428,7 +432,7 @@ export default function OwnerOpen() {
         <Sheet title="열기를 취소할까요?" still onClose={closeSheet}>
           <p className="sheet-text">
             준비 중으로 돌아가요. 상품과 수량을 고친 뒤 다시 열어 주세요.
-            {state.entries.length > 0 && ` 받은 번호 ${count(state.entries.length)}개는 그대로 남아요.`}
+            {state.entries.length > 0 && ` 신청 기록 ${count(state.entries.length)}개는 그대로 남아요.`}
           </p>
           <div className="sheet-actions">
             <button type="button" className="button button--accent" onClick={doCancel}>
@@ -463,16 +467,16 @@ export default function OwnerOpen() {
 const TOO_LATE = '그사이 볼러가 캡슐을 뽑아 열기를 취소하지 못했어요.'
 
 const NOTE: Record<EventStatus, string> = {
-  preparing: '볼러에게 보여 줄 내용을 마지막으로 확인해요. 열면 볼러용 화면에서 번호를 받고 뽑을 수 있어요.',
-  open: '이벤트가 열려 있어요. 이벤트 내용과 미션은 글자만 고칠 수 있어요.',
-  paused: '이벤트가 잠시 멈춰 있어요. 이벤트 내용과 미션은 글자만 고칠 수 있어요.',
+  preparing: '볼러에게 보여 줄 내용을 마지막으로 확인해요. 열면 볼러용 화면에서 신청하고 뽑을 수 있어요.',
+  open: '이벤트가 열려 있어요. 이벤트 내용과 미션은 글자와 레인 수만 고칠 수 있어요.',
+  paused: '이벤트가 잠시 멈춰 있어요. 이벤트 내용과 미션은 글자와 레인 수만 고칠 수 있어요.',
   'awaiting-round': '이번 회차가 끝났어요.',
 }
 
-/** 지우는 기록: "번호 3개와 뽑기 기록 5개". 모두 받침 없이 끝나므로 뒤에 '를', '가'를 붙인다 */
+/** 지우는 기록: "신청 기록 3개와 뽑기 기록 5개". 모두 받침 없이 끝나므로 뒤에 '를', '가'를 붙인다 */
 function recordsText({ entries, draws }: Pick<AppState, 'entries' | 'draws'>): string {
   const parts = [
-    entries.length > 0 && `번호 ${count(entries.length)}개`,
+    entries.length > 0 && `신청 기록 ${count(entries.length)}개`,
     draws.length > 0 && `뽑기 기록 ${count(draws.length)}개`,
   ].filter(Boolean)
   return parts.length > 0 ? parts.join('와 ') : '회차'

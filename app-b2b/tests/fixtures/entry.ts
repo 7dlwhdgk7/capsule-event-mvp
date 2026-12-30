@@ -14,6 +14,7 @@ const mission = (id: string, name: string, kind: Mission['kind']): Mission => ({
 
 export const SETUP: EventSetup = {
   name: '연습 이벤트',
+  lanes: 60,
   scoreGuide: '2게임 합산 1인당 350점 이상',
   basePerPerson: 350,
   baseDraws: 2,
@@ -34,6 +35,7 @@ export const SETUP: EventSetup = {
   notice: '',
 }
 
+/** 팀이 신청한 시각. 한국 시각으로 2026년 12월 16일 오후 6시 */
 export const NOW = '2026-12-16T09:00:00.000Z'
 
 /** 이 구성으로 1회차를 연 이벤트. 접수는 없음 */

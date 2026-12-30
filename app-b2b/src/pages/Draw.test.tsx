@@ -13,7 +13,18 @@ import { openWindow, sync } from '../../tests/windows'
 import { SETTLE_MS } from '../components/useSettled'
 import { countAll } from '../domain/capsule'
 import { openNextRound } from '../domain/event'
-import { acceptEntry, addEntry, closeResult, drawForEntry, judgeAndStart, startDrawing } from '../domain/entry'
+import {
+  acceptEntry,
+  addEntry,
+  closeResult,
+  drawForEntry,
+  drawRest,
+  judgeAndStart,
+  judgeEntry,
+  moveLane,
+  startDrawing,
+} from '../domain/entry'
+import { givePrizes } from '../domain/payout'
 import type { AppState, Prize } from '../domain/types'
 import { TRAY_POUR_MS, TRAY_SPREAD_MS } from '../effects/CapsuleTray'
 import { CHEER_MS, JACKPOT_PIECES, TRAY_PIECES, WIN_PIECES } from '../effects/confetti'
@@ -25,14 +36,12 @@ import trayCss from '../effects/tray.css?raw'
 import { TRAY_OPEN_MS } from '../effects/useTray'
 import winCss from '../effects/win.css?raw'
 import indexCss from '../index.css?raw'
+import { IN_USE_KEY } from '../storage/inUse'
 import { STORAGE_KEY, saveState } from '../storage/store'
-
-const START = Date.UTC(2026, 11, 21, 9, 0)
 
 beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers()
-  vi.setSystemTime(START)
   // 따로 정하지 않으면 목록 맨 끝 상품(4등 총점 + 핸디)이 나온다
   vi.spyOn(Math, 'random').mockImplementation(pickLast)
 })
@@ -43,13 +52,15 @@ afterEach(() => {
 })
 
 const PASS = { passed: true, succeeded: [[]], teamSucceeded: [] }
-/** 혼자 온 볼러가 tickets 장을 받아 뽑는 중. 번호는 앞에 온 팀 다음 */
-function drawing(tickets: number, prizes: readonly Prize[] = PRIZES_500, state?: AppState): AppState {
+/** 혼자 온 볼러가 tickets 장을 받아 뽑는 중. 따로 정하지 않으면 첫 팀은 11번 레인, 다음 팀은 12번 레인에서 쳤다 */
+function drawing(tickets: number, prizes: readonly Prize[] = PRIZES_500, state?: AppState, lane?: number): AppState {
   const setup = { ...SETUP, baseDraws: tickets }
   const added = addEntry(state ? { ...state, setup } : openEvent(prizes, setup), [[]], NOW)!
   const no = added.entries.at(-1)!.no
-  return judgeAndStart(acceptEntry(added, no)!, no, PASS)!
+  return judgeAndStart(acceptEntry(added, no, lane ?? no + 10)!, no, PASS)!
 }
+/** 같은 레인에서 친 다른 팀(2명)이 신청한 시각: 오후 6:05 */
+const LATER = '2026-12-16T09:05:00.000Z'
 
 let go: (to: string) => void
 function Go() {
@@ -196,9 +207,9 @@ const LAST = '총점 + 핸디'
 const FIRST = PRIZES_500[0].name
 
 describe('뽑는 중', () => {
-  it('뽑기 전에는 번호, 남은 장수, 기계, 누르는 방법이 보이고, 남은 캡슐과 뽑은 상품은 접혀 있다 [확정 2026-12-22]', () => {
+  it('뽑기 전에는 레인 번호, 남은 장수, 기계, 누르는 방법이 보이고, 남은 캡슐과 뽑은 상품은 접혀 있다 [확정 2026-12-22]', () => {
     show(drawing(4))
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(tickets()).toBe('남은 뽑기 4장')
     expect(machine()).toHaveClass('gacha--ready')
     // 레버는 '한 장 뽑기'와 같은 일을 하므로 화면 읽기 프로그램에는 버튼만 읽어 준다
@@ -254,7 +265,7 @@ describe('뽑는 중', () => {
     open('/')
     unfold()
     wait(SETTLE_MS)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(tickets()).toBe('남은 뽑기 2장')
     expect([latest(), list(), rows()]).toEqual(before)
     drawOne()
@@ -292,6 +303,33 @@ describe('뽑는 중', () => {
     show(drawing(3, [first, ...named(17)]))
     drawOne()
     expect(document.querySelector(small)).toHaveTextContent('가'.repeat(17))
+  })
+
+  it('제목에는 이 팀이 친 레인 번호를 적는다. 그 레인에 남아 있던 앞 팀을 취소했으면 신청한 시각은 적지 않는다', () => {
+    // 말없이 돌아간 2명이 볼링 중으로 남아 있던 17번 레인에 이 팀을 접수했다
+    const left = acceptEntry(addEntry(openEvent(), [[], []], NOW)!, 1, 17)!
+    show(drawing(2, PRIZES_500, left, 17))
+    expect(entry(1)).toMatchObject({ status: 'cancelled', lane: 17 })
+    expect(title()).toBe('17번 레인 캡슐 뽑기')
+    pour()
+    expect(title()).toBe('17번 레인 캡슐 뽑기')
+    press(OPEN_ALL)
+    toResult()
+    expect(title()).toBe('뽑기를 마쳤어요 17번 레인')
+  })
+
+  it('같은 레인에서 친 다른 팀에 할 일이 남았으면 뽑는 화면의 제목에도 신청한 시각과 몇 명인지 적는다', () => {
+    show(acceptEntry(addEntry(drawing(4, PRIZES_500, undefined, 17), [[], []], LATER)!, 2, 17)!)
+    expect(title()).toBe('17번 레인 캡슐 뽑기 오후 6:00에 신청한 1명')
+    pour()
+    expect(title()).toBe('17번 레인 캡슐 뽑기 오후 6:00에 신청한 1명')
+  })
+
+  it('뽑는 사이에 다음 팀을 그 레인에 접수해도 제목은 그대로다. 줄이 늘면 기계와 버튼이 손가락 밑에서 밀린다', () => {
+    show(drawing(4, PRIZES_500, undefined, 17))
+    drawOne()
+    otherSaves(acceptEntry(addEntry(saved(), [[], []], LATER)!, 2, 17))
+    expect(title()).toBe('17번 레인 캡슐 뽑기')
   })
 })
 
@@ -749,7 +787,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     press(REST)
     wait(SHAKE)
     expect(screen.getByText('캡슐 4개가 나왔어요')).toBeInTheDocument()
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(tickets()).toBe('남은 뽑기 0장')
     expect(tray()).toEqual(['닫힘', '닫힘', '닫힘', '닫힘'])
     // 떨어지는 동안에는 누르라고 하지 않는다
@@ -800,9 +838,9 @@ describe('여러 장 뽑기 (Task 15)', () => {
     expect(button('모두 열었어요')).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('곧 뽑은 상품을 모아서 보여 드려요.')).toBeInTheDocument()
     wait(LAST_CARD - 100)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     wait(100)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(list()).toEqual([`1등 ${FIRST}`, `4등 ${LAST} 3개`])
   })
 
@@ -1008,7 +1046,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     press('1번째 캡슐 열기')
     first.unmount()
     open()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(list()).toEqual([`4등 ${LAST} 4개`])
   })
 
@@ -1031,7 +1069,7 @@ describe('여러 장 뽑기 (Task 15)', () => {
     press(OPEN_ALL)
     expect(tray()).not.toContain('닫힘')
     wait(LAST_CARD)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
   })
 })
 
@@ -1208,7 +1246,7 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
       ([4, 1, 2, 3] as const).map((g) => planned(TRAY_PIECES[g])),
     )
     toResult()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(jackpot()).toBeNull()
   })
 
@@ -1220,9 +1258,9 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
     expect(said()).toBe(`2번째 캡슐, 1등 ${FIRST}. 캡슐을 모두 열었어요.`)
     wait(FIREWORKS - 200)
     expect(jackpot()).toBeInTheDocument()
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     wait(200)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
   })
 
   it("손으로 1등을 열어 축하하는 중에 '모두 열기'를 누르면, 축하가 끝난 뒤 이어서 연다", () => {
@@ -1312,9 +1350,9 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
     wait(500)
     press(OPEN)
     wait(CHEER + LAST_CARD - 100)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     wait(100)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
   })
 
   it('동작 줄이기로 한꺼번에 열면 1등만 “대박!” 뒤에 나오고, 1.5초 뒤 결과 화면으로 간다', () => {
@@ -1331,7 +1369,7 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
     expect(jackpot()).toBeNull()
     expect(said()).toBe(`2번째 캡슐, 1등 ${FIRST}. 캡슐을 모두 열었어요.`)
     wait(LAST_CARD)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
   })
 
   it('이펙트는 누르는 것을 막지 않고, 상품 이름과 버튼을 가리지 않는다', () => {
@@ -1369,13 +1407,13 @@ describe('등급별 당첨 이펙트 (Task 16)', () => {
 })
 
 describe('뽑기를 마친 뒤', () => {
-  it('4장을 하나씩 뽑으면 남은 캡슐은 496개고, 번호와 상품 4개가 보인다. 같은 상품은 개수로 묶는다 [확정 2026-12-29]', () => {
+  it('4장을 하나씩 뽑으면 남은 캡슐은 496개고, 레인 번호와 상품 4개가 보인다. 같은 상품은 개수로 묶는다 [확정 2026-12-29]', () => {
     show(drawing(4))
     for (let i = 0; i < 3; i++) drawOne()
     drawLast()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
-    expect(screen.getByText('직원에게 번호를 말하고 상품을 받으세요.')).toBeInTheDocument()
+    expect(screen.getByText('직원에게 레인 번호를 말하고 상품을 받으세요.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '뽑은 상품 4개' })).toBeInTheDocument()
     expect(list()).toEqual([`4등 ${LAST} 4개`])
     expect(big()).toEqual([])
@@ -1395,7 +1433,7 @@ describe('뽑기를 마친 뒤', () => {
       saveState(state)
     }
     open()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(list().map((text) => text?.slice(0, 2))).toEqual(['1등', '2등', '3등', '4등'])
     expect(list()[0]).toBe(`1등 ${FIRST}`)
     expect(big()).toEqual([`1등 ${FIRST}`])
@@ -1408,7 +1446,10 @@ describe('뽑기를 마친 뒤', () => {
     drawOne()
     const save = vi.spyOn(Storage.prototype, 'setItem')
     press('남은 3장 한꺼번에 뽑기')
-    expect(save.mock.calls.filter(([key]) => key === STORAGE_KEY)).toHaveLength(1)
+    // 캡슐을 여는 중이라고 먼저 알린다. 뽑은 기록이 먼저 가면 운영자 화면에 상품이 잠깐 드러난다
+    const keys = save.mock.calls.map(([key]) => key)
+    expect(keys.filter((key) => key === STORAGE_KEY)).toHaveLength(1)
+    expect(keys.slice(0, 2)).toEqual([IN_USE_KEY, STORAGE_KEY])
     // 캡슐이 쏟아지기 전에 기계가 잠깐 흔들린다. 캡슐 하나가 나오지는 않는다
     expect(machine()).toHaveClass('gacha--running')
     expect(document.querySelector('.gacha-capsule')).toBeNull()
@@ -1420,7 +1461,7 @@ describe('뽑기를 마친 뒤', () => {
     expect(tray()).toHaveLength(3)
     press(OPEN_ALL)
     wait(3 * POP + LAST_CARD)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(list()).toEqual([`4등 ${LAST} 4개`])
     expect(entry(1)).toMatchObject({ status: 'done', drawn: 4 })
     expect(saved().draws.map((d) => d.id)).toEqual(['1-1', '1-2', '1-3', '1-4'])
@@ -1435,28 +1476,28 @@ describe('뽑기를 마친 뒤', () => {
     wait(STOP + 60_000)
     press(OPEN)
     wait(CARD)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(latest()).toContain(LAST)
     expect(screen.getByText('곧 뽑은 상품을 모아서 보여 드려요.')).toBeInTheDocument()
     wait(LAST_CARD - 100)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(button(ONE)).toHaveAttribute('aria-disabled', 'true')
     wait(100)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
   })
 
   it("'처음으로'를 누를 때까지 남는다. 새로고침해도, 다른 주소로 가도 결과가 보인다", () => {
     const first = show(drawing(2))
     drawAll()
     act(() => vi.advanceTimersByTime(60 * 60_000))
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     first.unmount()
     open('/')
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     act(() => go('/join'))
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     act(() => go('/staff'))
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
 
     wait(1500)
     press('처음으로')
@@ -1479,7 +1520,7 @@ describe('뽑기를 마친 뒤', () => {
     }
     wait(1400)
     press('처음으로')
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     wait(1400)
     expect(button('처음으로')).toHaveAttribute('aria-disabled', 'true')
     wait(100)
@@ -1496,30 +1537,30 @@ describe('뽑기를 마친 뒤', () => {
       tap(/뽑기$|^처음으로$/, i)
       wait(300)
     }
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     wait(700)
     tap('처음으로', 1)
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     wait(1500)
     tap('처음으로', 1)
     expect(title()).toBe('연습 이벤트')
   })
 
-  it('결과가 떠 있어도 운영자가 다음 번호를 시작하면 화면이 저절로 다음 팀으로 바뀐다', () => {
+  it('결과가 떠 있어도 운영자가 다음 팀을 시작하면 화면이 저절로 다음 팀으로 바뀐다', () => {
     show(drawing(1))
     drawLast()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     otherSaves(drawing(3, PRIZES_500, saved()))
     // 다음 팀의 뽑기권부터 알린다 [확정 2026-12-29]
-    expect(title()).toBe('2번 성공 확인 뽑기권 3장')
+    expect(title()).toBe('12번 레인 성공 확인 뽑기권 3장')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     // '처음으로'를 누르려던 손이 막 바뀐 화면을 읽기도 전에 넘기지 않는다
     expect(button('뽑으러 가기')).toHaveAttribute('aria-disabled', 'true')
     press('뽑으러 가기')
-    expect(title()).toBe('2번 성공 확인 뽑기권 3장')
+    expect(title()).toBe('12번 레인 성공 확인 뽑기권 3장')
     wait(SETTLE_MS)
     press('뽑으러 가기')
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('12번 레인 캡슐 뽑기')
     // 한 번 더 누른 손이 뽑기권을 쓰지 않게 0.5초를 더 기다린다
     press(ONE)
     expect(entry(2)?.drawn).toBe(0)
@@ -1528,12 +1569,12 @@ describe('뽑기를 마친 뒤', () => {
     expect(entry(2)?.drawn).toBe(1)
   })
 
-  it('이미 뽑던 번호를 이어서 시작하면 뽑기권 안내 없이 바로 뽑기 화면이고, 잠깐 동안은 눌리지 않는다', () => {
+  it('이미 뽑던 팀을 이어서 시작하면 뽑기권 안내 없이 바로 뽑기 화면이고, 잠깐 동안은 눌리지 않는다', () => {
     show(drawing(1))
     drawLast()
-    // 앞에서 1장을 뽑고 멈췄던 2번을 이어서 시작했다
+    // 앞에서 1장을 뽑고 멈췄던 12번 레인 팀을 이어서 시작했다
     otherSaves(drawForEntry(drawing(3, PRIZES_500, saved()), NOW)!)
-    expect(title()).toBe('2번 캡슐 뽑기')
+    expect(title()).toBe('12번 레인 캡슐 뽑기')
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     expect(button(ONE)).toHaveAttribute('aria-disabled', 'true')
     press(ONE)
@@ -1542,10 +1583,40 @@ describe('뽑기를 마친 뒤', () => {
     press(ONE)
     expect(entry(2)?.drawn).toBe(2)
   })
+
+  it('같은 레인에서 친 다른 팀에 할 일이 남은 동안에는 제목에 신청한 시각과 몇 명인지도 적는다', () => {
+    const alone = '뽑기를 마쳤어요 17번 레인'
+    const shared = '뽑기를 마쳤어요 17번 레인 오후 6:00에 신청한 1명'
+    show(drawing(1, PRIZES_500, undefined, 17))
+    drawLast()
+    expect(title()).toBe(alone)
+    // 뒤에 신청한 2명이 접수를 기다리다가 18번 레인에서 치기 시작했고, 비어 있는 17번 레인으로 옮겼다
+    otherSaves(addEntry(saved(), [[], []], LATER))
+    expect(title()).toBe(alone)
+    otherSaves(acceptEntry(saved(), 2, 18))
+    expect(title()).toBe(alone)
+    otherSaves(moveLane(saved(), 2, 17))
+    expect(title()).toBe(shared)
+    // 볼링을 마치고 뽑기를 기다린다
+    otherSaves(judgeEntry(saved(), 2, { ...PASS, succeeded: [[], []] }))
+    expect(title()).toBe(shared)
+    // 2명이 뽑는다. 앞의 1명은 뽑은 상품을 아직 받지 않았다
+    otherSaves(startDrawing(saved(), 2))
+    wait(SETTLE_MS)
+    toDraw()
+    drawAll()
+    expect(title()).toBe('뽑기를 마쳤어요 17번 레인 오후 6:05에 신청한 2명')
+    otherSaves(givePrizes(saved(), 1, NOW))
+    expect(title()).toBe(alone)
+  })
 })
 
 describe('1등이 모두 나왔을 때', () => {
-  it('마지막 1등이 나오면 멈추고, 남은 장수를 번호에 보관했다고 알린다', () => {
+  /** 보관 안내. words 는 새 회차가 열리면 직원에게 할 말 */
+  const kept = (words: string) =>
+    `남은 뽑기 2장은 보관했어요. 새 회차가 열리면 직원에게 ‘${words}’이라고 말하고 이어서 뽑으세요. 신청한 날 영업이 끝날 때까지만 쓸 수 있어요.`
+
+  it('마지막 1등이 나오면 멈추고, 남은 장수를 보관했다고 알린다', () => {
     show(drawing(5, PRIZES_10))
     vi.mocked(Math.random).mockImplementation(pickFirst)
     press(REST)
@@ -1557,9 +1628,9 @@ describe('1등이 모두 나왔을 때', () => {
     expect(tickets()).toBe('남은 뽑기 2장')
     press(OPEN_ALL)
     toResult()
-    expect(title()).toBe('1등이 모두 나왔어요 1번')
-    expect(screen.getByText(/남은 뽑기 2장은 1번으로 보관했어요.*받은 날 영업이 끝날 때까지만 쓸 수 있어요\.$/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(/^남은 뽑기 2장은 1번으로 보관했어요.*1등 볼 1등 가방 2개$/)
+    expect(title()).toBe('1등이 모두 나왔어요 11번 레인')
+    expect(screen.getByText(kept('11번 레인, 오후 6:00 신청'))).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleDescription(`${kept('11번 레인, 오후 6:00 신청')} 1등 볼 1등 가방 2개`)
     expect(big()).toEqual(['1등 볼', '1등 가방 2개'])
     expect(saved().status).toBe('awaiting-round')
     expect(entry(1)).toMatchObject({ status: 'ready', drawn: 3, awarded: 5 })
@@ -1581,7 +1652,7 @@ describe('1등이 모두 나왔을 때', () => {
     wait(STOP)
     press(OPEN)
     wait(CARD + CHEER)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(latest()).toBe('1등 3번째 캡슐가방남은 뽑기 2장')
     wait(NEXT)
     press(REST)
@@ -1589,19 +1660,39 @@ describe('1등이 모두 나왔을 때', () => {
     expect(entry(1)?.drawn).toBe(3)
     // 폭죽이 끝난 뒤 새 회차 안내로 이어진다
     wait(FIREWORKS - NEXT - 100)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(jackpot()).toBeInTheDocument()
     wait(100)
     expect(jackpot()).toBeNull()
-    expect(title()).toBe('1등이 모두 나왔어요 1번')
+    expect(title()).toBe('1등이 모두 나왔어요 11번 레인')
     expect(big()).toEqual(['1등 볼', '1등 가방 2개'])
+  })
+
+  it('기다리는 동안 그 레인을 다른 팀이 쓰면 제목에도 신청한 시각과 몇 명인지 적고, 직원에게 할 말은 그대로다', () => {
+    show(addEntry(drawing(5, PRIZES_10, undefined, 17), [[], []], LATER)!)
+    vi.mocked(Math.random).mockImplementation(pickFirst)
+    drawAll()
+    expect(title()).toBe('1등이 모두 나왔어요 17번 레인')
+    expect(screen.getByText(kept('17번 레인, 오후 6:00 신청'))).toBeInTheDocument()
+    // 앞서 신청하고 기다리던 2명을 비어 있는 17번 레인에 접수했다
+    otherSaves(acceptEntry(saved(), 2, 17))
+    expect(title()).toBe('1등이 모두 나왔어요 17번 레인 오후 6:00에 신청한 1명')
+    expect(screen.getByText(kept('17번 레인, 오후 6:00 신청'))).toBeInTheDocument()
+  })
+
+  it('레인이 없는 예전 기록(2026-12-30 전에 접수한 팀)은 레인 번호 대신 몇 명인지로 부른다', () => {
+    const state = drawRest(drawing(5, PRIZES_10), NOW, pickFirst)!
+    const { lane: _, ...old } = state.entries[0]
+    show({ ...state, entries: [old] })
+    expect(title()).toBe('1등이 모두 나왔어요 1명 · 오후 6:00')
+    expect(screen.getByText(kept('1명, 오후 6:00 신청'))).toBeInTheDocument()
   })
 
   it('새 회차에서 이어 뽑으면 앞에 뽑은 상품 다음부터 이어진다', () => {
     let state = drawing(4, PRIZES_10)
     for (let i = 0; i < 3; i++) state = drawForEntry(state, NOW, pickFirst)!
     show(startDrawing(openNextRound(state)!, 1)!)
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
     expect(capsules()).toContain('제2회차 남은 캡슐 10/10')
     // 지난 회차에서 뽑은 상품은 목록에만 있고, 방금 나온 것처럼 기계 앞에 띄우지 않는다
     expect(latest()).toBe('')
@@ -1609,7 +1700,7 @@ describe('1등이 모두 나왔을 때', () => {
     unfold()
     expect(list()).toHaveLength(3)
     drawLast()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(list()).toEqual(['1등 볼', '1등 가방 2개', '4등 스낵 1개'])
   })
 
@@ -1617,7 +1708,7 @@ describe('1등이 모두 나왔을 때', () => {
     show(drawing(3, PRIZES_10))
     vi.mocked(Math.random).mockImplementation(pickFirst)
     drawAll()
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(screen.queryByText(/보관했어요/)).not.toBeInTheDocument()
   })
 })
@@ -1665,7 +1756,7 @@ describe('저장하지 못할 때', () => {
     wait(1500)
     const broken = breakStorage()
     press('처음으로')
-    expect(title()).toBe('뽑기를 마쳤어요 1번')
+    expect(title()).toBe('뽑기를 마쳤어요 11번 레인')
     expect(screen.getByText(/저장하지 못해 닫지 않았어요/)).toHaveAttribute('role', 'alert')
     broken.mockRestore()
     press('다시 저장하기')

@@ -14,7 +14,7 @@ export function PickedLines({
   /** 볼러마다 고른 남자·여자·프로. 묻지 않은 팀은 undefined */
   kinds: readonly (PlayerKind | undefined)[]
   side: readonly Mission[]
-  /** 있으면 오른쪽에 '미션 고치기'. 번호를 받은 뒤에는 고칠 수 없다 */
+  /** 있으면 오른쪽에 '미션 고치기'. 신청한 뒤에는 고칠 수 없다 */
   onFix?: (player: number) => void
 }) {
   return (

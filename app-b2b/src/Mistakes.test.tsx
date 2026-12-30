@@ -1,4 +1,4 @@
-// Task 17 완료 확인: 새로고침, 뒤로 가기, 계속 두드리기에도 번호와 기록이 틀어지지 않는다 (PRD_B2B 5.7~5.9).
+// Task 17 완료 확인: 새로고침, 뒤로 가기, 계속 두드리기에도 신청과 기록이 틀어지지 않는다 (PRD_B2B 5.7~5.9).
 // 실제 앱과 같은 라우터(HashRouter)로 띄우고, 새로고침은 화면을 내렸다가 같은 이동 기록으로 다시 띄워 흉내 낸다.
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
@@ -18,8 +18,8 @@ import { STORAGE_KEY, saveState } from './storage/store'
 
 const OPEN = openEvent(PRIZES_500, SETUP)
 const PASS = { passed: true, succeeded: [[]], teamSucceeded: [] }
-/** 1번(1명)이 접수를 마치고 볼링 중 */
-const BOWLING = acceptEntry(addEntry(OPEN, [['double']], NOW)!, 1)!
+/** 1명이 접수를 마치고 11번 레인에서 볼링 중. 앱 안의 신청 번호(no)는 1이다 */
+const BOWLING = acceptEntry(addEntry(OPEN, [['double']], NOW)!, 1, 11)!
 
 const app = () =>
   render(
@@ -69,41 +69,42 @@ afterEach(() => {
 })
 
 describe('새로고침', () => {
-  const getNumber = (people: string) => {
+  const signUp = (people: string) => {
     press(people)
     press('더블 스타트')
     for (let i = 1; i < Number(people[0]); i++) press(`볼러 ${i + 1} 고르기`)
     press(/^고른 내용 확인$|^고르지 않고 넘어가기$/)
-    press('번호 받기')
+    press('신청하기')
   }
 
-  it('받은 번호와 고른 미션이 다시 나온다. 번호를 하나 더 받지 않는다', () => {
+  it('신청한 화면과 고른 미션이 다시 나온다. 한 번 더 신청하지 않는다', () => {
     const before = show(OPEN, '/join')
-    getNumber('2명')
-    expect(title()).toBe('우리 팀 번호 1번')
+    signUp('2명')
+    expect(title()).toBe('신청했어요 2명 · 오후 6:10')
     before.unmount()
 
     app()
-    expect(title()).toBe('우리 팀 번호 1번')
+    expect(title()).toBe('신청했어요 2명 · 오후 6:10')
     expect(screen.getByRole('region', { name: '달성 점수와 고른 미션' })).toHaveTextContent(/볼러 1더블 스타트/)
     expect(saved().entries).toHaveLength(1)
   })
 
-  it('그사이 이벤트를 멈추고 규칙을 바꿨어도, 받은 번호에는 받을 때의 점수와 미션이 나온다', () => {
+  it('그사이 이벤트를 멈추고 규칙을 바꿨어도, 신청한 화면에는 신청할 때의 점수와 미션이 나온다', () => {
     const before = show(OPEN, '/join')
-    getNumber('1명')
+    signUp('1명')
     before.unmount()
     const missions = SETUP.missions.filter((m) => m.id !== 'double')
     expect(saveState(changeSetup(cancelOpen(saved())!, { ...SETUP, basePerPerson: 400, missions }))).toBe(true)
 
     app()
-    expect(title()).toBe('내 번호 1번')
+    expect(title()).toBe('신청했어요 1명 · 오후 6:10')
+    expect(saved().entries).toHaveLength(1)
     expect(screen.getByRole('region', { name: '달성 점수와 고른 미션' })).toHaveTextContent(/ 350점 이상고른 미션더블 스타트$/)
   })
 
-  it("'처음으로'를 누르면 앞 팀의 번호는 다시 나오지 않는다", () => {
+  it("'처음으로'를 누르면 앞 팀이 신청한 화면은 다시 나오지 않는다", () => {
     const before = show(OPEN, '/join')
-    getNumber('1명')
+    signUp('1명')
     wait(SETTLE_MS)
     press('처음으로')
     press('도전하기')
@@ -115,11 +116,11 @@ describe('새로고침', () => {
     expect(title()).toBe('도전하기 전에 확인해 주세요')
   })
 
-  it('직원이 이미 접수한 번호는 다시 보여 주지 않는다', () => {
+  it('직원이 이미 접수한 신청은 다시 보여 주지 않는다', () => {
     const before = show(OPEN, '/join')
-    getNumber('1명')
+    signUp('1명')
     before.unmount()
-    saveState(acceptEntry(saved(), 1)!)
+    saveState(acceptEntry(saved(), 1, 11)!)
 
     app()
     expect(title()).toBe('도전하기 전에 확인해 주세요')
@@ -130,7 +131,7 @@ describe('새로고침', () => {
     fireEvent.click(screen.getByRole('radio', { name: '통과' }))
     press('2장 저장하기')
     wait(100)
-    expect(screen.getByRole('status')).toHaveTextContent('1번의 뽑기권 2장을 저장했어요.')
+    expect(screen.getByRole('status')).toHaveTextContent('11번 레인의 뽑기권 2장을 저장했어요.')
     before.unmount()
 
     app()
@@ -148,12 +149,13 @@ describe('계속 두드리기 (태블릿)', () => {
     ['1초 간격으로 세 번', [0, 1000, 2000]],
     // 버려진 누름도 손을 멈춘 것이 아니다. 마지막에 누른 때부터 다시 1.5초를 센다
     ['0.3초마다 여섯 번, 0.5초 쉬고 한 번', [0, 300, 600, 900, 1200, 1500, 2000]],
-  ])("'번호 받기'를 %s 눌러도 번호가 그대로 보인다", (_, times) => {
+  ])("'신청하기'를 %s 눌러도 한 번만 신청하고, 신청한 화면이 그대로 보인다", (_, times) => {
     show(OPEN, '/join')
     press('1명')
     press('고르지 않고 넘어가기')
     tapAt(times)
-    expect(title()).toBe('내 번호 1번')
+    expect(title()).toBe('신청했어요 1명 · 오후 6:10')
+    expect(saved().entries).toHaveLength(1)
     expect(button('처음으로')).toHaveAttribute('aria-disabled', 'true')
     wait(SETTLE_MS)
     expect(button('처음으로')).not.toHaveAttribute('aria-disabled')
@@ -161,7 +163,7 @@ describe('계속 두드리기 (태블릿)', () => {
     expect(title()).toBe('연습 이벤트')
   })
 
-  it('다음 볼러의 차례를 건너뛰고 번호까지 받아 버리지 않는다', () => {
+  it('다음 볼러의 차례를 건너뛰고 신청까지 해 버리지 않는다', () => {
     show(OPEN, '/join')
     press('2명')
     press('더블 스타트')
@@ -181,22 +183,25 @@ describe('계속 두드리기 (태블릿)', () => {
 
   it("뽑기 대기의 '뽑기 시작'을 세 번 눌러도 그 자리에 나온 '뽑기 대기로 되돌리기'는 눌리지 않는다", () => {
     show(judgeEntry(BOWLING, 1, PASS)!, '/staff')
-    const start = button('1번 2장 뽑기 시작')
+    const start = button('11번 레인 2장 뽑기 시작')
     tapAt([0, 200, 400], () => (start.isConnected ? start : button('뽑기 대기로 되돌리기')))
     expect(title()).toBe('직원 화면')
     expect(saved().entries[0]).toMatchObject({ status: 'drawing', awarded: 2, drawn: 0, voided: 0 })
   })
 
-  it('확인 창을 읽기 전에 취소되지 않는다', () => {
-    show(pauseEvent(judgeEntry(BOWLING, 1, PASS)!)!, '/staff')
+  it('확인 창을 읽기 전에 영업이 끝나 뽑기권이 취소되지 않고, 읽고 나서 누르면 끝난다', () => {
+    const state = pauseEvent(judgeEntry(BOWLING, 1, PASS)!)!
+    show(state, '/staff')
     fireEvent.click(button('영업을 끝낼 때'))
     const target = () => {
       const dialog = document.querySelector<HTMLElement>('dialog[open]')
-      return dialog ? within(dialog).getByRole('button', { name: '2장 취소하기' }) : button('남은 뽑기권 2장 모두 취소')
+      return within(dialog ?? document.body).getByRole('button', { name: '영업 끝내기' })
     }
     tapAt([0, 200, 400, 600], target)
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(saved().entries[0]).toMatchObject({ status: 'ready', voided: 0 })
+    expect(screen.getByRole('dialog', { name: '영업을 끝낼까요?' })).toBeInTheDocument()
+    expect(saved()).toEqual(state)
+    tapAt([2000], target)
+    expect(saved().entries[0]).toMatchObject({ status: 'done', voided: 2 })
   })
 
   it('지급을 취소한 상품이 다시 지급한 것으로 바뀌지 않는다', () => {
@@ -248,7 +253,12 @@ describe('계속 두드리기 (태블릿)', () => {
 
 describe('기기의 뒤로 가기', () => {
   let stop = () => {}
-  beforeEach(() => vi.useRealTimers())
+  beforeEach(() => {
+    // 진짜 시계로 기다리되 날짜만 멈춰 둔다. 실제 날짜로 돌리면 치고 있는 팀을 어제 남은 팀으로 보고 저절로 정리한다
+    const now = Date.now()
+    vi.useRealTimers()
+    vi.setSystemTime(now)
+  })
   afterEach(() => stop())
   /** 뒤로 가기를 누르고, 앞으로 되돌아올 때까지 기다린다 */
   const goBack = async () => {
@@ -260,7 +270,7 @@ describe('기기의 뒤로 가기', () => {
     window.removeEventListener('popstate', watch, { capture: true })
   }
 
-  it('여러 번 눌러도 고르던 화면과 고른 미션이 그대로 있고, 이어서 번호를 받는다', async () => {
+  it('여러 번 눌러도 고르던 화면과 고른 미션이 그대로 있고, 이어서 신청한다', async () => {
     stop = stayInApp(true)
     show(OPEN, '/')
     press('도전하기')
@@ -275,21 +285,21 @@ describe('기기의 뒤로 가기', () => {
       expect(title()).toBe('볼러 2 / 2명')
     }
     press('고르지 않고 넘어가기')
-    press('번호 받기')
-    expect(saved().entries[0].players.map((p) => p.picks)).toEqual([['double'], []])
+    press('신청하기')
+    expect(saved().entries.map((e) => e.players.map((p) => p.picks))).toEqual([[['double'], []]])
     await goBack()
-    expect(title()).toBe('우리 팀 번호 1번')
-    // 화면이 바뀐 것이 아니므로 키보드와 화면 읽기 위치도 번호에 그대로 있다
+    expect(title()).toBe('신청했어요 2명 · 오후 6:10')
+    // 화면이 바뀐 것이 아니므로 키보드와 화면 읽기 위치도 제목에 그대로 있다
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
-  it('새로고침한 번호 화면을 누르고 다시 새로고침해도 번호가 나온다. 자리는 처음 누를 때 한 번만 만든다', () => {
+  it('신청한 화면을 새로고침해 누르고 다시 새로고침해도 그 화면이 나온다. 자리는 처음 누를 때 한 번만 만든다', () => {
     stop = stayInApp(true)
     const push = vi.spyOn(window.history, 'pushState')
     show(OPEN, '/join')
     press('1명')
     press('고르지 않고 넘어가기')
-    press('번호 받기')
+    press('신청하기')
     expect(push).toHaveBeenCalledTimes(1)
     cleanup()
     stop()
@@ -301,18 +311,19 @@ describe('기기의 뒤로 가기', () => {
     cleanup()
 
     app()
-    expect(title()).toBe('내 번호 1번')
+    expect(title()).toBe('신청했어요 1명 · 오후 6:10')
+    expect(saved().entries).toHaveLength(1)
   })
 
   it('뽑는 중에도 뽑기 화면이 그대로 있다', async () => {
     stop = stayInApp(true)
     show(judgeAndStart(BOWLING, 1, PASS)!, '/draw')
     await goBack()
-    expect(title()).toMatch(/^1번 성공 확인/)
+    expect(title()).toBe('11번 레인 성공 확인 뽑기권 2장')
     press('뽑으러 가기')
     press(/뽑은 상품 0개/)
     await goBack()
-    expect(title()).toBe('1번 캡슐 뽑기')
+    expect(title()).toBe('11번 레인 캡슐 뽑기')
   })
 
   it('앱을 열고 맨 먼저 길게 눌렀다 떼도 막힌다. 오래 누르기는 click 이 오지 않는다', async () => {

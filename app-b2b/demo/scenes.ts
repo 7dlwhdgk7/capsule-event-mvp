@@ -18,10 +18,10 @@ import {
   closeResult,
   drawForEntry,
   judgeEntry,
-  leftoverTickets,
   pauseEvent,
   startDrawing,
 } from '../src/domain/entry'
+import { leftoversOf } from '../src/domain/closing'
 import { openEvent } from '../src/domain/event'
 import { givePrizes } from '../src/domain/payout'
 import type { AppState, PlayerKind, Prize } from '../src/domain/types'
@@ -71,13 +71,16 @@ function must(next: AppState | null, what: string): AppState {
   return next
 }
 
-/** 상품 18종 500개와 미션 13개를 넣고, 아직 열지 않은 상태 */
+/** 예시 볼링장의 레인 수 */
+const LANES = 24
+
+/** 레인 24개, 상품 18종 500개, 미션 13개를 넣고 아직 열지 않은 상태 */
 function readyState(): AppState {
   const initial = createInitialState()
   const on = new Set([...SIDE_IDS, ...HIDDEN_IDS])
   return {
     ...initial,
-    setup: { ...initial.setup, name: '12월 캡슐 이벤트', missions: MISSION_CATALOG.filter((m) => on.has(m.id)) },
+    setup: { ...initial.setup, name: '12월 캡슐 이벤트', lanes: LANES, missions: MISSION_CATALOG.filter((m) => on.has(m.id)) },
     prizes: EXAMPLE_PRIZES.map((p) => ({ ...p })),
   }
 }
@@ -108,9 +111,9 @@ function play(start: AppState, random: () => number, stop: (s: AppState, teams: 
     const picks = Array.from({ length: people }, () => pickSome(SIDE_IDS, Math.floor(random() * 4), random))
     // 네 명 중 한 명꼴로 여자 볼러
     const kinds = picks.map(() => (random() < 0.25 ? 'woman' : 'man') as PlayerKind)
-    s = must(addEntry(s, picks, at, kinds), '번호 받기')
+    s = must(addEntry(s, picks, at, kinds), '신청')
     const no = s.entries[s.entries.length - 1].no
-    s = must(acceptEntry(s, no), '접수')
+    s = must(acceptEntry(s, no, ((team * 7) % LANES) + 1), '접수')
     const teamSucceeded = people >= 2 && random() < 0.2 ? ['hidden-pair-480'] : []
     s = must(
       judgeEntry(s, no, {
@@ -136,11 +139,11 @@ const opened = () => must(openEvent(readyState()), '이벤트 열기')
 const running = () => play(opened(), seeded(20261218), (_, teams) => teams >= 10)
 /**
  * 1등이 모두 나올 때까지 뽑은 상태. 새 회차에서 이어 뽑는 모습을 보여 주는 장면이라 남은 뽑기권이 있어야 한다.
- * 미션 규칙이 바뀌면 뽑는 순서도 달라진다. 여기서 멈추면 뽑기권이 남는 숫자로 바꾸고, 대본(docs/Demo_B2B.md ⑬)의 번호도 고친다.
+ * 미션 규칙이 바뀌면 뽑는 순서도 달라진다. 여기서 멈추면 뽑기권이 남는 숫자로 바꾸고, 대본(docs/Demo_B2B.md ⑬)의 레인 번호도 고친다.
  */
 const roundOver = () => {
   const s = play(opened(), seeded(20261226), () => false)
-  return must(leftoverTickets(s) > 0 ? s : null, '뽑기권을 남긴 채 1등을 모두 뽑기')
+  return must(leftoversOf(s).tickets > 0 ? s : null, '뽑기권을 남긴 채 1등을 모두 뽑기')
 }
 
 // ── 장면 ─────────────────────────────────────────────
@@ -194,7 +197,7 @@ const SCENES: Scene[] = [
     title: '1등이 모두 나옴',
     describe: (s) =>
       `1등 ${grade1Total(s)}개가 모두 나와 1회차가 끝난 상태예요. ` +
-      `캡슐 ${s.draws.length}개를 뽑았고 ${left(s)}개가 남았어요. 마지막 1등을 뽑은 ${s.entries.at(-1)?.no}번은 뽑기권 ${leftoverTickets(s)}장을 남기고 새 회차를 기다려요. ` +
+      `캡슐 ${s.draws.length}개를 뽑았고 ${left(s)}개가 남았어요. 마지막 1등을 뽑은 ${s.entries.at(-1)?.lane}번 레인 팀은 뽑기권 ${leftoversOf(s).tickets}장을 남기고 새 회차를 기다려요. ` +
       `직원 화면에서 새 회차를 열어 이어 뽑는 모습을 보여 줄 때 써요.`,
     route: ROUTES.home,
     build: roundOver,

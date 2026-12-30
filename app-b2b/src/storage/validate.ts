@@ -1,7 +1,20 @@
 // 저장값이 망가지지 않았는지 검사한다. 하나라도 어긋나면 고치지 않고 '망가짐'으로 본다.
 import { isRoundOver } from '../domain/capsule'
 import { BAD_PRO, MISSION_LEVELS } from '../domain/setup'
-import type { AppState, CapsuleBox, DrawRecord, EarlyHidden, Entry, EventSetup, Mission, Player, Prize, ScoreRules } from '../domain/types'
+import type {
+  AppState,
+  CapsuleBox,
+  ClosedTeam,
+  Closing,
+  DrawRecord,
+  EarlyHidden,
+  Entry,
+  EventSetup,
+  Mission,
+  Player,
+  Prize,
+  ScoreRules,
+} from '../domain/types'
 
 type Rec = Record<string, unknown>
 
@@ -36,6 +49,7 @@ const isScoreRules = (v: unknown): v is ScoreRules =>
 const isSetup = (v: unknown): v is EventSetup =>
   isRec(v) &&
   isText(v.name) &&
+  isCount(v.lanes) &&
   isText(v.scoreGuide) &&
   isCount(v.basePerPerson) &&
   isCount(v.baseDraws) &&
@@ -83,6 +97,9 @@ const isEntry = (v: unknown): v is Entry =>
   isRec(v) &&
   isCount(v.no) &&
   v.no >= 1 &&
+  // 접수하기 전의 팀과 2026-12-30 전에 접수한 팀에는 없다
+  (v.lane === undefined || (isCount(v.lane) && v.lane >= 1)) &&
+  (v.replacedBy === undefined || isCount(v.replacedBy)) &&
   isOneOf(v.status, ['waiting', 'bowling', 'ready', 'drawing', 'done', 'cancelled']) &&
   isListOf(v.players, isPlayer) &&
   v.players.length >= 1 &&
@@ -95,6 +112,7 @@ const isEntry = (v: unknown): v is Entry =>
   isCount(v.drawn) &&
   isCount(v.voided) &&
   v.drawn + v.voided <= v.awarded &&
+  isOneOf(v.swept, [undefined, true]) &&
   isText(v.createdAt) &&
   (v.raised === undefined || isCount(v.raised)) &&
   (v.pastSetup === undefined || isCount(v.pastSetup))
@@ -110,7 +128,23 @@ const isDraw = (v: unknown): v is DrawRecord =>
   isText(v.drawnAt) &&
   (v.givenAt === null || isText(v.givenAt))
 
-/** 번호마다 받을 때의 이벤트 내용이 남아 있는지 */
+const isTime = (v: unknown): v is string => isText(v) && !Number.isNaN(Date.parse(v))
+
+const isClosedTeam = (v: unknown): v is ClosedTeam =>
+  isRec(v) &&
+  isCount(v.no) &&
+  isOneOf(v.from, ['waiting', 'bowling', 'ready']) &&
+  isCount(v.tickets) &&
+  isOneOf(v.fixed, [undefined, true])
+
+const isClosing = (v: unknown): v is Closing =>
+  isRec(v) &&
+  isTime(v.at) &&
+  isOneOf(v.auto, [undefined, true]) &&
+  isOneOf(v.wasOpen, [undefined, true]) &&
+  isListOf(v.teams, isClosedTeam)
+
+/** 팀마다 신청할 때의 이벤트 내용이 남아 있는지 */
 const hasPastSetups = (entries: readonly Entry[], count: number) =>
   entries.every((e) => e.pastSetup === undefined || e.pastSetup < count)
 
@@ -138,6 +172,10 @@ export function isAppState(v: unknown): v is AppState {
     // Task 17 전에 저장한 기록에는 없다. 지운 기록 안에 또 지운 기록이 들어 있지는 않다
     (v.cleared === undefined || (isRec(v.cleared) && v.cleared.cleared === undefined && isAppState(v.cleared))) &&
     (v.noRules === undefined || v.noRules === true) &&
+    // 2026-12-30 전에 저장한 기록에는 없다
+    (v.joinClosedAt === undefined || isTime(v.joinClosedAt)) &&
+    (v.closing === undefined || isClosing(v.closing)) &&
+    (v.sweptAt === undefined || isTime(v.sweptAt)) &&
     hasPastSetups(v.entries, v.pastSetups?.length ?? 0)
   )
 }

@@ -1,4 +1,4 @@
-// 달성 점수 규칙 (PRD_B2B 5.3, 2026-12-24): 1등마다 5점, 월요일 되돌리기, 여자 핸디, 프로 점수, 번호를 받을 때 고정
+// 달성 점수 규칙 (PRD_B2B 5.3, 2026-12-24): 1등마다 5점, 월요일 되돌리기, 여자 핸디, 프로 점수, 신청할 때 고정
 import { describe, expect, it } from 'vitest'
 import { PRIZES_10, pickFirst, pickLast } from '../../tests/fixtures/capsule'
 import { SETUP, openEvent } from '../../tests/fixtures/entry'
@@ -91,7 +91,7 @@ describe('월요일마다 시작 점수로', () => {
   })
 })
 
-describe('번호를 받을 때 물어보는 구분', () => {
+describe('신청할 때 물어보는 구분', () => {
   it('핸디나 프로 점수를 쓰면 묻고, 쓰지 않으면 묻지 않는다', () => {
     expect(kindsToAsk(SHEET_SCORE_RULES)).toEqual(['man', 'woman', 'pro-man', 'pro-woman'])
     expect(kindsToAsk({ ...SHEET_SCORE_RULES, proMan: 0, proWoman: 0 })).toEqual(['man', 'woman'])
@@ -99,7 +99,7 @@ describe('번호를 받을 때 물어보는 구분', () => {
     expect(kindsToAsk({ ...SHEET_SCORE_RULES, womanHandicap: 0, proMan: 0, proWoman: 0 })).toEqual([])
   })
 
-  it('사람마다 하나씩 있어야 번호가 나온다. 이 이벤트에 없는 구분은 안 된다', () => {
+  it('사람마다 하나씩 있어야 신청할 수 있다. 이 이벤트에 없는 구분은 안 된다', () => {
     const now = at(24).toISOString()
     expect(addEntry(OPEN, [[], []], now)).toBeNull()
     expect(addEntry(OPEN, [[], []], now, ['man'])).toBeNull()
@@ -113,17 +113,17 @@ describe('번호를 받을 때 물어보는 구분', () => {
   })
 })
 
-describe('번호를 받을 때의 점수로 정해진다 [확정 2026-12-24]', () => {
+describe('신청할 때의 점수로 정해진다 [확정 2026-12-24]', () => {
   const now = at(24)
   const target = (state: AppState, no: number) => {
     const entry = state.entries.find((e) => e.no === no)!
     return teamTarget(state.setup, entry.players.map((p) => p.kind), entry.raised ?? 0)
   }
 
-  it('받은 뒤에 1등이 나와도 그대로고, 다음 번호부터 오른 점수다', () => {
+  it('받은 뒤에 1등이 나와도 그대로고, 다음 팀부터 오른 점수다', () => {
     let state = must(addEntry(OPEN, [[]], now.toISOString(), ['man']))
     state = must(addEntry(state, [[]], now.toISOString(), ['man']))
-    state = must(judgeAndStart(must(acceptEntry(state, 1)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
+    state = must(judgeAndStart(must(acceptEntry(state, 1, 11)), 1, { passed: true, succeeded: [[]], teamSucceeded: [] }))
     state = must(drawForEntry(state, now.toISOString(), pickFirst))
     state = must(drawForEntry(state, now.toISOString(), pickLast))
     expect(state.draws.map((d) => d.grade)).toEqual([1, 4])
@@ -132,13 +132,13 @@ describe('번호를 받을 때의 점수로 정해진다 [확정 2026-12-24]', (
     expect(isAppState(state)).toBe(true)
   })
 
-  it('오르는 점수와 이용 안내를 바꿔도, 먼저 받은 번호의 내용이 달라진 것으로 보지 않는다', () => {
+  it('오르는 점수와 이용 안내를 바꿔도, 먼저 신청한 팀의 내용이 달라진 것으로 보지 않는다', () => {
     expect(isSameRules(SHEET, { ...withRules({ rise: 10 }), notice: '새 안내' })).toBe(true)
     expect(isSameRules(SHEET, withRules({ womanHandicap: 10 }))).toBe(false)
     expect(isSameRules(SHEET, withRules({ proMan: 420 }))).toBe(false)
   })
 
-  it('새 회차에서 핸디를 바꿔도 먼저 받은 번호는 받을 때의 핸디로 본다', () => {
+  it('새 회차에서 핸디를 바꿔도 먼저 신청한 팀은 신청할 때의 핸디로 본다', () => {
     const waiting = must(addEntry(OPEN, [[]], now.toISOString(), ['woman']))
     const over: AppState = { ...waiting, status: 'awaiting-round', box: { ...waiting.box!, remaining: { ball: 0, bag: 0, snack: 7 } } }
     const reopened = must(openNextRound(changeSetup(over, withRules({ womanHandicap: 10 }))))

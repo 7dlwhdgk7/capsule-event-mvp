@@ -133,7 +133,7 @@ export type DrawResult = {
 
 /**
  * 캡슐 1개를 뽑는다. 이벤트가 진행 중이 아니거나 회차가 끝났으면 null.
- * 뽑기권이 남았는지는 여기서 보지 않는다 (접수 번호별로 계산한다. Task 4).
+ * 뽑기권이 남았는지는 여기서 보지 않는다 (팀마다 계산한다. Task 4).
  * @param random 0 이상 1 미만의 무작위 값. 테스트에서는 고정해서 결과를 확인한다
  */
 export function drawCapsule(

@@ -1,15 +1,17 @@
-// 접수 번호와 뽑기권 규칙 (Task 4): B-16 미션 고르기와 접수, B-06 성공 확인, B-08 멈춘 뽑기 이어 하기
+// 신청과 뽑기권 규칙 (Task 4): B-16 미션 고르기와 접수, B-06 성공 확인, B-08 멈춘 뽑기 이어 하기
+// 함수에 넘기는 no 는 앱 안에서만 쓰는 신청 번호다. 화면에서는 레인 번호(lane)로 부른다 [확정 2026-12-30].
 // 모든 함수는 받은 상태를 바꾸지 않는다. 할 수 없는 일이면 null 을 돌려준다.
 
 import { drawCapsule } from './capsule'
+import { isBeforeToday } from './day'
 import { kindsToAsk, raisedScore } from './score'
 import { DRAWS_PER_MISSION, isSameRules } from './setup'
 import type { AppState, DrawRecord, EarlyHidden, Entry, EventSetup, Mission, Player, PlayerKind } from './types'
 
-/** 번호 하나로 접수할 수 있는 팀 인원 [제안] */
+/** 한 번에 신청할 수 있는 팀 인원 [제안] */
 export const MAX_PLAYERS = 6
 
-/** 같은 히든 미션을 인정하는 최대 횟수 [제안]. 혼자 하는 것은 한 사람당, 팀 미션은 한 번호당. 직원이 잘못 눌러 장수가 크게 늘지 않게 */
+/** 같은 히든 미션을 인정하는 최대 횟수 [제안]. 혼자 하는 것은 한 사람당, 팀 미션은 한 팀당. 직원이 잘못 눌러 장수가 크게 늘지 않게 */
 export const MAX_HIDDEN_REPEAT = 10
 
 // ── 뽑기권 계산 ──────────────────────────────────────
@@ -50,14 +52,14 @@ export const timesOf = (ids: readonly string[], id: string): number => ids.filte
 const missionOf = (setup: EventSetup, id: string, kind: Mission['kind']) =>
   setup.missions.find((m) => m.id === id && m.kind === kind)
 
-/** 이 번호의 미션과 달성 점수. 번호를 받은 뒤에 바뀌었어도 받을 때의 내용이다 [확정 2026-12-22] */
+/** 이 팀의 미션과 달성 점수. 신청한 뒤에 바뀌었어도 신청할 때의 내용이다 [확정 2026-12-22] */
 export const setupOf = (state: AppState, { pastSetup }: Entry): EventSetup =>
   (pastSetup === undefined ? undefined : state.pastSetups?.[pastSetup]) ?? state.setup
 
-/** 이 번호를 받은 뒤에 미션이나 달성 점수가 바뀌었는지. 이벤트 이름이나 고를 수 있는 미션 수만 바뀐 것은 세지 않는다 */
+/** 이 팀이 신청한 뒤에 미션이나 달성 점수가 바뀌었는지. 이벤트 이름이나 고를 수 있는 미션 수만 바뀐 것은 세지 않는다 */
 export const hasOldSetup = (state: AppState, entry: Entry): boolean => !isSameRules(setupOf(state, entry), state.setup)
 
-/** 번호를 받고 아직 첫 뽑기를 하지 않은 팀. 끝났거나 취소한 번호는 아니다 */
+/** 신청하고 아직 첫 뽑기를 하지 않은 팀. 끝났거나 취소한 팀은 아니다 */
 export const isBeforeFirstDraw = (e: Entry): boolean => e.drawn === 0 && e.status !== 'done' && e.status !== 'cancelled'
 
 /** 남은 장수 = 받은 장수 − 뽑은 장수 − 취소한 장수 */
@@ -65,12 +67,16 @@ export function ticketsLeft(entry: Entry): number {
   return entry.awarded - entry.drawn - entry.voided
 }
 
-// ── 볼러: 미션 고르고 번호 받기 ──────────────────────
+// ── 볼러: 미션 고르고 신청하기 ───────────────────────
+
+/** 볼러가 새로 도전할 수 있는지: 이벤트가 진행 중이고, 새 도전을 마감하지 않았다 [확정 2026-12-30] */
+export const canJoin = ({ status, joinClosedAt }: Pick<AppState, 'status' | 'joinClosedAt'>): boolean =>
+  status === 'open' && joinClosedAt === undefined
 
 /**
- * 팀을 등록하고 다음 번호를 붙인다. 이벤트가 진행 중일 때만 할 수 있다.
- * 번호를 받으면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 바꾸는 함수를 두지 않는다.
- * 달성 점수도 받을 때의 점수로 정해진다 [확정 2026-12-24].
+ * 팀의 신청을 접수 대기에 넣는다. 새 도전을 받고 있을 때만 할 수 있다.
+ * 신청하면 고른 미션을 바꿀 수 없다 (낙장불입) [확정 2026-12-21]. 그래서 바꾸는 함수를 두지 않는다.
+ * 달성 점수도 신청할 때의 점수로 정해진다 [확정 2026-12-24].
  * @param picks 볼러마다 고른 사이드 미션 id. 하나도 안 고른 사람은 빈 목록
  * @param kinds 볼러마다 고른 구분. 구분을 묻지 않는 이벤트(kindsToAsk)면 빈 목록
  */
@@ -80,11 +86,11 @@ export function addEntry(
   now: string,
   kinds: readonly PlayerKind[] = [],
 ): AppState | null {
-  if (state.status !== 'open' || !arePicksAllowed(state.setup, picks)) return null
+  if (!canJoin(state) || !arePicksAllowed(state.setup, picks)) return null
   if (!areKindsAllowed(state.setup, kinds, picks.length)) return null
   const raised = raisedScore(state, Date.parse(now))
   const entry: Entry = {
-    // 취소한 번호도 다시 쓰지 않는다
+    // 취소한 팀의 것도 다시 쓰지 않는다
     no: Math.max(0, ...state.entries.map((e) => e.no)) + 1,
     status: 'waiting',
     players: picks.map((ids, i) => ({ picks: [...ids], succeeded: [], ...(kinds.length > 0 && { kind: kinds[i] }) })),
@@ -140,12 +146,68 @@ function isPlayerSuccess(setup: EventSetup, { picks }: Player, ids: readonly str
 
 // ── 직원: 접수와 성공 확인 ───────────────────────────
 
-/** 접수한다. 볼링을 치러 가는 팀이다 */
-export function acceptEntry(state: AppState, no: number): AppState | null {
-  return changeEntry(state, no, ['waiting'], () => ({ status: 'bowling' }))
+/** 이 레인에서 볼링 중인 팀. except 는 빼고 본다 */
+export const bowlingOn = (state: AppState, lane: number, except?: number): Entry | undefined =>
+  state.entries.find((e) => e.status === 'bowling' && e.lane === lane && e.no !== except)
+
+/** 볼링장에 있는 레인인지 */
+const isLane = ({ setup }: AppState, lane: number) => Number.isInteger(lane) && lane >= 1 && lane <= setup.lanes
+
+/** 이 팀을 접수하면서 취소한 앞 팀 */
+export const replacedTeam = (state: AppState, no: number): Entry | undefined =>
+  state.entries.find((e) => e.status === 'cancelled' && e.replacedBy === no)
+
+/**
+ * 접수한다. 볼링을 치러 가는 팀이고, 직원이 누른 레인 번호가 이 팀을 부르는 번호가 된다 [확정 2026-12-30].
+ * 그 레인에 볼링 중으로 남아 있던 앞 팀은 취소한다: 말없이 돌아간 팀이다 [확정 2026-12-30].
+ * 사실은 카운터에 줄을 서 있었을 수도 있어, 누구를 접수하며 취소했는지 남긴다 (undoAccept, judgeEntry) [제안].
+ * 볼링을 마치고 뽑기나 상품을 기다리는 앞 팀은 그대로 둔다
+ */
+export function acceptEntry(state: AppState, no: number, lane: number): AppState | null {
+  if (!isLane(state, lane)) return null
+  const before = bowlingOn(state, lane)
+  const accepted = changeEntry(state, no, ['waiting'], () => ({ status: 'bowling', lane }))
+  return accepted && before
+    ? changeEntry(accepted, before.no, ['bowling'], () => ({ status: 'cancelled', replacedBy: no }))
+    : accepted
 }
 
-/** 번호를 취소한다. 접수하기 전과 볼링 중에 할 수 있다 [확정 2026-12-21]. 취소한 번호는 되살리지 않는다 */
+/**
+ * 잘못 누른 접수를 되돌린다 [제안]: 다른 팀을 열었거나 레인을 잘못 눌렀을 때. 이 팀은 접수 대기로, 접수하며 취소한 앞 팀은 볼링 중으로 돌아간다.
+ * 볼링 중에 히든 미션까지 확인해 주었으면 잘못 누른 접수가 아니다
+ */
+export function undoAccept(state: AppState, no: number): AppState | null {
+  const before = replacedTeam(state, no)
+  const back = changeEntry(state, no, ['bowling'], ({ early }) => (early ? null : { status: 'waiting', lane: undefined }))
+  if (!back || before?.lane === undefined) return back
+  // 그사이 앞 팀의 레인에 또 다른 팀을 접수했으면 앞 팀은 취소한 채로 두고, 이제 그 팀의 앞 팀으로 적는다.
+  // 그대로 두면 이 팀을 다른 레인에 다시 접수했을 때 엉뚱한 팀을 앞 팀으로 찾는다.
+  // 그 팀에도 이미 앞 팀이 있으면 맨 앞까지 거슬러 올라가 적는다. 한 팀의 앞 팀은 늘 하나다
+  let there = bowlingOn(back, before.lane)
+  for (let team = there; team; team = replacedTeam(back, team.no)) there = team
+  return changeEntry(back, before.no, ['cancelled'], () =>
+    there ? { replacedBy: there.no } : { status: 'bowling', replacedBy: undefined },
+  )
+}
+
+/**
+ * 볼링 중에 레인을 옮긴 팀 [확정 2026-12-30]. 고른 미션과 달성 점수는 그대로다.
+ * 옮길 레인에서 볼링 중인 팀이 있으면 두 팀의 레인을 서로 바꾼다 [제안]. 접수할 때처럼 취소하면, 뒤바뀐 두 팀을 바로잡다가 한 팀을 잃는다.
+ * 이 팀을 접수하며 취소한 앞 팀은 되살리지 않는다: 정말 돌아간 팀일 때가 더 많다. 늦게 왔으면 그 팀을 열어 확인한다 (judgeEntry)
+ */
+export function moveLane(state: AppState, no: number, lane: number): AppState | null {
+  const entry = state.entries.find((e) => e.no === no)
+  if (entry?.status !== 'bowling' || entry.lane === lane || !isLane(state, lane)) return null
+  const other = bowlingOn(state, lane)
+  // 2026-12-30 전에 접수해 레인이 없는 팀은 바꿔 줄 레인이 없다
+  if (other && entry.lane === undefined) return null
+  return {
+    ...state,
+    entries: state.entries.map((e) => (e === entry ? { ...e, lane } : e === other ? { ...e, lane: entry.lane } : e)),
+  }
+}
+
+/** 신청을 취소한다. 접수하기 전과 볼링 중에 할 수 있다 [확정 2026-12-21]. 취소한 신청은 하나씩 되살리지 않는다 */
 export function cancelEntry(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['waiting', 'bowling'], () => ({ status: 'cancelled' }))
 }
@@ -168,6 +230,9 @@ export function recordHidden(state: AppState, no: number, { solo, team }: EarlyH
   })
 }
 
+/** 다음 팀을 접수하며 취소했지만, 볼링을 마치고 늦게 왔을 수 있어 아직 성공 확인을 할 수 있는 팀인지 [제안] */
+export const isReplaced = ({ status, replacedBy }: Entry): boolean => status === 'cancelled' && replacedBy !== undefined
+
 /**
  * 성공 여부를 저장하고 뽑기권을 계산한다. 첫 뽑기 전까지는 다시 눌러 고칠 수 있다. 그 뒤에는 빠진 것만 더한다 (addMissed).
  * 한 장도 뽑지 않고 장수를 잘못 취소했을 때도 다시 누르면 되살아난다.
@@ -175,9 +240,9 @@ export function recordHidden(state: AppState, no: number, { solo, team }: EarlyH
  */
 export function judgeEntry(state: AppState, no: number, judgement: Judgement): AppState | null {
   const { passed, succeeded, teamSucceeded } = judgement
-  return changeEntry(state, no, ['bowling', 'ready', 'drawing', 'done'], (entry) => {
+  const judged = changeEntry(state, no, ['bowling', 'ready', 'drawing', 'done', 'cancelled'], (entry) => {
     const setup = setupOf(state, entry)
-    if (entry.drawn > 0) return null
+    if (entry.drawn > 0 || (entry.status === 'cancelled' && !isReplaced(entry))) return null
     if (succeeded.length !== entry.players.length) return null
     if (!entry.players.every((p, i) => isPlayerSuccess(setup, p, succeeded[i]))) return null
     if (!areHidden(setup, teamSucceeded, 'team')) return null
@@ -193,18 +258,28 @@ export function judgeEntry(state: AppState, no: number, judgement: Judgement): A
       teamSucceeded: passed ? [...teamSucceeded] : [],
       awarded,
       voided: 0,
+      replacedBy: undefined,
     }
   })
+  return judged && keepFixed(judged, no)
+}
+
+/** 한꺼번에 정리한 뒤에 다시 확인한 팀. 정리한 것을 되돌려도, 그 뒤에 직원이 따로 취소한 뽑기권까지 되살리지 않는다 (domain/closing.ts) */
+function keepFixed(state: AppState, no: number): AppState {
+  const { closing } = state
+  if (!closing?.teams.some((t) => t.no === no)) return state
+  return { ...state, closing: { ...closing, teams: closing.teams.map((t) => (t.no === no ? { ...t, fixed: true } : t)) } }
 }
 
 /**
- * 성공 확인을 지우고 볼링 중으로 되돌린다 [제안]. 아직 치고 있는 다른 팀의 번호에 잘못 눌렀을 때 쓴다.
+ * 성공 확인을 지우고 볼링 중으로 되돌린다 [제안]. 아직 치고 있는 다른 팀에 잘못 눌렀을 때 쓴다.
  * 남겨 두면 그 팀이 돌아왔을 때 남의 결과가 눌린 채로 보인다. 한 장이라도 뽑으면 할 수 없다.
+ * 그 레인에서 다른 팀이 이미 치고 있어도 할 수 없다. 한 레인에 두 팀이 볼링 중이면 볼러가 자기 팀을 고를 수 없다.
  * 볼링 중에 확인받은 히든 미션(early)은 그 팀의 것이므로 남긴다.
  */
 export function clearJudgement(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['ready', 'drawing', 'done'], (entry) =>
-    entry.drawn > 0
+    entry.drawn > 0 || (entry.lane !== undefined && bowlingOn(state, entry.lane))
       ? null
       : {
           status: 'bowling',
@@ -218,8 +293,8 @@ export function clearJudgement(state: AppState, no: number): AppState | null {
 }
 
 /**
- * 성공 여부를 저장하고 바로 뽑기를 시작한다 (성공 확인의 '인증 확인' [확정 2026-12-29]). 이미 저장한 번호를 직원 화면에서 시작하는 것은 startDrawing.
- * 0장이거나 지금 뽑을 수 없는 때(멈춤, 다른 팀이 뽑는 중)에는 저장만 한다. 어느 쪽인지는 번호의 상태로 안다.
+ * 성공 여부를 저장하고 바로 뽑기를 시작한다 (성공 확인의 '인증 확인' [확정 2026-12-29]). 이미 저장한 팀을 직원 화면에서 시작하는 것은 startDrawing.
+ * 0장이거나 지금 뽑을 수 없는 때(멈춤, 다른 팀이 뽑는 중)에는 저장만 한다. 어느 쪽인지는 팀의 상태로 안다.
  */
 export function judgeAndStart(state: AppState, no: number, judgement: Judgement): AppState | null {
   const judged = judgeEntry(state, no, judgement)
@@ -227,11 +302,14 @@ export function judgeAndStart(state: AppState, no: number, judgement: Judgement)
 }
 
 /**
- * 뽑기 시작한 뒤에 빠진 성공을 더할 수 있는 번호인지 [확정 2026-12-29].
- * 달성 점수를 통과했고, 골랐는데 성공으로 누르지 않은 사이드 미션이나 더 인정할 히든 미션이 있어야 한다
+ * 뽑기 시작한 뒤에 빠진 성공을 더할 수 있는 팀인지 [확정 2026-12-29].
+ * 달성 점수를 통과했고, 골랐는데 성공으로 누르지 않은 사이드 미션이나 더 인정할 히든 미션이 있어야 한다.
+ * 어제까지 뽑고 끝난 팀은 할 수 없다. 뽑기권은 그날까지만 쓸 수 있어 [확정 2026-12-21], 더하면 오늘 쓸 뽑기권이 새로 생긴다
  */
-export function canAddMissed(state: AppState, entry: Entry): boolean {
+export function canAddMissed(state: AppState, entry: Entry, now: number): boolean {
   if (entry.drawn === 0 || entry.passed !== true || entry.status === 'cancelled') return false
+  const last = drawsOf(state, entry.no).at(-1)
+  if (entry.status === 'done' && last && isBeforeToday(last.drawnAt, now)) return false
   const { missions } = setupOf(state, entry)
   const isLeft = (m: Mission, ids: readonly string[]) => timesOf(ids, m.id) < timesAllowed(m)
   return missions.some((m) => {
@@ -243,7 +321,7 @@ export function canAddMissed(state: AppState, entry: Entry): boolean {
 /**
  * 확인할 때 빠뜨린 성공을 더한다 [확정 2026-12-29]. 뽑는 중이거나 다 뽑은 뒤에도 할 수 있고, 뽑기권이 그만큼 늘어난다.
  * 이미 인정한 성공을 빼거나, 볼러가 미리 고르지 않은 사이드 미션을 더할 수는 없다. 더한 것이 없으면 null.
- * 다 뽑은 번호는 뽑기 대기로 돌아가고, 떠 있던 그 번호의 결과 화면은 닫힌다.
+ * 다 뽑은 팀은 뽑기 대기로 돌아가고, 떠 있던 그 팀의 결과 화면은 닫힌다.
  * 마지막 1등을 뽑은 팀의 결과만 그대로 둔다: 새 회차를 열 때까지 더 뽑을 수 없고, 늘어난 장수도 거기에 보관했다고 나온다
  */
 export function addMissed(state: AppState, no: number, { succeeded, teamSucceeded }: Omit<Judgement, 'passed'>): AppState | null {
@@ -282,14 +360,14 @@ export function addMissedAndStart(state: AppState, no: number, marks: Omit<Judge
 /** 지금 뽑고 있는 팀. 한 번에 한 팀뿐이다 */
 export const drawingEntry = (state: AppState): Entry | undefined => state.entries.find((e) => e.status === 'drawing')
 
-/** 번호를 불러 뽑기를 시작한다. 이벤트가 진행 중이고, 뽑고 있는 다른 팀이 없을 때만. 앞 팀의 결과가 떠 있으면 닫는다 */
+/** 팀을 불러 뽑기를 시작한다. 이벤트가 진행 중이고, 뽑고 있는 다른 팀이 없을 때만. 앞 팀의 결과가 떠 있으면 닫는다 */
 export function startDrawing(state: AppState, no: number): AppState | null {
   if (state.status !== 'open' || drawingEntry(state)) return null
-  const started = changeEntry(state, no, ['ready'], () => ({ status: 'drawing' }))
+  const started = changeEntry(state, no, ['ready'], () => ({ status: 'drawing', swept: undefined }))
   return started && closeResult(started)
 }
 
-/** 시작한 뽑기를 물린다. 번호를 잘못 불렀을 때 장수를 취소하지 않고 돌아가며, 한 장이라도 뽑으면 할 수 없다 */
+/** 시작한 뽑기를 물린다. 팀을 잘못 불렀을 때 장수를 취소하지 않고 돌아가며, 한 장이라도 뽑으면 할 수 없다 */
 export function stopDrawing(state: AppState, no: number): AppState | null {
   return changeEntry(state, no, ['drawing'], (entry) => (entry.drawn > 0 ? null : { status: 'ready' }))
 }
@@ -302,7 +380,7 @@ export function postponeDrawing(state: AppState, no: number): AppState | null {
 /**
  * 뽑고 있는 팀의 뽑기권 1장으로 캡슐 1개를 뽑는다. 결과는 draws 의 마지막 기록이다.
  * 캡슐통, 이벤트 상태, 남은 장수, 뽑기 기록을 한 번에 바꿔서 서로 어긋나지 않게 한다.
- * 이 번호의 차례가 끝나면(모두 뽑았거나 마지막 1등이 나오면) 결과 화면에 띄울 번호도 함께 남긴다.
+ * 이 팀의 차례가 끝나면(모두 뽑았거나 마지막 1등이 나오면) 결과 화면에 띄울 팀도 함께 남긴다.
  */
 export function drawForEntry(state: AppState, now: string, random?: () => number): AppState | null {
   const entry = drawingEntry(state)
@@ -312,7 +390,7 @@ export function drawForEntry(state: AppState, now: string, random?: () => number
 
   const after: Entry = { ...entry, drawn: entry.drawn + 1 }
   if (ticketsLeft(after) === 0) after.status = 'done'
-  // 마지막 1등이 나오면 남은 장수를 번호에 보관하고 새 회차를 기다린다
+  // 마지막 1등이 나오면 남은 장수를 팀에 보관하고 새 회차를 기다린다
   else if (result.status === 'awaiting-round') after.status = 'ready'
 
   const { prize } = result
@@ -339,7 +417,7 @@ export function drawForEntry(state: AppState, now: string, random?: () => number
 }
 
 /**
- * 뽑고 있는 팀의 남은 장수를 한꺼번에 뽑는다 [확정 2026-12-21]. 마지막 1등이 나오면 거기서 멈추고 나머지는 번호에 보관한다.
+ * 뽑고 있는 팀의 남은 장수를 한꺼번에 뽑는다 [확정 2026-12-21]. 마지막 1등이 나오면 거기서 멈추고 나머지는 팀에 보관한다.
  * 한 번에 뽑은 기록은 시각(drawnAt)이 모두 같다. 한 장도 뽑을 수 없으면 null.
  */
 export function drawRest(state: AppState, now: string, random?: () => number): AppState | null {
@@ -348,7 +426,7 @@ export function drawRest(state: AppState, now: string, random?: () => number): A
   return drawn
 }
 
-/** 이 번호가 뽑은 기록. 뽑은 순서대로 */
+/** 이 팀이 뽑은 기록. 뽑은 순서대로 */
 export const drawsOf = (state: AppState, no: number): DrawRecord[] => state.draws.filter((d) => d.entryNo === no)
 
 /** 뽑기를 마치고 결과를 보여 주고 있는 팀. 다른 팀이 뽑기를 시작하면 닫히므로, 뽑는 팀과 함께 있지 않다 */
@@ -369,7 +447,7 @@ export function voidTickets(state: AppState, no: number): AppState | null {
 
 // ── 이벤트 멈추기 ────────────────────────────────────
 
-/** 이벤트를 멈춘다. 뽑던 팀의 남은 장수는 번호에 보관한다 */
+/** 이벤트를 멈춘다. 뽑던 팀의 남은 장수는 팀에 보관한다 */
 export function pauseEvent(state: AppState): AppState | null {
   if (state.status !== 'open') return null
   return {
@@ -384,30 +462,9 @@ export function resumeEvent(state: AppState): AppState | null {
   return state.status === 'paused' ? { ...state, status: 'open' } : null
 }
 
-// ── 영업을 끝낼 때 ───────────────────────────────────
-
-/** 뽑기 대기 번호에 남은 뽑기권을 모두 더한 수. 지금 뽑는 팀은 세지 않는다 */
-export const leftoverTickets = (state: AppState, except: number | null = null): number =>
-  state.entries.reduce((sum, e) => sum + (e.status === 'ready' && e.no !== except ? ticketsLeft(e) : 0), 0)
-
-/**
- * 뽑기 대기 번호에 남은 뽑기권을 한꺼번에 취소한다. 뽑기권은 그날까지만 쓸 수 있다 [확정 2026-12-21].
- * 이미 뽑은 상품은 그대로 두고, 접수 대기·볼링 중·지금 뽑는 팀은 건드리지 않는다. 취소할 것이 없으면 null.
- * except 는 볼러가 아직 캡슐을 여는 중이라 남겨 둘 번호
- */
-export function voidLeftovers(state: AppState, except: number | null = null): AppState | null {
-  if (leftoverTickets(state, except) === 0) return null
-  return {
-    ...state,
-    entries: state.entries.map((e) =>
-      e.status === 'ready' && e.no !== except ? { ...e, status: 'done', voided: e.voided + ticketsLeft(e) } : e,
-    ),
-  }
-}
-
 // ─────────────────────────────────────────────────────
 
-/** 번호가 있고 지금 상태에서 할 수 있는 일일 때만 그 접수를 바꾼다 */
+/** 그 팀이 있고 지금 상태에서 할 수 있는 일일 때만 바꾼다 */
 function changeEntry(
   state: AppState,
   no: number,

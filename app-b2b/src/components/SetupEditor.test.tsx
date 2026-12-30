@@ -11,12 +11,14 @@ import { acceptEntry, addEntry, closeResult, drawForEntry, judgeEntry, startDraw
 import { canOpen, cancelOpen } from '../domain/event'
 import { BAD_PRO } from '../domain/setup'
 import type { EventSetup, Mission } from '../domain/types'
-import { createInitialState, loadState, saveState } from '../storage/store'
+import { STORAGE_KEY, createInitialState, loadState, saveState } from '../storage/store'
 import { NOW, openEvent } from '../../tests/fixtures/entry'
 import { openWindow } from '../../tests/windows'
 
-/** 상품은 다 넣고 미션을 정하러 온 때. 상품이 없으면 다음 버튼이 최종 확인으로 가지 않는다 */
-const PRIZES_READY = { ...createInitialState(), prizes: [...EXAMPLE_PRIZES] }
+/** 시트 값에 레인 수만 적은 이벤트 내용. 레인 수는 볼링장마다 달라 처음 값이 비어 있다 [확정 2026-12-30] */
+const SHEET = { ...createInitialState().setup, lanes: 24 }
+/** 상품과 레인 수는 다 넣고 미션을 정하러 온 때. 둘 중 하나라도 없으면 다음 버튼이 최종 확인으로 가지 않는다 */
+const PRIZES_READY = { ...createInitialState(), prizes: [...EXAMPLE_PRIZES], setup: SHEET }
 beforeEach(() => {
   localStorage.clear()
   saveState(PRIZES_READY)
@@ -30,7 +32,6 @@ const reopen = (view: ReturnType<typeof open>) => {
   view.unmount()
   return open()
 }
-const SHEET = createInitialState().setup
 const startWith = (setup: Partial<EventSetup>) => {
   saveState({ ...PRIZES_READY, setup: { ...SHEET, ...setup } })
   return open()
@@ -72,11 +73,12 @@ const isOpen = (name: string) => button(name).getAttribute('aria-expanded') === 
 const NEXT = '최종 확인하기'
 
 describe('처음 값', () => {
-  it('처음 값이 채워져 있고, 시트의 미션은 모두 꺼진(○) 채로 보인다', () => {
+  it('레인 수만 비어 있고 나머지는 처음 값이 채워져 있다. 시트의 미션은 모두 꺼진(○) 채로 보인다', () => {
     localStorage.clear()
     open()
     expect(title()).toBe('미션·달성 점수')
     expect(box('이벤트 이름')).toHaveValue('캡슐 이벤트')
+    expect(box('레인 수')).toHaveValue('')
     expect(box('점수를 보는 방법')).toHaveValue('2게임 합계')
     expect(box('1인당 시작 점수')).toHaveValue('350')
     expect(screen.getByText(/^팀은 합계로 봐요/)).toHaveTextContent('2명 700점 · 3명 1,050점 · 4명 1,400점')
@@ -99,10 +101,22 @@ describe('처음 값', () => {
     expect(document.body).not.toHaveTextContent('2장짜리')
   })
 
-  it('이 화면을 만들기 전 처음 값 그대로인 기록이면 시트 값으로 채워 저장한다', () => {
-    startWith({ name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 1, maxPicks: 3, missions: [] })
+  /** 이 화면을 만들기 전의 처음 값. 그때는 레인 수, 점수 규칙, 이용 안내가 없었다 */
+  const OLD = { name: '', scoreGuide: '', basePerPerson: 0, baseDraws: 1, maxPicks: 3, missions: [] }
+
+  it('이 화면을 만들기 전 처음 값 그대로인 기록이면 시트 값으로 채워 저장한다. 적어 둔 레인 수는 그대로 둔다', () => {
+    startWith(OLD)
     expect(box('이벤트 이름')).toHaveValue('캡슐 이벤트')
+    expect(box('레인 수')).toHaveValue('24')
     expect(saved()).toEqual(SHEET)
+  })
+
+  it('레인 수가 생기기 전에 저장한 기록이어도 시트 값으로 채우고, 레인 수는 비워 둔다', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...PRIZES_READY, setup: OLD }))
+    open()
+    expect(box('이벤트 이름')).toHaveValue('캡슐 이벤트')
+    expect(box('레인 수')).toHaveValue('')
+    expect(saved()).toEqual({ ...SHEET, lanes: 0 })
   })
 
   it('한 번이라도 고친 기록은 그대로 보여 준다', () => {
@@ -464,9 +478,10 @@ describe('넘어갈 조건', () => {
     expect(screen.queryByRole('button', { name: NEXT })).not.toBeInTheDocument()
     await press('이벤트 준비로')
     expect(title()).toBe('이벤트 준비')
+    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('레인 24개 · 1인당 350점 · 미션 0개')
   })
 
-  it('이벤트 이름과 달성 점수만 있으면 미션이 없어도 최종 확인으로 간다', async () => {
+  it('이벤트 이름, 레인 수, 달성 점수만 있으면 미션이 없어도 최종 확인으로 간다', async () => {
     open()
     expect(button(NEXT)).not.toHaveAccessibleDescription()
     await press(NEXT)
@@ -609,6 +624,137 @@ describe('넘어갈 조건', () => {
     await press(NEXT)
     expect(button(NEXT)).toHaveAccessibleDescription('1인당 시작 점수를 적어 주세요.')
     expect(box('1인당 시작 점수')).toHaveFocus()
+  })
+})
+
+// 꼭 적어야 하는 것과 처음에 비어 있는 것이 [확정]이다. 1부터 99까지인 것, 빈칸으로 데려가는 것, 이벤트가 열린 동안에도 고치는 것은 [제안]
+describe('레인 수 [확정 2026-12-30]', () => {
+  const lanes = () => box('레인 수')
+  const ASK = '레인 수를 적어 주세요.'
+  const RANGE = '레인 수는 1부터 99까지 숫자로 적어 주세요.'
+
+  it('비어 있어도 다음을 누르기 전에는 잘못됐다고 하지 않는다. 누르면 알리고 그 칸으로 데려간다', async () => {
+    startWith({ lanes: 0 })
+    expect(lanes()).toHaveValue('')
+    expect(lanes()).toHaveAttribute('aria-invalid', 'false')
+    expect(lanes()).not.toHaveAccessibleDescription()
+    expect(screen.queryByText(ASK, { selector: '.field-error' })).not.toBeInTheDocument()
+    expect(button(NEXT)).toHaveAccessibleDescription(ASK)
+
+    await press(NEXT)
+    expect(title()).toBe('미션·달성 점수')
+    expect(lanes()).toHaveFocus()
+    expect(lanes()).toHaveAttribute('aria-invalid', 'true')
+    expect(lanes()).toHaveAccessibleDescription(ASK)
+  })
+
+  it.each(['0', '100', '많이'])('레인 수 %j 는 적은 글자를 남겨 두고 고칠 방법을 바로 알린다', async (text) => {
+    startWith({ lanes: 0 })
+    await userEvent.type(lanes(), text)
+    expect(lanes()).toHaveValue(text)
+    expect(lanes()).toHaveAttribute('aria-invalid', 'true')
+    expect(lanes()).toHaveAccessibleDescription(RANGE)
+    expect(button(NEXT)).toHaveAccessibleDescription(RANGE)
+    await press(NEXT)
+    expect(title()).toBe('미션·달성 점수')
+    expect(lanes()).toHaveFocus()
+    expect(lanes()).toHaveValue(text)
+  })
+
+  it.each([1, 24, 99])('레인 수를 %i로 적으면 바로 저장되고, 껐다 켜도 남고, 최종 확인으로 갈 수 있다', async (n) => {
+    const view = startWith({ lanes: 0 })
+    await userEvent.type(lanes(), String(n))
+    expect(saved()).toEqual({ ...SHEET, lanes: n })
+    expect(lanes()).not.toHaveAccessibleDescription()
+
+    reopen(view)
+    expect(lanes()).toHaveValue(String(n))
+    expect(button(NEXT)).not.toHaveAccessibleDescription()
+    await press(NEXT)
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('여러 칸이 비었으면 이벤트 이름, 레인 수, 시작 점수의 순서로 하나씩 알리고 데려간다', async () => {
+    startWith({ name: '', lanes: 0, basePerPerson: 0 })
+    for (const [name, reason, right] of [
+      ['이벤트 이름', '이벤트 이름을 적어 주세요.', '연말 이벤트'],
+      ['레인 수', ASK, '24'],
+      ['1인당 시작 점수', '1인당 시작 점수를 적어 주세요.', '350'],
+    ]) {
+      expect(button(NEXT)).toHaveAccessibleDescription(reason)
+      await press(NEXT)
+      expect(box(name)).toHaveFocus()
+      expect(box(name)).toHaveAccessibleDescription(reason)
+      await userEvent.type(box(name), right)
+      expect(box(name)).not.toHaveAccessibleDescription()
+    }
+    await press(NEXT)
+    expect(title()).toBe('최종 확인과 이벤트 열기')
+  })
+
+  it('숫자 자판을 띄우고, 들어가면 적힌 수를 바로 바꿔 쓸 수 있다. Enter 를 누르면 다음 칸으로 간다', async () => {
+    open()
+    expect(lanes()).toHaveAttribute('inputmode', 'numeric')
+    expect(lanes()).toHaveAttribute('enterkeyhint', 'next')
+    await userEvent.click(box('이벤트 이름'))
+    await userEvent.keyboard('{Enter}32{Enter}')
+    expect(saved().lanes).toBe(32)
+    expect(box('점수를 보는 방법')).toHaveFocus()
+  })
+
+  it('이벤트가 열린 동안에도 고칠 수 있고, 바로 저장되어 껐다 켜도 남는다', async () => {
+    const state = openEvent()
+    saveState(state)
+    const view = open()
+    expect(title()).toBe('글자·레인 수 고치기')
+    expect(lanes()).toHaveValue('60')
+    await userEvent.clear(lanes())
+    await userEvent.type(lanes(), '72')
+    // 레인 수만 바뀐다
+    expect(loadState()).toEqual({ kind: 'ok', state: { ...state, setup: { ...state.setup, lanes: 72 } } })
+
+    reopen(view)
+    expect(lanes()).toHaveValue('72')
+    await press('직원 화면으로')
+    expect(title()).toBe('직원 화면')
+  })
+
+  it.each([
+    ['비우면', '', ASK],
+    ['0을 적으면', '0', RANGE],
+    ['100을 적으면', '100', RANGE],
+    ['글자를 적으면', '많이', RANGE],
+  ])('이벤트가 열린 동안 %s 전에 적은 수를 두고 그렇다고 바로 알린다. 고칠 때까지 직원 화면으로 넘어가지 않는다', async (_when, text, error) => {
+    const state = openEvent()
+    saveState(state)
+    const view = open()
+    await userEvent.clear(lanes())
+    // 한 글자씩 적는 대로 저장되지만, 다 적은 것이 잘못됐으면 들어올 때의 수로 돌아온다 (100을 적는 사이의 1과 10이 남지 않는다)
+    if (text !== '') await userEvent.type(lanes(), text)
+    expect(lanes()).toHaveValue(text)
+    expect(lanes()).toHaveAccessibleDescription(`${error} 고치기 전까지 전에 적은 60개로 둬요.`)
+    expect(loadState()).toEqual({ kind: 'ok', state })
+    expect(button('직원 화면으로')).toHaveAccessibleDescription(error)
+    await press('직원 화면으로')
+    expect(title()).toBe('글자·레인 수 고치기')
+    expect(lanes()).toHaveFocus()
+
+    // 그대로 나갔다 와도 전에 적은 수가 남아 있다
+    reopen(view)
+    expect(lanes()).toHaveValue('60')
+    expect(lanes()).not.toHaveAccessibleDescription()
+  })
+
+  it('레인 수가 생기기 전에 연 이벤트에서는 들어오면 바로 적어 달라고 한다. 전에 적은 수가 없으니 둔다고 하지도 않는다', async () => {
+    saveState(openEvent(undefined, { ...openEvent().setup, lanes: 0 }))
+    open()
+    expect(lanes()).toHaveValue('')
+    expect(lanes()).toHaveAccessibleDescription(ASK)
+    await userEvent.type(lanes(), '24')
+    expect(saved().lanes).toBe(24)
+    expect(lanes()).not.toHaveAccessibleDescription()
+    await press('직원 화면으로')
+    expect(title()).toBe('직원 화면')
   })
 })
 
@@ -779,9 +925,11 @@ describe('점수 규칙과 이용 안내 [확정 2026-12-24]', () => {
 })
 
 describe('키보드', () => {
-  it('Enter 로 이름 → 점수를 보는 방법 → 1인당 시작 점수로 간다', async () => {
+  it('Enter 로 이름 → 레인 수 → 점수를 보는 방법 → 1인당 시작 점수로 간다', async () => {
     open()
     await userEvent.click(box('이벤트 이름'))
+    await userEvent.keyboard('{Enter}')
+    expect(box('레인 수')).toHaveFocus()
     await userEvent.keyboard('{Enter}')
     expect(box('점수를 보는 방법')).toHaveFocus()
     await userEvent.keyboard('{Enter}')
@@ -879,28 +1027,24 @@ it('미션을 고쳐도 상품과 접수·뽑기 기록은 그대로다', async 
   const BALL = { id: 'ball', name: '볼', grade: 1 as const, quantity: 2 }
   const SNACK = { id: 'snack', name: '스낵', grade: 4 as const, quantity: 68 }
   const opened = openEvent([BALL, SNACK])
-  const joined = acceptEntry(addEntry(opened, [[]], NOW)!, 1)!
+  const joined = acceptEntry(addEntry(opened, [[]], NOW)!, 1, 11)!
   const drawing = startDrawing(judgeEntry(joined, 1, { passed: true, succeeded: [[]], teamSucceeded: [] })!, 1)!
   const state = closeResult(voidTickets(drawForEntry(drawing, NOW, () => 0)!, 1)!)
   saveState(state)
   open()
   await userEvent.type(box('이벤트 이름'), '!')
-  const result = loadState()
-  expect(result).toMatchObject({
-    kind: 'ok',
-    state: { setup: { name: `${state.setup.name}!` }, prizes: state.prizes, entries: state.entries, draws: state.draws },
-  })
+  expect(loadState()).toEqual({ kind: 'ok', state: { ...state, setup: { ...state.setup, name: `${state.setup.name}!` } } })
   expect(state.draws).toHaveLength(1)
 })
 
-describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]', () => {
+describe('이벤트가 열린 동안은 글자와 레인 수만 고친다 [확정 2026-12-17, 레인 수는 제안 2026-12-30]', () => {
   const pressedButtons = () => screen.queryAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'))
 
   it('달성 점수·뽑기권 수는 글자로만 보이고, 켠 미션만 보이며 켜고 끄거나 더할 수 없다', () => {
     const state = openEvent()
     saveState(state)
     open()
-    expect(screen.getByText(/^이벤트가 열려 있어 글자만 고칠 수 있어요/)).toBeInTheDocument()
+    expect(screen.getByText(/^이벤트가 열려 있어 글자와 레인 수만 고칠 수 있어요/)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '1인당 시작 점수' })).not.toBeInTheDocument()
     const fixed = (label: string) => screen.getByText(label).parentElement?.textContent
     expect(fixed('1인당 시작 점수')).toBe('1인당 시작 점수350점 이상')
@@ -914,8 +1058,9 @@ describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]'
     expect(names('사이드 미션')).toEqual(['더블 스타트', '터키', '끝자리 0', '5프레임 X', '1 1'])
     expect(names('히든 미션 · 개인')).toEqual(['칠 텐', '퍼펙트'])
     expect(names('히든 미션 · 팀')).toEqual(['2인 480점 이상', '팀 퍼펙트'])
-    // 글자는 고칠 수 있다
+    // 글자와 레인 수는 고칠 수 있다
     expect(box('이벤트 이름')).toBeInTheDocument()
+    expect(box('레인 수')).toHaveValue('60')
     expect(box('점수를 보는 방법')).toBeInTheDocument()
     expect(loadState()).toEqual({ kind: 'ok', state })
   })
@@ -961,14 +1106,14 @@ describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]'
     expect(within(section('히든 미션 · 팀')).getByText('켠 미션이 없어요.')).toBeInTheDocument()
   })
 
-  it('열기를 취소하면 볼링 중인 번호가 있어도 모두 고칠 수 있고, 그 번호는 받을 때의 내용으로 확인한다고 알린다 [확정 2026-12-22]', async () => {
-    const before = acceptEntry(addEntry(openEvent(), [['turkey']], NOW)!, 1)!
+  it('열기를 취소하면 볼링 중인 팀이 있어도 모두 고칠 수 있고, 그 팀은 신청할 때의 내용으로 확인한다고 알린다 [확정 2026-12-22]', async () => {
+    const before = acceptEntry(addEntry(openEvent(), [['turkey']], NOW)!, 1, 11)!
     saveState(cancelOpen(before)!)
     const view = open()
     expect(
-      screen.getByText('아직 뽑지 않은 번호 1개는 받을 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 받는 번호부터 써요.'),
+      screen.getByText('아직 뽑지 않은 1팀은 신청할 때의 미션과 달성 점수로 확인해요. 여기서 바꾼 내용은 새로 신청하는 팀부터 써요.'),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/글자만 고칠 수 있어요/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/글자와 레인 수만 고칠 수 있어요/)).not.toBeInTheDocument()
     // 화면을 열기만 해서는 아무것도 남기지 않는다
     expect(loadState()).toEqual({ kind: 'ok', state: cancelOpen(before) })
 
@@ -978,10 +1123,10 @@ describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]'
     expect(after).toMatchObject({ kind: 'ok', state: { pastSetups: [before.setup], entries: [{ no: 1, pastSetup: 0 }] } })
     view.unmount()
 
-    // 진행 중인 번호가 없으면 안내도 없다
+    // 진행 중인 팀이 없으면 안내도 없다
     saveState({ ...cancelOpen(before)!, entries: [] })
     open()
-    expect(screen.queryByText(/아직 뽑지 않은 번호/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/아직 뽑지 않은/)).not.toBeInTheDocument()
   })
 
   it('이벤트 이름을 비우면 저장하지 않고 바로 알려 준다. 볼러에게는 전 이름이 보인다', async () => {
@@ -1014,12 +1159,16 @@ describe('이벤트가 열린 동안은 글자만 고친다 [확정 2026-12-17]'
     expect(savedNames()).toContain('터키')
   })
 
-  it('점수를 보는 방법에서 Enter 를 누르면 다음 칸이 없으므로 키보드를 닫는다', async () => {
+  it('Enter 로 이름 → 레인 수 → 점수를 보는 방법으로 가고, 거기서는 다음 칸이 없으므로 키보드를 닫는다', async () => {
     saveState(openEvent())
     open()
+    await userEvent.click(box('이벤트 이름'))
+    await userEvent.keyboard('{Enter}')
+    expect(box('레인 수')).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
     const guide = box('점수를 보는 방법')
+    expect(guide).toHaveFocus()
     expect(guide).toHaveAttribute('enterkeyhint', 'done')
-    await userEvent.click(guide)
     await userEvent.keyboard('{Enter}')
     expect(guide).not.toHaveFocus()
   })

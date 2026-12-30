@@ -5,8 +5,9 @@ import { ConfirmButton } from '../components/ConfirmButton'
 import { PrizeEditor } from '../components/PrizeEditor'
 import { NoticeSummary, ScoreRulesSummary } from '../components/ScoreRulesFields'
 import { isFirstPress } from '../components/press'
-import { boxProblemText, setupProblemText } from '../components/problemText'
+import { blanksIn, boxProblemText, setupProblemText } from '../components/problemText'
 import { countAll, countByGrade, findBoxProblems, fullRemaining, goneCount } from '../domain/capsule'
+import { isPastShift } from '../domain/closing'
 import { isBeforeFirstDraw } from '../domain/entry'
 import { canCancelOpen, cancelOpen, isSameAsLastRound, openNextRound } from '../domain/event'
 import { findSetupProblems, isValidScore } from '../domain/setup'
@@ -23,7 +24,7 @@ const SAVE_FIRST = '저장하지 못해 새 회차를 열 수 없어요. 화면 
 
 // 새 회차 열기 (Task 13, B-10): 1등이 모두 나온 뒤 사장님이 상품을 확인하고 다음 회차를 연다.
 // 사용자가 정한 것 [확정 2026-12-22]: 지난 회차와 같은 구성을 먼저 보여 주고 '이대로 열기' 한 번으로 열기 /
-// 미션과 달성 점수도 바꿀 수 있음(먼저 받은 번호는 받을 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
+// 미션과 달성 점수도 바꿀 수 있음(먼저 신청한 팀은 신청할 때의 내용으로 확인) / 첫 뽑기 전까지 열기 취소.
 export default function OwnerRound() {
   const { box } = useAppState().state
   const status = useShownStatus()
@@ -103,7 +104,7 @@ function Running({ box, onDone }: { box: CapsuleBox; onDone: (done: string) => v
               <ConfirmButton
                 label="열기 취소"
                 title={`제${box.round}회차 열기를 취소할까요?`}
-                text="새 회차 준비로 돌아가요. 상품과 수량을 고친 뒤 다시 열어 주세요. 받은 번호와 뽑기 기록은 그대로 남아요."
+                text="새 회차 준비로 돌아가요. 상품과 수량을 고친 뒤 다시 열어 주세요. 신청과 뽑기 기록은 그대로 남아요."
                 action="열기 취소"
                 onAsk={setAsking}
                 onConfirm={() => {
@@ -147,7 +148,7 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
   const side = setup.missions.filter((m) => m.kind === 'personal').length
 
   const boxReason = boxProblemText(findBoxProblems(prizes), '새 회차를 열 수 있어요')
-  const setupReason = setupProblemText(findSetupProblems(setup), setup.basePerPerson === 0)
+  const setupReason = setupProblemText(findSetupProblems(setup), blanksIn(setup))
   const reason = saveFailed ? SAVE_FIRST : (boxReason ?? setupReason)
 
   const open = () => {
@@ -159,11 +160,16 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
     }
     // 저장하지 못하면 열리지 않고, 까닭은 아래 막대에 나온다
     if (!update((s) => openNextRound(s) ?? s)) return
-    // 볼러용 화면은 저절로 새 회차로 바뀐다. 남은 장수를 보관한 번호가 있으면 직원 화면에서 바로 이어서 뽑는다 [제안]
+    // 볼러용 화면은 저절로 새 회차로 바뀐다. 남은 장수를 보관한 팀이 있으면 직원 화면에서 바로 이어서 뽑는다 [제안]
     const waiting = state.entries.some((e) => e.status === 'ready')
     // 1등이 나올 때마다 오르던 점수는 새 회차에 시작 점수로 돌아간다 [확정 2026-12-30]
     const score = setup.scoreRules.rise > 0 ? ` 달성 점수는 1인당 ${count(setup.basePerPerson)}점부터 다시 시작해요.` : ''
-    const done = `제${round}회차를 열었어요.${score}${waiting ? ' 뽑기 대기 번호부터 이어서 뽑아 주세요.' : ''}`
+    // 새 도전 마감은 회차가 바뀌어도 그대로다 [제안]. 열었다고만 하면 도전도 받는 줄 안다.
+    // 다음 날이면 직원 화면의 이벤트 상태가 할 일까지 크게 알리므로 여기서는 되풀이하지 않는다
+    const { joinClosedAt } = state
+    const tellsClosed = joinClosedAt !== undefined && !isPastShift(state, joinClosedAt, Date.now())
+    const closed = tellsClosed ? ' 새 도전은 마감한 그대로예요.' : ''
+    const done = `제${round}회차를 열었어요.${score}${waiting ? ' 뽑기 대기 팀부터 이어서 뽑아 주세요.' : ''}${closed}`
     void navigate(ROUTES.staff.path, { replace: true, state: { done } })
   }
 
@@ -281,7 +287,7 @@ function Prepare({ last, onDone }: { last: CapsuleBox; onDone: (done: string) =>
             </dl>
             {inProgress > 0 && (
               <p className="card-note">
-                아직 뽑지 않은 번호 {count(inProgress)}개는 미션을 바꿔도 받을 때의 미션과 달성 점수로 확인해요.
+                아직 뽑지 않은 {count(inProgress)}팀은 미션을 바꿔도 신청할 때의 미션과 달성 점수로 확인해요.
               </p>
             )}
           </section>

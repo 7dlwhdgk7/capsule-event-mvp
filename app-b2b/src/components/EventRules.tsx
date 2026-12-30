@@ -52,9 +52,10 @@ export function EventRules({ setup, raised }: { setup: EventSetup; raised: numbe
             </dd>
           </>
         )}
-        {/* 그날까지만 [확정 2026-12-21]. 자정을 넘겨 여는 볼링장도 있어 날짜가 아니라 영업으로 적는다 */}
-        <dt>사용 기한</dt>
-        <dd>뽑기권은 받은 날 영업이 끝날 때까지만 쓸 수 있어요</dd>
+        {/* 뽑기권은 그날까지만 [확정 2026-12-21]. 영업을 끝내면 아직 인증하지 않은 팀도 정리된다 [확정 2026-12-30].
+            자정을 넘겨 여는 볼링장도 있어 날짜가 아니라 영업으로 적는다 */}
+        <dt>기한</dt>
+        <dd>성공 인증과 뽑기는 신청한 날 영업이 끝날 때까지만 할 수 있어요</dd>
         <dt>새 회차</dt>
         <dd>
           1등이 모두 나오면 캡슐통을 새로 채워 다음 회차를 열어요
@@ -86,7 +87,7 @@ export function EventRules({ setup, raised }: { setup: EventSetup; raised: numbe
             <ul className="notice-list">
               <li>1등 상품이 나올 때마다 1인당 {count(rise)}점씩 올라요.</li>
               <li>월요일마다 시작 점수 {count(basePerPerson)}점으로 돌아가요.</li>
-              <li>번호를 받으면 그때 점수로 정해져요. 그 뒤에 1등이 나와도 오르지 않아요.</li>
+              <li>신청하면 그때 점수로 정해져요. 그 뒤에 1등이 나와도 오르지 않아요.</li>
             </ul>
           )}
         </section>

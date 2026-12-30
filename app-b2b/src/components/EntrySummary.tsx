@@ -5,7 +5,7 @@ import { useAppState } from '../storage/appStateContext'
 import { PickedNames } from './PickedNames'
 import { TeamScore } from './TeamTarget'
 
-/** 이 번호의 달성 점수와 볼러마다 고른 미션 이름 (받은 번호, 성공 인증에서 자기 번호 확인) [확정 2026-12-29] */
+/** 이 팀의 달성 점수와 볼러마다 고른 미션 이름 (신청한 뒤, 성공 인증에서 자기 팀 확인) [확정 2026-12-29] */
 export function EntrySummary({ entry }: { entry: Entry }) {
   const { state } = useAppState()
   const setup = setupOf(state, entry)
